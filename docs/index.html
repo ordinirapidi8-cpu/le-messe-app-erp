@@ -103,15 +103,18 @@
     background: var(--surface); border: 1.5px solid var(--border); color: var(--light);
     font-size: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 4;
   }
-  /* En celular: Mesas y Pedido son módulos separados; se alterna con un botón */
-  @media (max-width: 859px) {
-    .mesas-layout.mode-floor .pedido-col { display: none; }
-    .mesas-layout.mode-order .mesas-col { display: none; }
-    .pedido-col .floor-toolbar #back-to-floor-btn { display: inline-flex; }
+  /* Mesas (plano) y Menú (pedido) son módulos separados: se alterna con un botón,
+     en cualquier tamaño de pantalla (celular, tablet o PC). */
+  .module-switch { display: flex; gap: 8px; margin-bottom: 14px; }
+  .module-btn {
+    flex: 1; border: 1.5px solid var(--border); background: var(--surface); color: var(--muted);
+    border-radius: 12px; padding: 11px 10px; font-size: 13px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 7px; transition: background .12s, color .12s;
   }
-  @media (min-width: 860px) {
-    #back-to-floor-btn { display: none; }
-  }
+  .module-btn .ic { font-size: 15px; }
+  .module-btn.active { background: var(--accent); border-color: var(--accent); color: white; }
+  .mesas-layout.mode-floor .pedido-col { display: none; }
+  .mesas-layout.mode-order .mesas-col { display: none; }
   .floor-canvas {
     position: relative; width: 100%; height: 440px; background: var(--surface);
     border-radius: 16px; border: 1px dashed transparent; overflow: hidden;
@@ -137,7 +140,10 @@
   .table-cell.selected { box-shadow: 0 0 0 3px var(--light) inset; }
   .table-cell.dragging { opacity: .85; z-index: 5; }
 
-  .pedido-col { flex: 1.4 1 320px; min-width: 300px; display: flex; flex-direction: column; }
+  .pedido-col { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; }
+  .pedido-body { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
+  .pedido-menu-area { display: flex; flex-direction: column; min-height: 0; }
+  .pedido-cart-area { flex-shrink: 0; }
 
   /* Category chips: colored blocks like a tablet POS */
   .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin-bottom: 12px; }
@@ -197,31 +203,45 @@
   .empty-note { color: var(--muted); font-size: 13px; }
   .sent-note { color: var(--ok); font-size: 13px; margin-top: 8px; }
 
-  /* ---------- Cocina ---------- */
-  .cocina-layout { display: flex; flex-direction: column; gap: 20px; }
+  /* ---------- Cocina / Pedidos ---------- */
+  .cocina-layout { display: flex; flex-direction: column; gap: 22px; }
   .station-col { width: 100%; }
-  .station-col h3 { font-size: 13px; color: var(--muted); margin: 0 0 10px; text-transform: uppercase; letter-spacing: .04em; }
+  .station-header {
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 12px;
+    margin: 0 0 12px; font-weight: 800; font-size: 13px; color: white;
+  }
+  .station-header .ic { font-size: 16px; }
+  .station-header .cnt {
+    margin-left: auto; font-size: 11px; font-weight: 700; opacity: .9;
+    background: rgba(255,255,255,.25); padding: 2px 9px; border-radius: 20px;
+  }
   .tickets-wrap { display: flex; flex-wrap: wrap; gap: 10px; }
-  .tickets-wrap .empty-note { padding: 6px 0; }
+  .tickets-wrap .empty-note { padding: 6px 2px; }
   @media (min-width: 860px) {
     .cocina-layout { flex-direction: row; align-items: flex-start; }
-    .station-col { flex: 1; min-width: 200px; }
+    .station-col { flex: 1; min-width: 220px; }
   }
   .ticket {
-    background: var(--surface); border-radius: 12px; padding: 12px;
-    border: 2px solid var(--warn); cursor: pointer; transition: transform .1s;
-    width: 100%; max-width: 220px;
+    position: relative; overflow: hidden; border-radius: 14px; padding: 12px 14px 12px 16px;
+    border: none; cursor: pointer; transition: transform .1s; width: 100%; max-width: 230px;
   }
-  .ticket:active { transform: scale(.97); }
-  .ticket .tl { color: white; font-size: 12px; font-weight: 700; }
-  .ticket .it { color: var(--muted); font-size: 12px; margin-top: 6px; }
-  .ticket .stline { font-size: 11px; margin-top: 6px; font-weight: 700; }
-  .ticket.status-0 { border-color: var(--warn); }
-  .ticket.status-0 .stline { color: var(--warn); }
-  .ticket.status-1 { border-color: var(--info); }
-  .ticket.status-1 .stline { color: var(--info); }
-  .ticket.status-2 { border-color: var(--ok); }
-  .ticket.status-2 .stline { color: var(--ok); }
+  .ticket:active { transform: scale(.96); }
+  .ticket::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; }
+  .ticket .tl { color: var(--light); font-size: 13px; font-weight: 800; }
+  .ticket .it { color: var(--muted); font-size: 12.5px; margin-top: 6px; line-height: 1.4; }
+  .ticket .stline {
+    display: inline-block; margin-top: 10px; font-size: 10.5px; font-weight: 800;
+    padding: 4px 10px; border-radius: 20px; letter-spacing: .02em;
+  }
+  .ticket.status-0 { background: rgba(217,166,42,.14); }
+  .ticket.status-0::before { background: var(--warn); }
+  .ticket.status-0 .stline { background: var(--warn); color: #2B2206; }
+  .ticket.status-1 { background: rgba(76,139,201,.16); }
+  .ticket.status-1::before { background: var(--info); }
+  .ticket.status-1 .stline { background: var(--info); color: white; }
+  .ticket.status-2 { background: rgba(62,154,110,.16); }
+  .ticket.status-2::before { background: var(--ok); }
+  .ticket.status-2 .stline { background: var(--ok); color: white; }
 
   /* ---------- Caja ---------- */
   .caja-layout { display: flex; gap: 16px; height: 100%; flex-wrap: wrap; }
@@ -249,15 +269,18 @@
   @media (min-width: 860px) {
     .view { padding: 20px 24px; }
     .mesas-layout, .caja-layout { flex-wrap: nowrap; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
-    .mesas-col { flex: 1.1 1 auto; min-width: 0; }
+    .mesas-col { flex: 1 1 100%; min-width: 0; }
     .floor-canvas { height: 560px; }
-    .pedido-col {
-      flex: 0 0 400px; position: sticky; top: 0; align-self: flex-start;
+    .pedido-col { flex: 1 1 100%; min-width: 0; }
+    .pedido-body { flex-direction: row; align-items: flex-start; }
+    .pedido-menu-area { flex: 1.3 1 auto; min-width: 0; }
+    .menu-grid { flex: 1 1 auto; max-height: none; }
+    .cat-grid { grid-template-columns: repeat(3, 1fr); }
+    .pedido-cart-area {
+      flex: 0 0 380px; position: sticky; top: 0; align-self: flex-start;
       max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px);
       display: flex; flex-direction: column;
     }
-    .menu-grid { flex: 1 1 auto; max-height: none; }
-    .cat-grid { grid-template-columns: repeat(2, 1fr); }
     .cuentas-col { flex: 0 0 320px; }
     .detalle-col { flex: 1 1 auto; position: sticky; top: 0; align-self: flex-start; }
   }
@@ -317,6 +340,10 @@
 
     <div id="view-container">
       <div class="view active" id="view-mesas">
+        <div class="module-switch" id="module-switch">
+          <button type="button" class="module-btn active" id="switch-floor-btn"><span class="ic">🗺️</span>Mesas</button>
+          <button type="button" class="module-btn" id="switch-order-btn"><span class="ic">📋</span>Menú</button>
+        </div>
         <div class="mesas-layout mode-floor" id="mesas-layout">
           <div class="mesas-col">
             <div class="floor-toolbar">
@@ -330,17 +357,21 @@
               <button type="button" class="floor-edit-btn" id="back-to-floor-btn">← Plano</button>
               <h2 id="pedido-title" style="margin:0;">Pedido</h2>
             </div>
-            <div class="cat-grid" id="category-chips"></div>
-            <div class="menu-grid" id="menu-list"></div>
-            <div class="order-card">
-              <div id="order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
-              <hr class="div" />
-              <div class="totals-row"><span>Subtotal</span><span id="mesas-subtotal">$0.00</span></div>
-              <div class="totals-row"><span>IVA (16%)</span><span id="mesas-tax">$0.00</span></div>
-              <div class="totals-row total"><span>Total</span><span id="mesas-total">$0.00</span></div>
-              <div style="height:10px;"></div>
-              <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
-              <div class="sent-note" id="sent-note" style="display:none;"></div>
+            <div class="pedido-body">
+              <div class="pedido-menu-area">
+                <div class="cat-grid" id="category-chips"></div>
+                <div class="menu-grid" id="menu-list"></div>
+              </div>
+              <div class="order-card pedido-cart-area">
+                <div id="order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
+                <hr class="div" />
+                <div class="totals-row"><span>Subtotal</span><span id="mesas-subtotal">$0.00</span></div>
+                <div class="totals-row"><span>IVA (16%)</span><span id="mesas-tax">$0.00</span></div>
+                <div class="totals-row total"><span>Total</span><span id="mesas-total">$0.00</span></div>
+                <div style="height:10px;"></div>
+                <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
+                <div class="sent-note" id="sent-note" style="display:none;"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -725,12 +756,23 @@ document.getElementById("floor-edit-toggle").addEventListener("click", () => {
 function goToFloor() {
   document.getElementById("mesas-layout").classList.remove("mode-order");
   document.getElementById("mesas-layout").classList.add("mode-floor");
+  document.getElementById("switch-floor-btn").classList.add("active");
+  document.getElementById("switch-order-btn").classList.remove("active");
 }
 function goToOrder() {
   document.getElementById("mesas-layout").classList.remove("mode-floor");
   document.getElementById("mesas-layout").classList.add("mode-order");
+  document.getElementById("switch-order-btn").classList.add("active");
+  document.getElementById("switch-floor-btn").classList.remove("active");
 }
 document.getElementById("back-to-floor-btn").addEventListener("click", goToFloor);
+document.getElementById("switch-floor-btn").addEventListener("click", goToFloor);
+document.getElementById("switch-order-btn").addEventListener("click", () => {
+  if (!selectedTableId && tables.length) selectedTableId = tables[0].id;
+  document.getElementById("sent-note").style.display = "none";
+  goToOrder();
+  renderMesas();
+});
 
 async function cycleTableZone(t) {
   const cur = t.zone || "Comedor";
@@ -937,20 +979,24 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
   renderMesas();
 });
 
-// ---------------- Cocina ----------------
+// ---------------- Cocina / Pedidos ----------------
+const STATION_ICONS = { "Parrilla": "🔥", "Fritos": "🍟", "Bebidas": "🥤", "Postres": "🍰" };
+const STATION_COLORS = { "Parrilla": "var(--crit)", "Fritos": "var(--warn)", "Bebidas": "var(--info)", "Postres": "var(--magenta)" };
 function renderCocina() {
   const layout = document.getElementById("cocina-layout");
   layout.innerHTML = "";
   STATIONS.forEach((station) => {
     const col = document.createElement("div");
     col.className = "station-col";
-    const h = document.createElement("h3");
-    h.textContent = station;
-    col.appendChild(h);
+    const stationTickets = tickets.filter((t) => t.station === station);
+    const header = document.createElement("div");
+    header.className = "station-header";
+    header.style.background = STATION_COLORS[station] || "var(--surface2)";
+    header.innerHTML = `<span class="ic">${STATION_ICONS[station] || "🍽️"}</span><span>${station}</span><span class="cnt">${stationTickets.length}</span>`;
+    col.appendChild(header);
     const wrap = document.createElement("div");
     wrap.className = "tickets-wrap";
     col.appendChild(wrap);
-    const stationTickets = tickets.filter((t) => t.station === station);
     if (stationTickets.length === 0) {
       wrap.innerHTML = '<div class="empty-note">Sin pedidos pendientes.</div>';
     }
