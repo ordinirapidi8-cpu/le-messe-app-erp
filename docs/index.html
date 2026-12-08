@@ -642,15 +642,22 @@
       <h3 style="margin:0 0 8px; font-size:14px;">+ Agregar impresora</h3>
       <div class="field">
         <label>Nombre</label>
-        <input type="text" id="pr-new-name" placeholder="Ej: Cocina, Bar, Caja 2" />
+        <input type="text" id="pr-new-name" placeholder="Ej: Cocina, Bar, Caja" />
       </div>
       <div class="methods-grid" id="pr-new-type-chips" style="margin-bottom:6px;">
         <div class="method-chip active" data-type="comanda">🍽️ Manda pedidos (comanda)</div>
         <div class="method-chip" data-type="factura">🧾 Imprime factura</div>
       </div>
-      <div id="pr-new-stations-field">
-        <div class="hint" style="margin:-2px 0 6px;">¿Qué estaciones imprime esta tickera? (si no marcas ninguna, recibe todo lo que no esté asignado a otra)</div>
-        <div class="methods-grid" id="pr-new-stations"></div>
+      <div id="pr-new-scope-field">
+        <div class="hint" style="margin:-2px 0 6px;">Solo las bebidas van al Bar; todo lo demás va a la Cocina.</div>
+        <div class="methods-grid" id="pr-new-scope-chips" style="margin-bottom:6px;">
+          <div class="method-chip active" data-scope="resto">🍽️ Cocina (todo excepto bebidas)</div>
+          <div class="method-chip" data-scope="bebidas">🍹 Bar (solo bebidas)</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>IP de la impresora (opcional)</label>
+        <input type="text" id="pr-new-ip" placeholder="Ej: 192.168.1.50" />
       </div>
       <button class="btn" type="button" id="pr-new-save-btn" style="margin-top:6px;">➕ Agregar</button>
       <div style="display:flex; gap:8px; margin-top:14px;">
@@ -1697,13 +1704,21 @@ function groupOrderForPrinters(lines, menuByName) {
     groups.push({ name: null, items: flat });
     return groups;
   }
+  // Regla fija: solo las bebidas van al Bar, todo lo demás va a la Cocina.
+  const barPrinters = comandaPrinters.filter((p) => (p.stations || []).includes("Bebidas"));
+  const cocinaPrinters = comandaPrinters.filter((p) => !(p.stations || []).includes("Bebidas"));
   const byPrinterId = {};
   comandaPrinters.forEach((p) => { byPrinterId[p.id] = { name: p.name, items: [] }; });
   const sinAsignar = { name: "Sin impresora asignada", items: [] };
   flat.forEach((item) => {
-    const target = comandaPrinters.find((p) => (p.stations || []).includes(item.station));
-    if (target) byPrinterId[target.id].items.push(item);
-    else sinAsignar.items.push(item);
+    if (item.station === "Bebidas") {
+      if (barPrinters.length) byPrinterId[barPrinters[0].id].items.push(item);
+      else if (cocinaPrinters.length) byPrinterId[cocinaPrinters[0].id].items.push(item);
+      else sinAsignar.items.push(item);
+    } else {
+      if (cocinaPrinters.length) byPrinterId[cocinaPrinters[0].id].items.push(item);
+      else sinAsignar.items.push(item);
+    }
   });
   Object.values(byPrinterId).forEach((g) => { if (g.items.length) groups.push(g); });
   if (sinAsignar.items.length) groups.push(sinAsignar);
@@ -2006,18 +2021,23 @@ document.getElementById("category-modal-overlay").addEventListener("click", (ev)
 
 // ---------------- Admin: Impresoras (registro de tickeras físicas) ----------------
 // Esta lista es solo un registro para organizar cuál tickera es cuál (identificarlas
-// por nombre y por su función: manda pedidos de una o más estaciones, o imprime la
-// factura de una caja). La app no manda el trabajo de impresión sola a cada una por su
-// cuenta: quien imprime de verdad es la app puente (ej. RawBT) instalada en la tablet
-// que está junto a esa impresora; este registro ayuda a que el personal sepa a cuál
-// tickera corresponde cada botón "Imprimir".
-function allKnownStations() {
-  return [...new Set([...getStationList(), ...printers.flatMap((p) => p.stations || [])])];
-}
+// por nombre, su función y su IP). La app no manda el trabajo de impresión sola a cada
+// una por su cuenta: quien imprime de verdad es la app puente (ej. RawBT) instalada en
+// la tablet que está junto a esa impresora, configurada con esta misma IP; este
+// registro ayuda a que el personal sepa a cuál tickera corresponde cada botón
+// "Imprimir". Regla fija para repartir las comandas: solo las bebidas van al Bar,
+// todo lo demás va a la Cocina.
 function showPrintersError(e) {
   const errEl = document.getElementById("printers-error");
   errEl.textContent = "No se pudo guardar: " + (e.message || e.code);
   errEl.style.display = "block";
+}
+function scopeChipsHtml(stations) {
+  const isBar = (stations || []).includes("Bebidas");
+  return `
+    <div class="method-chip${isBar ? "" : " active"}" data-scope="resto">🍽️ Cocina (todo excepto bebidas)</div>
+    <div class="method-chip${isBar ? " active" : ""}" data-scope="bebidas">🍹 Bar (solo bebidas)</div>
+  `;
 }
 function renderPrintersManageList() {
   const listEl = document.getElementById("printers-manage-list");
@@ -2025,7 +2045,6 @@ function renderPrintersManageList() {
     listEl.innerHTML = '<div class="empty-note">No hay impresoras registradas todavía.</div>';
     return;
   }
-  const allStations = allKnownStations();
   listEl.innerHTML = "";
   printers.forEach((p) => {
     const row = document.createElement("div");
@@ -2040,7 +2059,11 @@ function renderPrintersManageList() {
         <span class="cat-manage-count">${typeLabel}</span>
         <button type="button" class="cat-manage-icon-btn danger pr-delete" title="Eliminar impresora">🗑️</button>
       </div>
-      ${p.type === "comanda" ? `<div class="methods-grid pr-station-chips" style="margin:8px 0 0;"></div>` : ""}
+      <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:6px;">
+        <input type="text" class="pr-ip" value="${p.ip || ""}" placeholder="IP (ej: 192.168.1.50)" style="flex:1 1 auto; padding:7px 8px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface2); color:var(--light); font-size:12px;" />
+        <button type="button" class="cat-manage-icon-btn pr-save-ip" title="Guardar IP">💾</button>
+      </div>
+      ${p.type === "comanda" ? `<div class="methods-grid pr-scope-chips" style="margin:8px 0 0;">${scopeChipsHtml(p.stations)}</div>` : ""}
     `;
     const nameInput = row.querySelector(".pr-name");
     nameInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") row.querySelector(".pr-save").click(); });
@@ -2050,24 +2073,24 @@ function renderPrintersManageList() {
       try { await updateDoc(doc(db, "printers", p.id), { name: newName }); }
       catch (e) { showPrintersError(e); }
     });
+    const ipInput = row.querySelector(".pr-ip");
+    ipInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") row.querySelector(".pr-save-ip").click(); });
+    row.querySelector(".pr-save-ip").addEventListener("click", async () => {
+      try { await updateDoc(doc(db, "printers", p.id), { ip: ipInput.value.trim() || null }); }
+      catch (e) { showPrintersError(e); }
+    });
     row.querySelector(".pr-delete").addEventListener("click", async () => {
       if (!confirm(`¿Eliminar la impresora "${p.name}"?`)) return;
       try { await deleteDoc(doc(db, "printers", p.id)); }
       catch (e) { showPrintersError(e); }
     });
     if (p.type === "comanda") {
-      const chipsEl = row.querySelector(".pr-station-chips");
-      const selected = p.stations || [];
-      chipsEl.innerHTML = allStations.map((s) =>
-        `<div class="method-chip${selected.includes(s) ? " active" : ""}" data-station="${s}">${s}</div>`
-      ).join("");
+      const chipsEl = row.querySelector(".pr-scope-chips");
       chipsEl.querySelectorAll(".method-chip").forEach((chip) => {
         chip.addEventListener("click", async () => {
-          const s = chip.dataset.station;
-          const current = new Set(p.stations || []);
-          if (current.has(s)) current.delete(s); else current.add(s);
-          chip.classList.toggle("active");
-          try { await updateDoc(doc(db, "printers", p.id), { stations: [...current] }); }
+          chipsEl.querySelectorAll(".method-chip").forEach((c) => c.classList.toggle("active", c === chip));
+          const stations = chip.dataset.scope === "bebidas" ? ["Bebidas"] : [];
+          try { await updateDoc(doc(db, "printers", p.id), { stations }); }
           catch (e) { showPrintersError(e); }
         });
       });
@@ -2077,35 +2100,34 @@ function renderPrintersManageList() {
 }
 
 let prNewType = "comanda";
-let prNewStations = new Set();
-function renderPrNewStationChips() {
-  const el = document.getElementById("pr-new-stations");
-  el.innerHTML = allKnownStations().map((s) =>
-    `<div class="method-chip${prNewStations.has(s) ? " active" : ""}" data-station="${s}">${s}</div>`
-  ).join("");
-  el.querySelectorAll(".method-chip").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      const s = chip.dataset.station;
-      if (prNewStations.has(s)) prNewStations.delete(s); else prNewStations.add(s);
-      chip.classList.toggle("active");
-    });
-  });
-}
+let prNewScope = "resto";
 document.querySelectorAll("#pr-new-type-chips .method-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
     prNewType = chip.dataset.type;
     document.querySelectorAll("#pr-new-type-chips .method-chip").forEach((c) => c.classList.toggle("active", c === chip));
-    document.getElementById("pr-new-stations-field").style.display = prNewType === "comanda" ? "block" : "none";
+    document.getElementById("pr-new-scope-field").style.display = prNewType === "comanda" ? "block" : "none";
+  });
+});
+document.querySelectorAll("#pr-new-scope-chips .method-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    prNewScope = chip.dataset.scope;
+    document.querySelectorAll("#pr-new-scope-chips .method-chip").forEach((c) => c.classList.toggle("active", c === chip));
+    // Si el nombre está vacío o seguía siendo la sugerencia por defecto, lo autocompletamos.
+    const nameEl = document.getElementById("pr-new-name");
+    if (!nameEl.value.trim() || nameEl.value === "Cocina" || nameEl.value === "Bar") {
+      nameEl.value = prNewScope === "bebidas" ? "Bar" : "Cocina";
+    }
   });
 });
 document.getElementById("printers-manage-btn").addEventListener("click", () => {
   document.getElementById("printers-error").style.display = "none";
   document.getElementById("pr-new-name").value = "";
+  document.getElementById("pr-new-ip").value = "";
   prNewType = "comanda";
-  prNewStations = new Set();
+  prNewScope = "resto";
   document.querySelectorAll("#pr-new-type-chips .method-chip").forEach((c) => c.classList.toggle("active", c.dataset.type === "comanda"));
-  document.getElementById("pr-new-stations-field").style.display = "block";
-  renderPrNewStationChips();
+  document.querySelectorAll("#pr-new-scope-chips .method-chip").forEach((c) => c.classList.toggle("active", c.dataset.scope === "resto"));
+  document.getElementById("pr-new-scope-field").style.display = "block";
   renderPrintersManageList();
   document.getElementById("printers-overlay").style.display = "flex";
 });
@@ -2117,6 +2139,7 @@ document.getElementById("printers-overlay").addEventListener("click", (ev) => {
 });
 document.getElementById("pr-new-save-btn").addEventListener("click", async () => {
   const name = document.getElementById("pr-new-name").value.trim();
+  const ip = document.getElementById("pr-new-ip").value.trim();
   const errEl = document.getElementById("printers-error");
   errEl.style.display = "none";
   if (!name) {
@@ -2127,12 +2150,12 @@ document.getElementById("pr-new-save-btn").addEventListener("click", async () =>
   try {
     await addDoc(collection(db, "printers"), {
       name, type: prNewType,
-      stations: prNewType === "comanda" ? [...prNewStations] : [],
+      stations: prNewType === "comanda" && prNewScope === "bebidas" ? ["Bebidas"] : [],
+      ip: ip || null,
       createdAt: serverTimestamp()
     });
     document.getElementById("pr-new-name").value = "";
-    prNewStations = new Set();
-    renderPrNewStationChips();
+    document.getElementById("pr-new-ip").value = "";
   } catch (e) {
     showPrintersError(e);
   }
