@@ -498,6 +498,7 @@
       </div>
       <div style="display:flex; align-items:center; gap:10px;">
         <button type="button" id="company-settings-btn" class="floor-edit-btn" style="display:none;">🏢 Empresa</button>
+        <button type="button" id="printers-manage-btn" class="floor-edit-btn" style="display:none;">🖨️ Impresoras</button>
         <button type="button" id="close-pin-settings-btn" class="floor-edit-btn" style="display:none;">🔑 PIN</button>
         <button id="logout-btn">Salir</button>
       </div>
@@ -546,7 +547,7 @@
                 <div style="height:10px;"></div>
                 <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
                 <div class="sent-note" id="sent-note" style="display:none;"></div>
-                <button class="btn secondary" type="button" id="print-comanda-btn" style="display:none; margin-top:8px;">🖨️ Imprimir comanda</button>
+                <div id="print-comanda-buttons" style="display:none; flex-direction:column; gap:6px; margin-top:8px;"></div>
               </div>
             </div>
           </div>
@@ -632,6 +633,33 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="printers-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3>Impresoras</h3>
+      <div class="hint">Identifica cada tickera física: cuál manda los pedidos a cocina/bar y cuál imprime la factura en caja. Esto es solo un registro para organizarte — el envío real a cada una se hace desde la app puente (ej. RawBT) instalada en la tablet que está junto a esa impresora.</div>
+      <div id="printers-manage-list"></div>
+      <hr class="div" style="margin:14px 0 10px;" />
+      <h3 style="margin:0 0 8px; font-size:14px;">+ Agregar impresora</h3>
+      <div class="field">
+        <label>Nombre</label>
+        <input type="text" id="pr-new-name" placeholder="Ej: Cocina, Bar, Caja 2" />
+      </div>
+      <div class="methods-grid" id="pr-new-type-chips" style="margin-bottom:6px;">
+        <div class="method-chip active" data-type="comanda">🍽️ Manda pedidos (comanda)</div>
+        <div class="method-chip" data-type="factura">🧾 Imprime factura</div>
+      </div>
+      <div id="pr-new-stations-field">
+        <div class="hint" style="margin:-2px 0 6px;">¿Qué estaciones imprime esta tickera? (si no marcas ninguna, recibe todo lo que no esté asignado a otra)</div>
+        <div class="methods-grid" id="pr-new-stations"></div>
+      </div>
+      <button class="btn" type="button" id="pr-new-save-btn" style="margin-top:6px;">➕ Agregar</button>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button class="btn secondary" type="button" id="printers-close-btn">Cerrar</button>
+      </div>
+      <div class="err" id="printers-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="company-settings-overlay" style="display:none;">
     <div class="modal-box">
       <h3>Datos de la empresa</h3>
@@ -714,6 +742,7 @@
       <div style="display:flex; gap:8px; margin-top:16px;">
         <button class="btn" type="button" id="factura-print-btn">🖨️ Guardar / Imprimir PDF</button>
       </div>
+      <div id="factura-printer-chips" class="methods-grid" style="display:none; margin:8px 0 0;"></div>
       <div style="display:flex; gap:8px; margin-top:8px;">
         <button class="btn secondary" type="button" id="factura-tickera-btn">📠 Imprimir en tickera</button>
       </div>
@@ -926,6 +955,7 @@ let currentStaff = null;
 let tables = [];
 let menu = [];
 let tickets = [];
+let printers = [];
 let selectedTableId = null;
 let selectedCategory = null;
 let draftOrders = {}; // tableId -> [{name, qty, price}]
@@ -1066,6 +1096,8 @@ onAuthStateChanged(auth, async (user) => {
       (currentStaff.role === "admin") ? "inline-flex" : "none";
     document.getElementById("company-settings-btn").style.display =
       (currentStaff.role === "admin") ? "inline-flex" : "none";
+    document.getElementById("printers-manage-btn").style.display =
+      (currentStaff.role === "admin") ? "inline-flex" : "none";
     loginScreen.style.display = "none";
     mainShell.style.display = "flex";
     startListeners();
@@ -1113,6 +1145,12 @@ function startListeners() {
     restaurantConfig = snap.exists() ? snap.data() : {};
     document.getElementById("restaurant-name").textContent = restaurantConfig.name || "Restaurant POS";
     applyEffectiveRate();
+  }));
+  unsubs.push(onSnapshot(collection(db, "printers"), (snap) => {
+    printers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (document.getElementById("printers-overlay").style.display === "flex") {
+      renderPrintersManageList();
+    }
   }));
 }
 function stopListeners() {
@@ -1193,7 +1231,7 @@ document.getElementById("switch-floor-btn").addEventListener("click", goToFloor)
 document.getElementById("switch-order-btn").addEventListener("click", () => {
   if (!selectedTableId && tables.length) selectedTableId = tables[0].id;
   document.getElementById("sent-note").style.display = "none";
-  document.getElementById("print-comanda-btn").style.display = "none";
+  document.getElementById("print-comanda-buttons").style.display = "none";
   goToOrder();
   renderMesas();
 });
@@ -1464,7 +1502,7 @@ function renderMesas() {
       cell.addEventListener("click", () => {
         selectedTableId = t.id;
         document.getElementById("sent-note").style.display = "none";
-        document.getElementById("print-comanda-btn").style.display = "none";
+        document.getElementById("print-comanda-buttons").style.display = "none";
         goToOrder();
         renderMesas();
       });
@@ -1631,7 +1669,57 @@ function removeLine(idx) {
   renderMesas();
 }
 
-let lastComandaText = "";
+// Reparte los ítems de un pedido (combos incluidos, cada componente por separado) en
+// los grupos de impresora que correspondan, según las estaciones que el admin asignó
+// a cada tickera de tipo "comanda" en el módulo 🖨️ Impresoras. Sin impresoras
+// configuradas, todo queda en un solo grupo (comportamiento de antes).
+function groupOrderForPrinters(lines, menuByName) {
+  const flat = [];
+  lines.forEach((line) => {
+    const menuItem = menuByName[line.name];
+    if (menuItem && menuItem.isCombo && menuItem.comboItems && menuItem.comboItems.length) {
+      menuItem.comboItems.forEach((ci) => {
+        flat.push({
+          qty: line.qty * (ci.qty || 1), name: ci.name, station: ci.station || "Parrilla",
+          note: `Parte del combo: ${line.name}`
+        });
+      });
+    } else {
+      flat.push({
+        qty: line.qty, name: line.name, station: (menuItem && menuItem.station) || "Parrilla",
+        note: line.description || ""
+      });
+    }
+  });
+  const comandaPrinters = printers.filter((p) => p.type === "comanda");
+  const groups = [];
+  if (comandaPrinters.length === 0) {
+    groups.push({ name: null, items: flat });
+    return groups;
+  }
+  const byPrinterId = {};
+  comandaPrinters.forEach((p) => { byPrinterId[p.id] = { name: p.name, items: [] }; });
+  const sinAsignar = { name: "Sin impresora asignada", items: [] };
+  flat.forEach((item) => {
+    const target = comandaPrinters.find((p) => (p.stations || []).includes(item.station));
+    if (target) byPrinterId[target.id].items.push(item);
+    else sinAsignar.items.push(item);
+  });
+  Object.values(byPrinterId).forEach((g) => { if (g.items.length) groups.push(g); });
+  if (sinAsignar.items.length) groups.push(sinAsignar);
+  return groups;
+}
+function buildComandaText(tableLabel, items) {
+  const timeStr = new Date().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
+  let text = `*COMANDA COCINA*\n${tableLabel} — ${timeStr}\n\n`;
+  text += items.map((it) => {
+    let row = `${it.qty}x ${it.name} [${it.station}]`;
+    if (it.note) row += `\n   (${it.note})`;
+    return row;
+  }).join("\n");
+  return text;
+}
+
 document.getElementById("send-kitchen-btn").addEventListener("click", async () => {
   const tableId = selectedTableId;
   const lines = draftOrders[tableId] || [];
@@ -1676,32 +1764,27 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
     : { status: "ocupada" });
   await batch.commit();
 
-  // Texto de la comanda completa (todos los ítems del pedido), para mandarlo a la
-  // tickera de cocina con el botón de abajo.
-  const now = new Date();
-  const timeStr = now.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
-  let comandaText = `*COMANDA COCINA*\n${tableLabel} — ${timeStr}\n\n`;
-  comandaText += lines.map((line) => {
-    const menuItem = menuByName[line.name];
-    let row = `${line.qty}x ${line.name}`;
-    if (menuItem && menuItem.station) row += ` [${menuItem.station}]`;
-    if (menuItem && menuItem.isCombo && menuItem.comboItems && menuItem.comboItems.length) {
-      row += "\n   " + menuItem.comboItems.map((ci) => `+ ${line.qty * (ci.qty || 1)}x ${ci.name}`).join("\n   ");
-    }
-    if (line.description) row += `\n   (${line.description})`;
-    return row;
-  }).join("\n");
-  lastComandaText = comandaText;
+  // Un botón "Imprimir comanda" por cada tickera que le corresponda recibir algo de
+  // este pedido (si no hay impresoras configuradas, sale un solo botón con todo).
+  const groups = groupOrderForPrinters(lines, menuByName);
+  const btnsEl = document.getElementById("print-comanda-buttons");
+  btnsEl.innerHTML = "";
+  groups.forEach((g) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn secondary";
+    btn.textContent = g.name ? `🖨️ Imprimir comanda — ${g.name}` : "🖨️ Imprimir comanda";
+    btn.addEventListener("click", () => {
+      shareOrPrintText(buildComandaText(tableLabel, g.items), g.name ? `Comanda ${g.name}` : "Comanda");
+    });
+    btnsEl.appendChild(btn);
+  });
+  btnsEl.style.display = "flex";
 
   draftOrders[tableId] = [];
   document.getElementById("sent-note").textContent = `Pedido de ${tableLabel} enviado a cocina.`;
   document.getElementById("sent-note").style.display = "block";
-  document.getElementById("print-comanda-btn").style.display = "inline-block";
   renderMesas();
-});
-
-document.getElementById("print-comanda-btn").addEventListener("click", () => {
-  if (lastComandaText) shareOrPrintText(lastComandaText, "Comanda");
 });
 
 // ---------------- Admin: nuevo producto / editar producto / combos ----------------
@@ -1919,6 +2002,140 @@ document.getElementById("cm-close-btn").addEventListener("click", () => {
 });
 document.getElementById("category-modal-overlay").addEventListener("click", (ev) => {
   if (ev.target.id === "category-modal-overlay") document.getElementById("category-modal-overlay").style.display = "none";
+});
+
+// ---------------- Admin: Impresoras (registro de tickeras físicas) ----------------
+// Esta lista es solo un registro para organizar cuál tickera es cuál (identificarlas
+// por nombre y por su función: manda pedidos de una o más estaciones, o imprime la
+// factura de una caja). La app no manda el trabajo de impresión sola a cada una por su
+// cuenta: quien imprime de verdad es la app puente (ej. RawBT) instalada en la tablet
+// que está junto a esa impresora; este registro ayuda a que el personal sepa a cuál
+// tickera corresponde cada botón "Imprimir".
+function allKnownStations() {
+  return [...new Set([...getStationList(), ...printers.flatMap((p) => p.stations || [])])];
+}
+function showPrintersError(e) {
+  const errEl = document.getElementById("printers-error");
+  errEl.textContent = "No se pudo guardar: " + (e.message || e.code);
+  errEl.style.display = "block";
+}
+function renderPrintersManageList() {
+  const listEl = document.getElementById("printers-manage-list");
+  if (!printers.length) {
+    listEl.innerHTML = '<div class="empty-note">No hay impresoras registradas todavía.</div>';
+    return;
+  }
+  const allStations = allKnownStations();
+  listEl.innerHTML = "";
+  printers.forEach((p) => {
+    const row = document.createElement("div");
+    row.className = "cat-manage-row";
+    row.style.flexDirection = "column";
+    row.style.alignItems = "stretch";
+    const typeLabel = p.type === "factura" ? "🧾 Factura" : "🍽️ Comanda";
+    row.innerHTML = `
+      <div style="display:flex; align-items:center; gap:6px; width:100%;">
+        <input type="text" class="pr-name" value="${p.name}" style="flex:1 1 auto; padding:7px 8px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface2); color:var(--light); font-size:13px;" />
+        <button type="button" class="cat-manage-icon-btn pr-save" title="Guardar nombre">💾</button>
+        <span class="cat-manage-count">${typeLabel}</span>
+        <button type="button" class="cat-manage-icon-btn danger pr-delete" title="Eliminar impresora">🗑️</button>
+      </div>
+      ${p.type === "comanda" ? `<div class="methods-grid pr-station-chips" style="margin:8px 0 0;"></div>` : ""}
+    `;
+    const nameInput = row.querySelector(".pr-name");
+    nameInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") row.querySelector(".pr-save").click(); });
+    row.querySelector(".pr-save").addEventListener("click", async () => {
+      const newName = nameInput.value.trim();
+      if (!newName) return;
+      try { await updateDoc(doc(db, "printers", p.id), { name: newName }); }
+      catch (e) { showPrintersError(e); }
+    });
+    row.querySelector(".pr-delete").addEventListener("click", async () => {
+      if (!confirm(`¿Eliminar la impresora "${p.name}"?`)) return;
+      try { await deleteDoc(doc(db, "printers", p.id)); }
+      catch (e) { showPrintersError(e); }
+    });
+    if (p.type === "comanda") {
+      const chipsEl = row.querySelector(".pr-station-chips");
+      const selected = p.stations || [];
+      chipsEl.innerHTML = allStations.map((s) =>
+        `<div class="method-chip${selected.includes(s) ? " active" : ""}" data-station="${s}">${s}</div>`
+      ).join("");
+      chipsEl.querySelectorAll(".method-chip").forEach((chip) => {
+        chip.addEventListener("click", async () => {
+          const s = chip.dataset.station;
+          const current = new Set(p.stations || []);
+          if (current.has(s)) current.delete(s); else current.add(s);
+          chip.classList.toggle("active");
+          try { await updateDoc(doc(db, "printers", p.id), { stations: [...current] }); }
+          catch (e) { showPrintersError(e); }
+        });
+      });
+    }
+    listEl.appendChild(row);
+  });
+}
+
+let prNewType = "comanda";
+let prNewStations = new Set();
+function renderPrNewStationChips() {
+  const el = document.getElementById("pr-new-stations");
+  el.innerHTML = allKnownStations().map((s) =>
+    `<div class="method-chip${prNewStations.has(s) ? " active" : ""}" data-station="${s}">${s}</div>`
+  ).join("");
+  el.querySelectorAll(".method-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const s = chip.dataset.station;
+      if (prNewStations.has(s)) prNewStations.delete(s); else prNewStations.add(s);
+      chip.classList.toggle("active");
+    });
+  });
+}
+document.querySelectorAll("#pr-new-type-chips .method-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    prNewType = chip.dataset.type;
+    document.querySelectorAll("#pr-new-type-chips .method-chip").forEach((c) => c.classList.toggle("active", c === chip));
+    document.getElementById("pr-new-stations-field").style.display = prNewType === "comanda" ? "block" : "none";
+  });
+});
+document.getElementById("printers-manage-btn").addEventListener("click", () => {
+  document.getElementById("printers-error").style.display = "none";
+  document.getElementById("pr-new-name").value = "";
+  prNewType = "comanda";
+  prNewStations = new Set();
+  document.querySelectorAll("#pr-new-type-chips .method-chip").forEach((c) => c.classList.toggle("active", c.dataset.type === "comanda"));
+  document.getElementById("pr-new-stations-field").style.display = "block";
+  renderPrNewStationChips();
+  renderPrintersManageList();
+  document.getElementById("printers-overlay").style.display = "flex";
+});
+document.getElementById("printers-close-btn").addEventListener("click", () => {
+  document.getElementById("printers-overlay").style.display = "none";
+});
+document.getElementById("printers-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "printers-overlay") document.getElementById("printers-overlay").style.display = "none";
+});
+document.getElementById("pr-new-save-btn").addEventListener("click", async () => {
+  const name = document.getElementById("pr-new-name").value.trim();
+  const errEl = document.getElementById("printers-error");
+  errEl.style.display = "none";
+  if (!name) {
+    errEl.textContent = "Escribe un nombre para la impresora.";
+    errEl.style.display = "block";
+    return;
+  }
+  try {
+    await addDoc(collection(db, "printers"), {
+      name, type: prNewType,
+      stations: prNewType === "comanda" ? [...prNewStations] : [],
+      createdAt: serverTimestamp()
+    });
+    document.getElementById("pr-new-name").value = "";
+    prNewStations = new Set();
+    renderPrNewStationChips();
+  } catch (e) {
+    showPrintersError(e);
+  }
 });
 
 // ---------------- Cocina / Pedidos ----------------
@@ -2197,6 +2414,35 @@ function openFacturaModal(inv) {
   if (inv.bcvRate) txt += `${bcvRateLabel()}\n`;
   txt += `Forma de pago: ${inv.method}\n\n¡Gracias por su visita!`;
   lastFacturaText = txt;
+  renderFacturaPrinterChips();
+}
+// Si hay 2+ tickeras de tipo "factura" registradas en 🖨️ Impresoras, deja elegir a
+// cuál va esta factura (se recuerda en este dispositivo). Con 0 o 1 no hace falta elegir.
+let selectedFacturaPrinter = null;
+function renderFacturaPrinterChips() {
+  const facturaPrinters = printers.filter((p) => p.type === "factura");
+  const el = document.getElementById("factura-printer-chips");
+  if (facturaPrinters.length < 2) {
+    el.style.display = "none";
+    el.innerHTML = "";
+    selectedFacturaPrinter = facturaPrinters[0] ? facturaPrinters[0].name : null;
+    return;
+  }
+  let saved = null;
+  try { saved = localStorage.getItem("facturaPrinterName"); } catch (e) {}
+  if (!facturaPrinters.some((p) => p.name === saved)) saved = facturaPrinters[0].name;
+  selectedFacturaPrinter = saved;
+  el.innerHTML = facturaPrinters.map((p) =>
+    `<div class="method-chip${p.name === saved ? " active" : ""}" data-name="${p.name}">${p.name}</div>`
+  ).join("");
+  el.style.display = "grid";
+  el.querySelectorAll(".method-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      selectedFacturaPrinter = chip.dataset.name;
+      try { localStorage.setItem("facturaPrinterName", selectedFacturaPrinter); } catch (e) {}
+      el.querySelectorAll(".method-chip").forEach((c) => c.classList.toggle("active", c === chip));
+    });
+  });
 }
 function closeFacturaModal() {
   document.getElementById("factura-overlay").style.display = "none";
@@ -2209,7 +2455,9 @@ document.getElementById("factura-print-btn").addEventListener("click", () => {
   window.print();
 });
 document.getElementById("factura-tickera-btn").addEventListener("click", () => {
-  if (lastFacturaText) shareOrPrintText(lastFacturaText, "Factura");
+  if (!lastFacturaText) return;
+  const text = selectedFacturaPrinter ? `(Imprimir en: ${selectedFacturaPrinter})\n${lastFacturaText}` : lastFacturaText;
+  shareOrPrintText(text, selectedFacturaPrinter ? `Factura — ${selectedFacturaPrinter}` : "Factura");
 });
 
 // Registrar el service worker: necesario para que el navegador permita
