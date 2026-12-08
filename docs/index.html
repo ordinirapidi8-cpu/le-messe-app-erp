@@ -140,6 +140,17 @@
   .menu-card .info { padding: 8px 9px 10px; }
   .menu-card .nm { font-size: 12.5px; font-weight: 700; line-height: 1.25; margin-bottom: 2px; }
   .menu-card .pr { font-size: 12px; color: var(--accent); font-weight: 700; }
+  .img-edit-btn, .img-remove-btn {
+    position: absolute; width: 26px; height: 26px; border-radius: 50%; border: none;
+    display: flex; align-items: center; justify-content: center; font-size: 13px; cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0,0,0,.5); z-index: 2;
+  }
+  .img-edit-btn { top: 6px; left: 6px; background: var(--surface2); color: var(--light); }
+  .img-remove-btn { bottom: 6px; left: 6px; background: var(--crit); color: white; }
+  .thumb.uploading::after {
+    content: "Subiendo…"; position: absolute; inset: 0; background: rgba(0,0,0,.6);
+    display: flex; align-items: center; justify-content: center; font-size: 12px; color: white; z-index: 3;
+  }
 
   .order-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
   .order-line { display: flex; justify-content: space-between; align-items: center; font-size: 14px; padding: 5px 0; }
@@ -304,6 +315,9 @@ import {
   getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc,
   addDoc, writeBatch, serverTimestamp, query, orderBy
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBv1Fj-2T5QIvm95sjrRIntxwEa42EKYCA",
@@ -318,6 +332,46 @@ const firebaseConfig = {
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
 const db = getFirestore(fbApp);
+const storage = getStorage(fbApp);
+
+let pendingImageItemId = null;
+const menuImageInput = document.createElement("input");
+menuImageInput.type = "file";
+menuImageInput.accept = "image/*";
+menuImageInput.style.display = "none";
+document.body.appendChild(menuImageInput);
+
+menuImageInput.addEventListener("change", async () => {
+  const file = menuImageInput.files[0];
+  const itemId = pendingImageItemId;
+  menuImageInput.value = "";
+  pendingImageItemId = null;
+  if (!file || !itemId) return;
+  const thumbEl = document.querySelector(`.thumb[data-item-id="${itemId}"]`);
+  if (thumbEl) thumbEl.classList.add("uploading");
+  try {
+    const path = `menu/${itemId}_${Date.now()}.jpg`;
+    const sref = storageRef(storage, path);
+    await uploadBytes(sref, file);
+    const url = await getDownloadURL(sref);
+    await updateDoc(doc(db, "menu", itemId), { image: url, imagePath: path });
+  } catch (e) {
+    alert("No se pudo subir la imagen: " + (e.message || e.code));
+  } finally {
+    if (thumbEl) thumbEl.classList.remove("uploading");
+  }
+});
+
+async function removeMenuImage(itemId, imagePath) {
+  try {
+    if (imagePath) {
+      try { await deleteObject(storageRef(storage, imagePath)); } catch (e) { /* ya no existe, seguimos */ }
+    }
+    await updateDoc(doc(db, "menu", itemId), { image: null, imagePath: null });
+  } catch (e) {
+    alert("No se pudo quitar la imagen: " + (e.message || e.code));
+  }
+}
 
 const money = (v) => "$" + (Number(v) || 0).toFixed(2);
 const TAX_RATE = 0.16;
@@ -587,14 +641,17 @@ function renderMesas() {
 
   const menuGrid = document.getElementById("menu-list");
   menuGrid.innerHTML = "";
+  const isAdmin = !!(currentStaff && currentStaff.role === "admin");
   menu.filter((m) => m.category === selectedCategory).forEach((item) => {
     const card = document.createElement("div");
     card.className = "menu-card";
     const hasImg = !!item.image;
     card.innerHTML = `
-      <div class="thumb${hasImg ? "" : " noimg"}">
+      <div class="thumb${hasImg ? "" : " noimg"}" data-item-id="${item.id}">
         ${hasImg ? `<img src="${item.image}" alt="" loading="lazy" onerror="this.style.display='none'; this.parentElement.classList.add('noimg');" />` : ""}
         <div class="thumb-fallback">${catFallbackEmoji(item)}</div>
+        ${isAdmin ? `<button type="button" class="img-edit-btn" title="Cambiar foto">📷</button>` : ""}
+        ${isAdmin && hasImg ? `<button type="button" class="img-remove-btn" title="Quitar foto">🗑️</button>` : ""}
       </div>
       <div class="plus">+</div>
       <div class="info">
@@ -603,6 +660,19 @@ function renderMesas() {
       </div>
     `;
     card.addEventListener("click", () => addItem(item));
+    if (isAdmin) {
+      const editBtn = card.querySelector(".img-edit-btn");
+      if (editBtn) editBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        pendingImageItemId = item.id;
+        menuImageInput.click();
+      });
+      const removeBtn = card.querySelector(".img-remove-btn");
+      if (removeBtn) removeBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        removeMenuImage(item.id, item.imagePath);
+      });
+    }
     menuGrid.appendChild(card);
   });
 
