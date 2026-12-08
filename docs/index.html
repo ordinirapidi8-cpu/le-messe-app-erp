@@ -651,6 +651,20 @@
         <label>Teléfono (opcional)</label>
         <input type="text" id="company-phone-input" placeholder="Ej: 0412-1234567" />
       </div>
+
+      <hr class="div" style="margin:16px 0 10px;" />
+      <h3 style="margin:0 0 4px; font-size:15px;">💱 Tasa BCV</h3>
+      <div class="hint">Así se calcula el precio en bolívares en el menú, el carrito y la factura.</div>
+      <div class="methods-grid" id="rate-mode-chips" style="margin-bottom:6px;">
+        <div class="method-chip" data-mode="auto">🔄 Automática (API BCV)</div>
+        <div class="method-chip" data-mode="manual">✍️ Manual</div>
+      </div>
+      <div class="field" id="manual-rate-field" style="display:none; margin-top:4px;">
+        <label>Tasa manual (Bs por US$)</label>
+        <input type="number" step="0.0001" min="0" id="company-manual-rate-input" placeholder="Ej: 190.5000" />
+      </div>
+      <div class="hint" id="rate-current-hint" style="margin:-6px 0 12px;"></div>
+
       <div style="display:flex; gap:8px; margin-top:4px;">
         <button class="btn secondary" type="button" id="company-settings-cancel-btn">Cancelar</button>
         <button class="btn" type="button" id="company-settings-save-btn">Guardar</button>
@@ -807,8 +821,11 @@ const money = (v) => "$" + (Number(v) || 0).toFixed(2);
 const TAX_RATE = 0.16;
 
 // ---------------- Tasa BCV (Bs/USD) ----------------
-let bcvRate = null;
-let bcvRateDate = null;
+let bcvRate = null;       // tasa efectiva en uso (según el modo elegido por el admin)
+let bcvRateDate = null;   // fecha de esa tasa
+let bcvRateSource = null; // "api" | "manual" | null
+let bcvApiRate = null;    // última tasa obtenida de la API (se conserva aparte al cambiar de modo)
+let bcvApiRateDate = null;
 let bcvRateTimer = null;
 function formatBs(n) {
   return new Intl.NumberFormat("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
@@ -821,7 +838,23 @@ function bsLine(usd) {
 function bcvRateLabel() {
   if (!bcvRate) return "Tasa BCV no disponible";
   const d = bcvRateDate ? bcvRateDate.toLocaleDateString("es-VE") : "";
-  return `Tasa BCV: ${formatBs(bcvRate)} Bs/USD${d ? " (" + d + ")" : ""}`;
+  const src = bcvRateSource === "manual" ? " · manual" : bcvRateSource === "api" ? " · API BCV" : "";
+  return `Tasa BCV: ${formatBs(bcvRate)} Bs/USD${d ? " (" + d + ")" : ""}${src}`;
+}
+// El admin elige en "🏢 Empresa → Tasas" si la tasa es automática (API) o manual.
+// Esta función decide cuál usar y refresca las pantallas que muestran precios en Bs.
+function applyEffectiveRate() {
+  if (restaurantConfig.rateMode === "manual" && Number(restaurantConfig.manualRate) > 0) {
+    bcvRate = Number(restaurantConfig.manualRate);
+    bcvRateDate = restaurantConfig.manualRateAt ? new Date(restaurantConfig.manualRateAt) : new Date();
+    bcvRateSource = "manual";
+  } else {
+    bcvRate = bcvApiRate;
+    bcvRateDate = bcvApiRateDate;
+    bcvRateSource = bcvApiRate ? "api" : null;
+  }
+  renderMesas();
+  renderCaja();
 }
 async function fetchBcvRate() {
   try {
@@ -830,10 +863,9 @@ async function fetchBcvRate() {
     const data = await res.json();
     const rate = Number(data.promedio || data.venta || data.compra);
     if (rate > 0) {
-      bcvRate = rate;
-      bcvRateDate = data.fechaActualizacion ? new Date(data.fechaActualizacion) : new Date();
-      renderMesas();
-      renderCaja();
+      bcvApiRate = rate;
+      bcvApiRateDate = data.fechaActualizacion ? new Date(data.fechaActualizacion) : new Date();
+      applyEffectiveRate();
     }
   } catch (e) {
     // Sin conexión o la API no respondió: seguimos mostrando solo USD, sin interrumpir la app.
@@ -1051,6 +1083,7 @@ function startListeners() {
   unsubs.push(onSnapshot(doc(db, "config", "restaurant"), (snap) => {
     restaurantConfig = snap.exists() ? snap.data() : {};
     document.getElementById("restaurant-name").textContent = restaurantConfig.name || "Restaurant POS";
+    applyEffectiveRate();
   }));
 }
 function stopListeners() {
@@ -1168,12 +1201,36 @@ async function deleteTable(t) {
   }
 }
 
-// ---------------- Admin: datos de la empresa/restaurante ----------------
+// ---------------- Admin: datos de la empresa/restaurante y tasa BCV ----------------
+let companyRateMode = "auto";
+function updateRateModeUI() {
+  document.querySelectorAll("#rate-mode-chips .method-chip").forEach((chip) => {
+    chip.classList.toggle("active", chip.dataset.mode === companyRateMode);
+  });
+  document.getElementById("manual-rate-field").style.display = companyRateMode === "manual" ? "block" : "none";
+  const hintEl = document.getElementById("rate-current-hint");
+  if (companyRateMode === "manual") {
+    hintEl.textContent = "Esta tasa se usa tal cual hasta que la cambies de nuevo (no se actualiza sola).";
+  } else {
+    hintEl.textContent = bcvApiRate
+      ? `Última tasa de la API: Bs ${formatBs(bcvApiRate)} por US$${bcvApiRateDate ? " (" + bcvApiRateDate.toLocaleDateString("es-VE") + ")" : ""}.`
+      : "Se consulta sola la tasa oficial del BCV (necesita conexión a internet).";
+  }
+}
+document.querySelectorAll("#rate-mode-chips .method-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    companyRateMode = chip.dataset.mode;
+    updateRateModeUI();
+  });
+});
 document.getElementById("company-settings-btn").addEventListener("click", () => {
   document.getElementById("company-name-input").value = restaurantConfig.name || "";
   document.getElementById("company-rif-input").value = restaurantConfig.rif || "";
   document.getElementById("company-address-input").value = restaurantConfig.address || "";
   document.getElementById("company-phone-input").value = restaurantConfig.phone || "";
+  companyRateMode = restaurantConfig.rateMode === "manual" ? "manual" : "auto";
+  document.getElementById("company-manual-rate-input").value = restaurantConfig.manualRate || "";
+  updateRateModeUI();
   document.getElementById("company-settings-error").style.display = "none";
   document.getElementById("company-settings-ok").style.display = "none";
   document.getElementById("company-settings-overlay").style.display = "flex";
@@ -1189,6 +1246,7 @@ document.getElementById("company-settings-save-btn").addEventListener("click", a
   const rif = document.getElementById("company-rif-input").value.trim();
   const address = document.getElementById("company-address-input").value.trim();
   const phone = document.getElementById("company-phone-input").value.trim();
+  const manualRateRaw = document.getElementById("company-manual-rate-input").value.trim();
   const errEl = document.getElementById("company-settings-error");
   const okEl = document.getElementById("company-settings-ok");
   errEl.style.display = "none";
@@ -1198,8 +1256,22 @@ document.getElementById("company-settings-save-btn").addEventListener("click", a
     errEl.style.display = "block";
     return;
   }
+  const payload = { name, rif, address, phone, rateMode: companyRateMode };
+  if (companyRateMode === "manual") {
+    const manualRate = Number(manualRateRaw);
+    if (!(manualRate > 0)) {
+      errEl.textContent = "Escribe una tasa manual válida (mayor a 0).";
+      errEl.style.display = "block";
+      return;
+    }
+    // Solo guardamos una fecha nueva si la tasa realmente cambió, para no "refrescar" la vigencia sin querer.
+    if (Number(restaurantConfig.manualRate) !== manualRate || restaurantConfig.rateMode !== "manual") {
+      payload.manualRateAt = new Date().toISOString();
+    }
+    payload.manualRate = manualRate;
+  }
   try {
-    await setDoc(doc(db, "config", "restaurant"), { name, rif, address, phone }, { merge: true });
+    await setDoc(doc(db, "config", "restaurant"), payload, { merge: true });
     okEl.textContent = "Datos de la empresa guardados.";
     okEl.style.display = "block";
   } catch (e) {
