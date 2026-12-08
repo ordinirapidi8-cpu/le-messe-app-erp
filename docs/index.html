@@ -315,9 +315,6 @@ import {
   getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc,
   addDoc, writeBatch, serverTimestamp, query, orderBy
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import {
-  getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBv1Fj-2T5QIvm95sjrRIntxwEa42EKYCA",
@@ -332,7 +329,6 @@ const firebaseConfig = {
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
 const db = getFirestore(fbApp);
-const storage = getStorage(fbApp);
 
 let pendingImageItemId = null;
 const menuImageInput = document.createElement("input");
@@ -340,6 +336,30 @@ menuImageInput.type = "file";
 menuImageInput.accept = "image/*";
 menuImageInput.style.display = "none";
 document.body.appendChild(menuImageInput);
+
+// Comprime una foto a un JPEG pequeño en base64, para guardarla directo en el
+// documento de Firestore (sin Storage, sin Blaze, sin links externos).
+function compressImageToDataUrl(file, maxSize = 480, quality = 0.6) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo"));
+    reader.onload = () => {
+      img.onerror = () => reject(new Error("No se pudo leer la imagen"));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > height && width > maxSize) { height = Math.round(height * (maxSize / width)); width = maxSize; }
+        else if (height > maxSize) { width = Math.round(width * (maxSize / height)); height = maxSize; }
+        const canvas = document.createElement("canvas");
+        canvas.width = width; canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 menuImageInput.addEventListener("change", async () => {
   const file = menuImageInput.files[0];
@@ -350,24 +370,19 @@ menuImageInput.addEventListener("change", async () => {
   const thumbEl = document.querySelector(`.thumb[data-item-id="${itemId}"]`);
   if (thumbEl) thumbEl.classList.add("uploading");
   try {
-    const path = `menu/${itemId}_${Date.now()}.jpg`;
-    const sref = storageRef(storage, path);
-    await uploadBytes(sref, file);
-    const url = await getDownloadURL(sref);
-    await updateDoc(doc(db, "menu", itemId), { image: url, imagePath: path });
+    const dataUrl = await compressImageToDataUrl(file);
+    if (dataUrl.length > 900000) throw new Error("La foto sigue siendo muy grande, prueba con otra.");
+    await updateDoc(doc(db, "menu", itemId), { image: dataUrl });
   } catch (e) {
-    alert("No se pudo subir la imagen: " + (e.message || e.code));
+    alert("No se pudo guardar la imagen: " + (e.message || e.code));
   } finally {
     if (thumbEl) thumbEl.classList.remove("uploading");
   }
 });
 
-async function removeMenuImage(itemId, imagePath) {
+async function removeMenuImage(itemId) {
   try {
-    if (imagePath) {
-      try { await deleteObject(storageRef(storage, imagePath)); } catch (e) { /* ya no existe, seguimos */ }
-    }
-    await updateDoc(doc(db, "menu", itemId), { image: null, imagePath: null });
+    await updateDoc(doc(db, "menu", itemId), { image: null });
   } catch (e) {
     alert("No se pudo quitar la imagen: " + (e.message || e.code));
   }
@@ -670,7 +685,7 @@ function renderMesas() {
       const removeBtn = card.querySelector(".img-remove-btn");
       if (removeBtn) removeBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        removeMenuImage(item.id, item.imagePath);
+        removeMenuImage(item.id);
       });
     }
     menuGrid.appendChild(card);
