@@ -44,6 +44,26 @@
     font-size: 15px; background: var(--surface); color: var(--light);
   }
   .field input:focus { outline: none; border-color: var(--accent); }
+  .field textarea {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--border);
+    font-size: 14px; background: var(--surface); color: var(--light); font-family: inherit; resize: vertical;
+  }
+  .field textarea:focus { outline: none; border-color: var(--accent); }
+  .field.checkbox-field label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .field.checkbox-field input[type="checkbox"] { width: auto; }
+  .combo-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .combo-row select {
+    flex: 1 1 auto; min-width: 0; padding: 7px 8px; border-radius: 8px; border: 1.5px solid var(--border);
+    background: var(--surface2); color: var(--light); font-size: 12.5px;
+  }
+  .combo-row input[type="number"] {
+    width: 50px; padding: 7px 6px; border-radius: 8px; border: 1.5px solid var(--border);
+    background: var(--surface2); color: var(--light); font-size: 12.5px;
+  }
+  .combo-row-remove {
+    border: none; background: var(--crit); color: white; border-radius: 8px; width: 30px; height: 30px;
+    font-size: 13px; cursor: pointer; flex-shrink: 0;
+  }
   .btn {
     display: inline-flex; align-items: center; justify-content: center;
     border: none; border-radius: 12px; padding: 13px 18px; font-size: 15px; font-weight: 700;
@@ -199,6 +219,19 @@
     margin-top: 6px; width: 100%; font-size: 10.5px; padding: 3px 4px; border-radius: 6px;
     border: 1px solid var(--border); background: var(--surface2); color: var(--light);
   }
+  .menu-card .desc {
+    font-size: 10.5px; color: var(--muted); margin: 1px 0 3px; line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .edit-product-btn {
+    margin-top: 6px; width: 100%; font-size: 10.5px; padding: 4px 6px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface2); color: var(--light); cursor: pointer;
+  }
+  .combo-badge {
+    position: absolute; bottom: 6px; right: 6px; background: var(--magenta); color: white;
+    font-size: 9px; font-weight: 800; padding: 3px 7px; border-radius: 20px; letter-spacing: .03em; z-index: 2;
+  }
+  .ticket .nt { font-size: 11px; color: var(--muted); margin-top: 4px; font-style: italic; }
   .thumb.uploading::after {
     content: "Subiendo…"; position: absolute; inset: 0; background: rgba(0,0,0,.6);
     display: flex; align-items: center; justify-content: center; font-size: 12px; color: white; z-index: 3;
@@ -451,7 +484,7 @@
 
   <div class="modal-overlay" id="product-modal-overlay" style="display:none;">
     <div class="modal-box">
-      <h3>Nuevo producto</h3>
+      <h3 id="np-title">Nuevo producto</h3>
       <div class="field">
         <label>Nombre</label>
         <input type="text" id="np-name" placeholder="Ej: Cerveza nacional" />
@@ -470,6 +503,18 @@
       <div class="field">
         <label>Precio</label>
         <input type="number" step="0.01" min="0" id="np-price" placeholder="0.00" />
+      </div>
+      <div class="field">
+        <label>Descripción (qué trae)</label>
+        <textarea id="np-description" rows="2" placeholder="Ej: parchita con mango / pollo, arroz, ensalada"></textarea>
+      </div>
+      <div class="field checkbox-field">
+        <label><input type="checkbox" id="np-is-combo" /> Es un combo (incluye varios productos)</label>
+        <div id="combo-builder" style="display:none; margin-top:10px;">
+          <div id="combo-rows"></div>
+          <button type="button" class="floor-edit-btn" id="combo-add-row-btn">➕ Agregar producto al combo</button>
+          <div class="hint" style="margin-top:8px;">Cada producto del combo se enviará a su propia estación de cocina.</div>
+        </div>
       </div>
       <div style="display:flex; gap:8px; margin-top:4px;">
         <button class="btn secondary" type="button" id="np-cancel-btn">Cancelar</button>
@@ -1021,12 +1066,15 @@ function renderMesas() {
         <div class="thumb-fallback">${catFallbackEmoji(item)}</div>
         ${isAdmin ? `<button type="button" class="img-edit-btn" title="Cambiar foto">📷</button>` : ""}
         ${isAdmin && hasImg ? `<button type="button" class="img-remove-btn" title="Quitar foto">🗑️</button>` : ""}
+        ${item.isCombo ? `<div class="combo-badge">COMBO</div>` : ""}
       </div>
       <div class="plus">+</div>
       <div class="info">
         <div class="nm">${item.name}</div>
+        ${item.description ? `<div class="desc">${item.description}</div>` : ""}
         <div class="pr">${money(item.price)}</div>
         ${isAdmin ? `<select class="move-cat-select" title="Mover a otra categoría">${moveOptions}</select>` : ""}
+        ${isAdmin ? `<button type="button" class="edit-product-btn">✏️ Editar</button>` : ""}
       </div>
     `;
     card.addEventListener("click", () => addItem(item));
@@ -1056,6 +1104,11 @@ function renderMesas() {
           }
         });
       }
+      const editProductBtn = card.querySelector(".edit-product-btn");
+      if (editProductBtn) editProductBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        openProductModal(item);
+      });
     }
     menuGrid.appendChild(card);
   });
@@ -1111,14 +1164,32 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
 
   const batch = writeBatch(db);
   lines.forEach((line) => {
-    const ref = doc(collection(db, "kitchenTickets"));
-    batch.set(ref, {
-      tableLabel,
-      station: (menuByName[line.name] && menuByName[line.name].station) || "Parrilla",
-      items: `${line.qty}× ${line.name}`,
-      status: 0,
-      createdAt: serverTimestamp()
-    });
+    const menuItem = menuByName[line.name];
+    if (menuItem && menuItem.isCombo && menuItem.comboItems && menuItem.comboItems.length) {
+      // Un combo se reparte: cada producto que lo compone va a su propia estación,
+      // con una nota que indica a qué combo y mesa pertenece.
+      menuItem.comboItems.forEach((ci) => {
+        const ref = doc(collection(db, "kitchenTickets"));
+        batch.set(ref, {
+          tableLabel,
+          station: ci.station || "Parrilla",
+          items: `${line.qty * (ci.qty || 1)}× ${ci.name}`,
+          note: `Parte del combo: ${line.name}`,
+          status: 0,
+          createdAt: serverTimestamp()
+        });
+      });
+    } else {
+      const ref = doc(collection(db, "kitchenTickets"));
+      batch.set(ref, {
+        tableLabel,
+        station: (menuItem && menuItem.station) || "Parrilla",
+        items: `${line.qty}× ${line.name}`,
+        note: (menuItem && menuItem.description) || "",
+        status: 0,
+        createdAt: serverTimestamp()
+      });
+    }
   });
   batch.set(doc(db, "orders", tableId), { tableId, items: lines, status: "enviado" });
   const tableWasFree = (table && table.status === "libre");
@@ -1133,12 +1204,42 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
   renderMesas();
 });
 
-// ---------------- Admin: nuevo producto / nuevo submenú ----------------
-function openProductModal() {
-  document.getElementById("np-name").value = "";
-  document.getElementById("np-category").value = selectedCategory || "";
-  document.getElementById("np-station").value = "";
-  document.getElementById("np-price").value = "";
+// ---------------- Admin: nuevo producto / editar producto / combos ----------------
+let editingProductId = null;
+
+function buildComboRow(selectedName, qty) {
+  const options = menu.filter((m) => !m.isCombo).map((m) =>
+    `<option value="${m.name}"${m.name === selectedName ? " selected" : ""}>${m.name} (${m.category})</option>`
+  ).join("");
+  const row = document.createElement("div");
+  row.className = "combo-row";
+  row.innerHTML = `
+    <select class="combo-row-select">${options}</select>
+    <input type="number" class="combo-row-qty" min="1" value="${qty || 1}" />
+    <button type="button" class="combo-row-remove">✕</button>
+  `;
+  row.querySelector(".combo-row-remove").addEventListener("click", () => row.remove());
+  return row;
+}
+function addComboRow(selectedName, qty) {
+  document.getElementById("combo-rows").appendChild(buildComboRow(selectedName, qty));
+}
+document.getElementById("combo-add-row-btn").addEventListener("click", () => addComboRow());
+document.getElementById("np-is-combo").addEventListener("change", (ev) => {
+  document.getElementById("combo-builder").style.display = ev.target.checked ? "block" : "none";
+  if (ev.target.checked && document.getElementById("combo-rows").children.length === 0) {
+    addComboRow(); addComboRow();
+  }
+});
+
+function openProductModal(item) {
+  editingProductId = item ? item.id : null;
+  document.getElementById("np-title").textContent = item ? "Editar producto" : "Nuevo producto";
+  document.getElementById("np-name").value = item ? item.name : "";
+  document.getElementById("np-category").value = item ? item.category : (selectedCategory || "");
+  document.getElementById("np-station").value = item ? (item.station || "") : "";
+  document.getElementById("np-price").value = item ? item.price : "";
+  document.getElementById("np-description").value = item ? (item.description || "") : "";
   document.getElementById("np-error").style.display = "none";
 
   const existingCats = [...new Set(menu.map((m) => m.category).filter(Boolean))];
@@ -1150,12 +1251,21 @@ function openProductModal() {
   document.getElementById("station-options").innerHTML =
     allStations.map((s) => `<option value="${s}"></option>`).join("");
 
+  const isCombo = !!(item && item.isCombo);
+  document.getElementById("combo-rows").innerHTML = "";
+  document.getElementById("np-is-combo").checked = isCombo;
+  document.getElementById("combo-builder").style.display = isCombo ? "block" : "none";
+  if (isCombo && item.comboItems && item.comboItems.length) {
+    item.comboItems.forEach((ci) => addComboRow(ci.name, ci.qty));
+  }
+
   document.getElementById("product-modal-overlay").style.display = "flex";
 }
 function closeProductModal() {
   document.getElementById("product-modal-overlay").style.display = "none";
+  editingProductId = null;
 }
-document.getElementById("add-product-btn").addEventListener("click", openProductModal);
+document.getElementById("add-product-btn").addEventListener("click", () => openProductModal());
 document.getElementById("np-cancel-btn").addEventListener("click", closeProductModal);
 document.getElementById("product-modal-overlay").addEventListener("click", (ev) => {
   if (ev.target.id === "product-modal-overlay") closeProductModal();
@@ -1165,17 +1275,50 @@ document.getElementById("np-save-btn").addEventListener("click", async () => {
   const category = document.getElementById("np-category").value.trim();
   const station = document.getElementById("np-station").value.trim() || category;
   const price = parseFloat(document.getElementById("np-price").value);
+  let description = document.getElementById("np-description").value.trim();
+  const isCombo = document.getElementById("np-is-combo").checked;
   const errEl = document.getElementById("np-error");
+  errEl.style.display = "none";
+
   if (!name || !category || isNaN(price) || price < 0) {
     errEl.textContent = "Completa nombre, categoría y un precio válido.";
     errEl.style.display = "block";
     return;
   }
+
+  let comboItems = [];
+  if (isCombo) {
+    const menuByName = Object.fromEntries(menu.map((m) => [m.name, m]));
+    const rows = [...document.getElementById("combo-rows").querySelectorAll(".combo-row")];
+    comboItems = rows.map((row) => {
+      const selName = row.querySelector(".combo-row-select").value;
+      const qty = Math.max(1, parseInt(row.querySelector(".combo-row-qty").value, 10) || 1);
+      const comp = menuByName[selName];
+      return comp ? { name: comp.name, station: comp.station || "Parrilla", qty } : null;
+    }).filter(Boolean);
+    if (comboItems.length < 2) {
+      errEl.textContent = "Un combo necesita al menos 2 productos (ej: plato + bebida).";
+      errEl.style.display = "block";
+      return;
+    }
+    if (!description) description = comboItems.map((c) => c.name).join(", ");
+  }
+
+  const payload = {
+    name, category, station, price, description: description || "",
+    isCombo: !!isCombo, comboItems: isCombo ? comboItems : []
+  };
+
   const saveBtn = document.getElementById("np-save-btn");
   saveBtn.disabled = true;
   saveBtn.textContent = "Guardando…";
   try {
-    await addDoc(collection(db, "menu"), { name, category, station, price, image: null });
+    if (editingProductId) {
+      await updateDoc(doc(db, "menu", editingProductId), payload);
+    } else {
+      payload.image = null;
+      await addDoc(collection(db, "menu"), payload);
+    }
     selectedCategory = category;
     closeProductModal();
     renderMesas();
@@ -1319,6 +1462,7 @@ function renderCocina() {
       card.innerHTML = `
         <div class="tl">${ticket.tableLabel}</div>
         <div class="it">${ticket.items}</div>
+        ${ticket.note ? `<div class="nt">${ticket.note}</div>` : ""}
         <div class="stline">${STATUS_LABEL[Math.min(Math.max(status,0),2)]}</div>
       `;
       card.addEventListener("click", async () => {
