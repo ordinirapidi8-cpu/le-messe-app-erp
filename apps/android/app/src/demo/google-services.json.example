@@ -1,0 +1,30 @@
+{
+  "_comment": "Plantilla para desarrollo 100% local contra el Emulador de Firebase. No contiene credenciales reales — el emulador no las valida. Cópialo a 'google-services.json' en esta misma carpeta (app/src/demo/) antes de compilar el flavor 'demo'. Ese archivo queda ignorado por git (ver .gitignore), así que cada desarrollador lo crea una sola vez en su máquina.",
+  "project_info": {
+    "project_number": "000000000000",
+    "project_id": "ordinirapidi-demo",
+    "storage_bucket": "ordinirapidi-demo.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+        "android_client_info": {
+          "package_name": "com.ordinirapidi.pos.demo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDEMO-KEY-NOT-REAL-0000000000000"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,48 @@
+package com.ordinirapidi.pos.ui.caja
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ordinirapidi.pos.data.FirestoreRepository
+import com.ordinirapidi.pos.data.Order
+import com.ordinirapidi.pos.data.RestaurantTable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class CajaViewModel : ViewModel() {
+    private val repo = FirestoreRepository()
+
+    val tables: StateFlow<List<RestaurantTable>> =
+        repo.tables().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _selected = MutableStateFlow<String?>(null)
+    val selected: StateFlow<String?> = _selected
+
+    private val _order = MutableStateFlow<Order?>(null)
+    val order: StateFlow<Order?> = _order
+
+    private val _paid = MutableStateFlow(false)
+    val paid: StateFlow<Boolean> = _paid
+
+    fun select(tableId: String) {
+        _selected.value = tableId
+        _paid.value = false
+        viewModelScope.launch { _order.value = repo.getOrder(tableId) }
+    }
+
+    fun charge(amount: Double, method: String) {
+        val tableId = _selected.value ?: return
+        viewModelScope.launch {
+            repo.recordPayment(tableId, amount, method)
+            _paid.value = true
+        }
+    }
+
+    fun reset() {
+        _paid.value = false
+        _selected.value = null
+        _order.value = null
+    }
+}

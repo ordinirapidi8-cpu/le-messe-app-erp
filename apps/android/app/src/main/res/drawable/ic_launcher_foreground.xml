@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Logo: 4 cuadros redondeados (grid de "mesas"), el mismo motivo de
+         marca usado en la demo web. Vive dentro de la zona segura de 66dp. -->
+    <path
+        android:fillColor="#E2672B"
+        android:pathData="M30,30 h16 a4,4 0 0 1 4,4 v16 a4,4 0 0 1 -4,4 h-16 a4,4 0 0 1 -4,-4 v-16 a4,4 0 0 1 4,-4 Z" />
+    <path
+        android:fillColor="#E2672B"
+        android:pathData="M62,30 h16 a4,4 0 0 1 4,4 v16 a4,4 0 0 1 -4,4 h-16 a4,4 0 0 1 -4,-4 v-16 a4,4 0 0 1 4,-4 Z" />
+    <path
+        android:fillColor="#E2672B"
+        android:pathData="M30,62 h16 a4,4 0 0 1 4,4 v16 a4,4 0 0 1 -4,4 h-16 a4,4 0 0 1 -4,-4 v-16 a4,4 0 0 1 4,-4 Z" />
+    <path
+        android:fillColor="#E2672B"
+        android:pathData="M62,62 h16 a4,4 0 0 1 4,4 v16 a4,4 0 0 1 -4,4 h-16 a4,4 0 0 1 -4,-4 v-16 a4,4 0 0 1 4,-4 Z" />
+</vector>

@@ -1,0 +1,81 @@
+package com.ordinirapidi.pos.ui.mesas
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ordinirapidi.pos.data.FirestoreRepository
+import com.ordinirapidi.pos.data.MenuItem
+import com.ordinirapidi.pos.data.OrderLine
+import com.ordinirapidi.pos.data.RestaurantTable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * El carrito de cada mesa se arma localmente (como en la demo web) y solo
+ * se escribe en Firestore cuando el mesero pulsa "Enviar a cocina".
+ */
+class MesasViewModel : ViewModel() {
+    private val repo = FirestoreRepository()
+
+    val tables: StateFlow<List<RestaurantTable>> =
+        repo.tables().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val menu: StateFlow<List<MenuItem>> =
+        repo.menu().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    var selectedTableId by mutableStateOf("m1")
+        private set
+
+    private val _draftOrders = MutableStateFlow<Map<String, List<OrderLine>>>(emptyMap())
+    val draftOrders: StateFlow<Map<String, List<OrderLine>>> = _draftOrders
+
+    private val _lastSent = MutableStateFlow<String?>(null)
+    val lastSent: StateFlow<String?> = _lastSent
+
+    fun selectTable(id: String) {
+        selectedTableId = id
+        _lastSent.value = null
+    }
+
+    fun addItem(item: MenuItem) {
+        val current = _draftOrders.value.toMutableMap()
+        val lines = current[selectedTableId]?.toMutableList() ?: mutableListOf()
+        val idx = lines.indexOfFirst { it.name == item.name }
+        if (idx >= 0) {
+            lines[idx] = lines[idx].copy(qty = lines[idx].qty + 1)
+        } else {
+            lines.add(OrderLine(item.name, 1, item.price))
+        }
+        current[selectedTableId] = lines
+        _draftOrders.value = current
+    }
+
+    fun removeLine(index: Int) {
+        val current = _draftOrders.value.toMutableMap()
+        val lines = current[selectedTableId]?.toMutableList() ?: return
+        if (index in lines.indices) lines.removeAt(index)
+        current[selectedTableId] = lines
+        _draftOrders.value = current
+    }
+
+    fun sendToKitchen(tableLabel: String) {
+        val lines = _draftOrders.value[selectedTableId].orEmpty()
+        if (lines.isEmpty()) return
+        val menuByName = menu.value.associateBy { it.name }
+        val tableId = selectedTableId
+        viewModelScope.launch {
+            repo.sendOrderToKitchen(tableId, tableLabel, lines) { name ->
+                menuByName[name]?.station ?: "Parrilla"
+            }
+        }
+        val current = _draftOrders.value.toMutableMap()
+        current[tableId] = emptyList()
+        _draftOrders.value = current
+        _lastSent.value = tableLabel
+    }
+}

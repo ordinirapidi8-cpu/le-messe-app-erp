@@ -21,7 +21,8 @@ docs/            Notas de diagnóstico, decisiones de arquitectura, etc.
 
 - [x] Demo interactiva navegable (Mesas, Cocina, Caja, Inventario, Admin)
 - [x] Esquema de aprovisionamiento Firebase por tenant (reglas, seed, script)
-- [ ] App Android (POS de tablet)
+- [x] App Android (POS de tablet) — Mesas, Cocina y Caja; código fuente listo,
+      falta compilar/probar en Android Studio (ver `apps/android/README.md`)
 - [ ] Panel web Admin
 - [ ] Integración con impresora (Print Bridge)
 

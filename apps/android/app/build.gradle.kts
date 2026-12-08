@@ -1,0 +1,93 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("com.google.gms.google-services")
+}
+
+android {
+    namespace = "com.ordinirapidi.pos"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.ordinirapidi.pos"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    // Un "flavor" (sabor) de Gradle = una variante de la app con su propia
+    // config de Firebase. Así compilamos un APK distinto por cada restaurante,
+    // cada uno apuntando a su propio proyecto Firebase (ver firebase/README.md).
+    flavorDimensions += "tenant"
+    productFlavors {
+        create("demo") {
+            dimension = "tenant"
+            applicationIdSuffix = ".demo"
+            versionNameSuffix = "-demo"
+            // Esta variante usa el emulador local de Firebase (ver raíz del
+            // repo: firebase/firebase.json) — no necesita ningún proyecto real.
+            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "true")
+        }
+
+        // Al cerrar un cliente nuevo:
+        // 1. ./firebase/new-restaurant.sh <slug> "<Nombre>" ...
+        // 2. firebase apps:create android --package-name com.ordinirapidi.pos.<slug> --project resto-<slug>
+        // 3. firebase apps:sdkconfig android <APP_ID> --project resto-<slug> --out app/src/<slug>/google-services.json
+        // 4. Copia el bloque de abajo con el <slug> real:
+        //
+        // create("saborCriollo") {
+        //     dimension = "tenant"
+        //     applicationIdSuffix = ".saborcriollo"
+        //     buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
+        // }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.15"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    packaging {
+        resources.excludes.add("META-INF/*")
+    }
+}
+
+dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation("com.google.firebase:firebase-auth-ktx")
+
+    implementation(platform("androidx.compose:compose-bom:2024.11.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.navigation:navigation-compose:2.8.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}
