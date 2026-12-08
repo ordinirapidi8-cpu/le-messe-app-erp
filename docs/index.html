@@ -229,6 +229,7 @@
   .menu-card .info { padding: 8px 9px 10px; }
   .menu-card .nm { font-size: 12.5px; font-weight: 700; line-height: 1.25; margin-bottom: 2px; }
   .menu-card .pr { font-size: 12px; color: var(--accent); font-weight: 700; }
+  .bs-sub { font-size: 10px; color: var(--muted); margin-top: 1px; }
   .img-edit-btn, .img-remove-btn {
     position: absolute; width: 26px; height: 26px; border-radius: 50%; border: none;
     display: flex; align-items: center; justify-content: center; font-size: 13px; cursor: pointer;
@@ -369,6 +370,23 @@
   }
   .cat-manage-icon-btn.danger { background: var(--crit); color: white; }
 
+  /* ---------- Factura ---------- */
+  .factura-head { text-align: center; }
+  .factura-rname { font-size: 18px; font-weight: 800; }
+  .factura-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .factura-lines { max-height: 220px; overflow-y: auto; }
+  .factura-line { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
+  .factura-thanks { text-align: center; font-size: 13px; color: var(--muted); margin-top: 14px; font-style: italic; }
+
+  @media print {
+    body * { visibility: hidden; }
+    #factura-content, #factura-content * { visibility: visible; }
+    #factura-content {
+      position: absolute; left: 0; top: 0; width: 100%; color: #000; background: #fff; padding: 16px;
+    }
+    #factura-content .factura-meta, #factura-content .bs-sub, #factura-content .factura-thanks { color: #333; }
+  }
+
   /* ---------- Pantallas anchas: PC y tablet horizontal ---------- */
   @media (min-width: 860px) {
     .view { padding: 20px 24px; }
@@ -483,6 +501,9 @@
                 <div class="totals-row"><span>Subtotal</span><span id="mesas-subtotal">$0.00</span></div>
                 <div class="totals-row"><span>IVA (16%)</span><span id="mesas-tax">$0.00</span></div>
                 <div class="totals-row total"><span>Total</span><span id="mesas-total">$0.00</span></div>
+                <div class="totals-row" id="mesas-total-bs-row" style="display:none; justify-content:flex-end;">
+                  <span id="mesas-total-bs" class="bs-sub"></span>
+                </div>
                 <div style="height:10px;"></div>
                 <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
                 <div class="sent-note" id="sent-note" style="display:none;"></div>
@@ -604,6 +625,17 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="factura-overlay" style="display:none;">
+    <div class="modal-box" id="factura-box">
+      <div id="factura-content"></div>
+      <div style="display:flex; gap:8px; margin-top:16px;">
+        <button class="btn secondary" type="button" id="factura-print-btn">🖨️ Imprimir / PDF</button>
+        <button class="btn" type="button" id="factura-whatsapp-btn">📤 WhatsApp</button>
+      </div>
+      <button class="btn secondary" type="button" id="factura-close-btn" style="margin-top:8px;">Cerrar</button>
+    </div>
+  </div>
+
 </div>
 
 <script type="module">
@@ -706,6 +738,40 @@ async function deleteMenuItem(item) {
 
 const money = (v) => "$" + (Number(v) || 0).toFixed(2);
 const TAX_RATE = 0.16;
+
+// ---------------- Tasa BCV (Bs/USD) ----------------
+let bcvRate = null;
+let bcvRateDate = null;
+let bcvRateTimer = null;
+function formatBs(n) {
+  return new Intl.NumberFormat("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
+}
+// Línea pequeña en Bs para mostrar debajo de un monto en USD (vacía si no hay tasa aún).
+function bsLine(usd) {
+  if (!bcvRate) return "";
+  return `<div class="bs-sub">Bs ${formatBs(usd * bcvRate)}</div>`;
+}
+function bcvRateLabel() {
+  if (!bcvRate) return "Tasa BCV no disponible";
+  const d = bcvRateDate ? bcvRateDate.toLocaleDateString("es-VE") : "";
+  return `Tasa BCV: ${formatBs(bcvRate)} Bs/USD${d ? " (" + d + ")" : ""}`;
+}
+async function fetchBcvRate() {
+  try {
+    const res = await fetch("https://ve.dolarapi.com/v1/dolares/oficial");
+    if (!res.ok) throw new Error("http " + res.status);
+    const data = await res.json();
+    const rate = Number(data.promedio || data.venta || data.compra);
+    if (rate > 0) {
+      bcvRate = rate;
+      bcvRateDate = data.fechaActualizacion ? new Date(data.fechaActualizacion) : new Date();
+      renderMesas();
+      renderCaja();
+    }
+  } catch (e) {
+    // Sin conexión o la API no respondió: seguimos mostrando solo USD, sin interrumpir la app.
+  }
+}
 const BASE_STATIONS = ["Parrilla", "Fritos", "Bebidas", "Postres"];
 const PAYMENT_METHODS = ["Efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
 const STATUS_LABEL = ["Pendiente", "En preparación", "Listo", "Entregado"];
@@ -874,6 +940,9 @@ onAuthStateChanged(auth, async (user) => {
     mainShell.style.display = "flex";
     startListeners();
     startTablesClock();
+    fetchBcvRate();
+    if (bcvRateTimer) clearInterval(bcvRateTimer);
+    bcvRateTimer = setInterval(fetchBcvRate, 6 * 60 * 60 * 1000); // refresca cada 6h
   } catch (e) {
     loginError.textContent = "Error cargando datos de personal: " + e.message;
     loginError.style.display = "block";
@@ -919,6 +988,7 @@ function stopListeners() {
   unsubs.forEach((u) => u());
   unsubs = [];
   if (tablesClockTimer) { clearInterval(tablesClockTimer); tablesClockTimer = null; }
+  if (bcvRateTimer) { clearInterval(bcvRateTimer); bcvRateTimer = null; }
 }
 let tablesClockTimer = null;
 function startTablesClock() {
@@ -1247,6 +1317,7 @@ function renderMesas() {
         <div class="nm">${item.name}</div>
         ${item.description ? `<div class="desc">${item.description}</div>` : ""}
         <div class="pr">${money(item.price)}</div>
+        ${bsLine(item.price)}
         ${isAdmin ? `<select class="move-cat-select" title="Mover a otra categoría">${moveOptions}</select>` : ""}
         ${isAdmin ? `
           <div class="product-actions-row">
@@ -1323,6 +1394,13 @@ function renderMesas() {
   document.getElementById("mesas-subtotal").textContent = money(subtotal);
   document.getElementById("mesas-tax").textContent = money(tax);
   document.getElementById("mesas-total").textContent = money(total);
+  const mesasTotalBsRow = document.getElementById("mesas-total-bs-row");
+  if (bcvRate) {
+    document.getElementById("mesas-total-bs").textContent = "≈ Bs " + formatBs(total * bcvRate);
+    mesasTotalBsRow.style.display = "flex";
+  } else {
+    mesasTotalBsRow.style.display = "none";
+  }
   document.getElementById("send-kitchen-btn").disabled = order.length === 0;
 }
 
@@ -1733,12 +1811,20 @@ async function selectCuenta(tableId) {
   renderCaja();
 }
 
+let lastInvoice = null; // datos de la última cuenta cobrada, para poder abrir su factura
+
+function canSeeFactura() {
+  return !!(currentStaff && (currentStaff.role === "admin" || currentStaff.role === "caja"));
+}
+
 function renderCajaDetalle() {
   const el = document.getElementById("caja-detalle");
   if (!cajaSelected) {
     el.innerHTML = '<div class="placeholder-center">Selecciona una cuenta</div>';
     return;
   }
+  const table = tables.find((t) => t.id === cajaSelected);
+  const tableLabel = table ? table.label : cajaSelected;
   const items = (cajaOrder && cajaOrder.items) || [];
   const subtotal = items.reduce((s, l) => s + l.qty * l.price, 0);
   const tax = subtotal * TAX_RATE;
@@ -1750,7 +1836,9 @@ function renderCajaDetalle() {
         <div class="paid-box">
           <div class="big">Pago registrado</div>
           <div>${money(total)} · ${cajaMethod}</div>
+          ${bcvRate ? `<div class="bs-sub" style="font-size:12px;">≈ Bs ${formatBs(total * bcvRate)}</div>` : ""}
           <div style="height:16px;"></div>
+          ${canSeeFactura() && lastInvoice ? `<button class="btn secondary" id="ver-factura-btn" style="margin-bottom:10px;">📄 Ver factura</button>` : ""}
           <button class="btn" id="nueva-cuenta-btn">Nueva cuenta</button>
         </div>
       </div>
@@ -1759,6 +1847,8 @@ function renderCajaDetalle() {
       cajaSelected = null; cajaOrder = null; cajaPaid = false;
       renderCaja();
     });
+    const verFacturaBtn = document.getElementById("ver-factura-btn");
+    if (verFacturaBtn) verFacturaBtn.addEventListener("click", () => openFacturaModal(lastInvoice));
     return;
   }
 
@@ -1771,12 +1861,13 @@ function renderCajaDetalle() {
   `).join("");
 
   el.innerHTML = `
-    <h2>Cuenta: ${cajaSelected}</h2>
+    <h2>Cuenta: ${tableLabel}</h2>
     <div style="max-height:180px; overflow-y:auto; margin-bottom:8px;">${linesHtml}</div>
     <hr class="div" />
     <div class="totals-row"><span>Subtotal</span><span>${money(subtotal)}</span></div>
     <div class="totals-row"><span>IVA (16%)</span><span>${money(tax)}</span></div>
     <div class="totals-row total"><span>Total</span><span>${money(total)}</span></div>
+    ${bcvRate ? `<div class="totals-row" style="justify-content:flex-end;"><span class="bs-sub">≈ Bs ${formatBs(total * bcvRate)}</span></div>` : ""}
     <div style="height:8px;"></div>
     <div style="font-size:12px; color:var(--muted);">Método de pago</div>
     <div class="methods-grid">${methodsHtml}</div>
@@ -1787,15 +1878,75 @@ function renderCajaDetalle() {
   });
   el.querySelector("#cobrar-btn").addEventListener("click", async () => {
     const tableId = cajaSelected;
-    await addDoc(collection(db, "payments"), {
-      tableId, amount: total, method: cajaMethod, createdAt: serverTimestamp()
+    const paidAt = new Date();
+    const paymentRef = await addDoc(collection(db, "payments"), {
+      tableId, tableLabel, items, subtotal, tax, amount: total, method: cajaMethod,
+      bcvRate: bcvRate || null, createdAt: serverTimestamp()
     });
     await setDoc(doc(db, "orders", tableId), { tableId, items: [], status: "cerrado" });
     await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
+    lastInvoice = {
+      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      tableLabel, items, subtotal, tax, total, method: cajaMethod, bcvRate, paidAt
+    };
     cajaPaid = true;
     renderCajaDetalle();
   });
 }
+
+// ---------------- Factura ----------------
+function openFacturaModal(inv) {
+  if (!inv) return;
+  const restaurantName = restaurantConfig.name || "Restaurant ERP";
+  const dateStr = inv.paidAt.toLocaleDateString("es-VE") + " " + inv.paidAt.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
+  const linesHtml = inv.items.map((l) => `
+    <div class="factura-line">
+      <span>${l.qty}× ${l.name}</span>
+      <span>${money(l.qty * l.price)}</span>
+    </div>
+  `).join("");
+  document.getElementById("factura-content").innerHTML = `
+    <div class="factura-head">
+      <div class="factura-rname">${restaurantName}</div>
+      <div class="factura-meta">Factura ${inv.invoiceNo}</div>
+      <div class="factura-meta">${inv.tableLabel} — ${dateStr}</div>
+    </div>
+    <hr class="div" />
+    <div class="factura-lines">${linesHtml}</div>
+    <hr class="div" />
+    <div class="totals-row"><span>Subtotal</span><span>${money(inv.subtotal)}</span></div>
+    <div class="totals-row"><span>IVA (16%)</span><span>${money(inv.tax)}</span></div>
+    <div class="totals-row total"><span>Total</span><span>${money(inv.total)}</span></div>
+    ${inv.bcvRate ? `<div class="totals-row" style="justify-content:flex-end;"><span class="bs-sub">≈ Bs ${formatBs(inv.total * inv.bcvRate)}</span></div>` : ""}
+    <div style="height:6px;"></div>
+    <div class="factura-meta">Método de pago: ${inv.method}</div>
+    ${inv.bcvRate ? `<div class="factura-meta">${bcvRateLabel()}</div>` : ""}
+    <div class="factura-thanks">¡Gracias por su visita!</div>
+  `;
+  document.getElementById("factura-overlay").style.display = "flex";
+}
+function closeFacturaModal() {
+  document.getElementById("factura-overlay").style.display = "none";
+}
+document.getElementById("factura-close-btn").addEventListener("click", closeFacturaModal);
+document.getElementById("factura-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "factura-overlay") closeFacturaModal();
+});
+document.getElementById("factura-print-btn").addEventListener("click", () => {
+  window.print();
+});
+document.getElementById("factura-whatsapp-btn").addEventListener("click", () => {
+  if (!lastInvoice) return;
+  const inv = lastInvoice;
+  const restaurantName = restaurantConfig.name || "Restaurant ERP";
+  const dateStr = inv.paidAt.toLocaleDateString("es-VE") + " " + inv.paidAt.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
+  const lines = inv.items.map((l) => `${l.qty}x ${l.name} — ${money(l.qty * l.price)}`).join("\n");
+  let text = `*${restaurantName}*\nFactura ${inv.invoiceNo}\n${inv.tableLabel} — ${dateStr}\n\n${lines}\n\n`;
+  text += `Subtotal: ${money(inv.subtotal)}\nIVA (16%): ${money(inv.tax)}\nTotal: ${money(inv.total)}`;
+  if (inv.bcvRate) text += ` (≈ Bs ${formatBs(inv.total * inv.bcvRate)})`;
+  text += `\n\nMétodo de pago: ${inv.method}\n¡Gracias por su visita!`;
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
+});
 
 // Registrar el service worker: necesario para que el navegador permita
 // "Instalar app" y abra sin barra de direcciones, a pantalla completa.
