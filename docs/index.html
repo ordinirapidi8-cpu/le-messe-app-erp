@@ -240,8 +240,10 @@
   }
 
   .order-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
-  .order-line { display: flex; justify-content: space-between; align-items: center; font-size: 14px; padding: 5px 0; }
+  .order-line { padding: 5px 0; }
+  .order-line .ol-main { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
   .order-line .rm { color: #FF8A73; cursor: pointer; margin-left: 10px; font-weight: 700; }
+  .order-line .ol-desc { font-size: 11.5px; color: var(--muted); margin: 2px 0 0; line-height: 1.3; }
   .totals-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; color: var(--muted); }
   .totals-row.total { font-weight: 800; font-size: 16px; color: var(--light); }
   hr.div { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
@@ -1157,8 +1159,11 @@ function renderMesas() {
       const row = document.createElement("div");
       row.className = "order-line";
       row.innerHTML = `
-        <span>${line.qty}× ${line.name}</span>
-        <span>${money(line.qty * line.price)} <span class="rm">✕</span></span>
+        <div class="ol-main">
+          <span>${line.qty}× ${line.name}</span>
+          <span>${money(line.qty * line.price)} <span class="rm">✕</span></span>
+        </div>
+        ${line.description ? `<div class="ol-desc">${line.description}</div>` : ""}
       `;
       row.querySelector(".rm").addEventListener("click", () => removeLine(idx));
       linesEl.appendChild(row);
@@ -1177,7 +1182,7 @@ function addItem(item) {
   const lines = (draftOrders[selectedTableId] || []).slice();
   const idx = lines.findIndex((l) => l.name === item.name);
   if (idx >= 0) lines[idx] = { ...lines[idx], qty: lines[idx].qty + 1 };
-  else lines.push({ name: item.name, qty: 1, price: item.price });
+  else lines.push({ name: item.name, qty: 1, price: item.price, description: item.description || "" });
   draftOrders[selectedTableId] = lines;
   renderMesas();
 }
