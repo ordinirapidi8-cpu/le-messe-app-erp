@@ -3,14 +3,17 @@
  * Siembra un tenant nuevo de Restaurant ERP: config, mesas, menú, inventario
  * y (opcional) el primer usuario administrador.
  *
- * Uso:
+ * Uso (proyecto real):
  *   node seed.js --project resto-sabor-criollo \
  *                --name "Sabor Criollo C.A." \
  *                --admin-email admin@saborcriollo.com
+ *   (requiere credenciales: `gcloud auth application-default login`, o
+ *   GOOGLE_APPLICATION_CREDENTIALS apuntando a un service account key)
  *
- * Requiere credenciales de Google Cloud en el entorno, por ejemplo:
- *   gcloud auth application-default login
- * o la variable GOOGLE_APPLICATION_CREDENTIALS apuntando a un service account key.
+ * Uso (Emulador local — sin credenciales ni proyecto real):
+ *   export FIRESTORE_EMULATOR_HOST=localhost:8080
+ *   export FIREBASE_AUTH_EMULATOR_HOST=localhost:9099
+ *   node seed.js --project ordinirapidi-demo --name "Demo" --admin-email admin@demo.local
  */
 const admin = require('firebase-admin');
 
@@ -28,10 +31,15 @@ if (!projectId) {
   process.exit(1);
 }
 
-admin.initializeApp({
-  credential: admin.credential.applicationDefault(),
-  projectId
-});
+// Contra el Emulador (FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST
+// seteadas, ver README) no hace falta — ni existe — una credencial real.
+// Contra un proyecto real sí, vía `gcloud auth application-default login`.
+const usingEmulator = !!process.env.FIRESTORE_EMULATOR_HOST;
+admin.initializeApp(
+  usingEmulator
+    ? { projectId }
+    : { credential: admin.credential.applicationDefault(), projectId }
+);
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;

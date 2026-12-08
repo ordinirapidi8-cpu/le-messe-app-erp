@@ -1,9 +1,22 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.gms.google-services")
 }
+
+// Host del Emulador de Firebase para el flavor "demo". Por defecto 10.0.2.2
+// (el alias que el Emulador de ANDROID usa para ver el localhost de tu PC).
+// En una tablet/celular FÍSICO eso no funciona: cada desarrollador agrega a
+// su propio local.properties (nunca se versiona, ver .gitignore) la línea:
+//   firebase.emulator.host=192.168.x.x   (la IP de su PC en la red Wi-Fi)
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val firebaseEmulatorHost = (localProps.getProperty("firebase.emulator.host") ?: "10.0.2.2")
 
 android {
     namespace = "com.ordinirapidi.pos"
@@ -15,6 +28,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
+        buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"10.0.2.2\"")
     }
 
     // Un "flavor" (sabor) de Gradle = una variante de la app con su propia
@@ -29,6 +44,7 @@ android {
             // Esta variante usa el emulador local de Firebase (ver raíz del
             // repo: firebase/firebase.json) — no necesita ningún proyecto real.
             buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "true")
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
         }
 
         // Al cerrar un cliente nuevo:

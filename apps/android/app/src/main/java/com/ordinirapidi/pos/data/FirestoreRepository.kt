@@ -21,13 +21,16 @@ object Firebase {
 
     fun connectEmulatorsIfNeeded() {
         if (emulatorsConnected || !BuildConfig.USE_FIREBASE_EMULATOR) return
-        // 10.0.2.2 es "localhost" visto desde el Emulador de Android.
-        // En una tablet física, cambia esto por la IP de tu máquina en la
-        // misma red y corre `firebase emulators:start --host 0.0.0.0`.
-        db.useEmulator("10.0.2.2", 8080)
-        auth.useEmulator("10.0.2.2", 9099)
+        // BuildConfig.FIREBASE_EMULATOR_HOST sale de local.properties (ver
+        // app/build.gradle.kts): "10.0.2.2" por defecto (válido solo en el
+        // Emulador de Android), o la IP de tu PC en la red Wi-Fi si vas a
+        // probar en una tablet/celular físico. Corre además
+        // `firebase emulators:start --host 0.0.0.0` para que escuche en la red.
+        val host = BuildConfig.FIREBASE_EMULATOR_HOST
+        db.useEmulator(host, 8080)
+        auth.useEmulator(host, 9099)
         emulatorsConnected = true
-        Log.i("Firebase", "Conectado a los emuladores locales (10.0.2.2)")
+        Log.i("Firebase", "Conectado a los emuladores locales ($host)")
     }
 }
 

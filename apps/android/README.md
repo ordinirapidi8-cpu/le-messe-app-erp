@@ -44,20 +44,32 @@ versiona — ver `.gitignore` en la raíz del repo).
 4. En otra terminal, desde la raíz del repo:
    ```bash
    cd firebase
-   firebase emulators:start
+   firebase emulators:start --host 0.0.0.0
    ```
-   y en una tercera terminal, cárgale datos de prueba:
+   (`--host 0.0.0.0` hace que escuche en toda la red, no solo en
+   localhost — lo necesitas si vas a probar desde una tablet/celular
+   físico y no desde el Emulador de Android).
+   En otra terminal, cárgale datos de prueba:
    ```bash
-   cd firebase/seed && node seed.js --project demo-ordinirapidi --name "Demo"
+   cd firebase/seed
+   export FIRESTORE_EMULATOR_HOST=localhost:8080
+   export FIREBASE_AUTH_EMULATOR_HOST=localhost:9099
+   node seed.js --project ordinirapidi-demo --name "Demo" --admin-email admin@demo.local
    ```
-5. En Android Studio, selecciona el *Build Variant* `demoDebug` y corre la
-   app en un emulador de Android (o una tablet por USB con depuración
-   habilitada). La app se conecta sola a `10.0.2.2` (localhost visto desde
-   el emulador de Android).
-6. Para probar en una tablet física en la misma red Wi-Fi, cambia
-   `10.0.2.2` por la IP de tu PC en `data/FirestoreRepository.kt`
-   (`connectEmulatorsIfNeeded`) y arranca el emulador con
-   `firebase emulators:start --host 0.0.0.0`.
+5. En Android Studio, selecciona el *Build Variant* `demoDebug`.
+   - **Para correr en el Emulador de Android**: listo, no hagas nada más —
+     `10.0.2.2` (el valor por defecto) ya es como el Emulador ve el
+     localhost de tu PC.
+   - **Para correr en una tablet/celular físico** (recomendado si tu PC
+     anda corto de RAM para el Emulador): agrega esta línea a
+     `local.properties` (archivo que ya existe, nunca se versiona):
+     ```properties
+     firebase.emulator.host=192.168.X.X
+     ```
+     con la IP de tu PC en la red Wi-Fi (`ipconfig` en Windows, busca
+     "Dirección IPv4"). Sincroniza Gradle de nuevo para que tome el
+     cambio, y asegúrate de que el firewall de Windows deje pasar a
+     `node.exe` cuando lo pregunte al arrancar el emulador.
 
 ## Estado actual
 
