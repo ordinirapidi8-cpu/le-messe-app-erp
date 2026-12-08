@@ -43,6 +43,10 @@
     flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;
   }
   .login-box { width: 100%; max-width: 360px; text-align: center; }
+  .login-icon {
+    width: 84px; height: 84px; border-radius: 20px; margin: 0 auto 16px;
+    display: block; box-shadow: 0 6px 18px rgba(0,0,0,.4);
+  }
   .login-box h1 { font-size: 24px; margin: 0 0 4px; }
   .login-box p.sub { color: var(--muted); font-size: 13px; margin: 0 0 24px; }
   .field { text-align: left; margin-bottom: 12px; }
@@ -383,6 +387,7 @@
 
   <div id="login-screen">
     <div class="login-box">
+      <img src="icon-512.png" alt="" class="login-icon" />
       <h1>Restaurant POS</h1>
       <p class="sub">Inicia sesión con tu usuario de personal</p>
       <div class="field">
