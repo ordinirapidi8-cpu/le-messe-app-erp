@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restaurant ERP — Demo</title>
+<style>
+  :root{
+    --dark:#1C1713; --side:#211C1A; --light:#F7F4EF; --card:#FFFFFF;
+    --accent:#E2672B; --accent-soft:#FBEFE7; --muted:#8A8178; --line:#EAE2D6;
+    --ok:#3E9A6E; --ok-soft:#E2F1E8; --warn:#D9A62A; --warn-soft:#FBEFD9;
+    --crit:#C94A3B; --crit-soft:#FBE4DD; --info:#4C8BC9; --info-soft:#E6EFF8;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;display:flex;font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:var(--light);color:var(--dark)}
+  button,input{font-family:inherit}
+  button{cursor:pointer;border:none;background:none;transition:filter .12s ease,transform .08s ease}
+  button:hover{filter:brightness(0.96)}
+  button:active{transform:scale(0.98)}
+  svg{display:block}
+
+  /* ---- SIDEBAR ---- */
+  .sidebar{width:84px;flex:none;background:var(--side);height:100vh;position:sticky;top:0;display:flex;flex-direction:column;align-items:center;padding:20px 0;gap:6px}
+  .side-avatar{width:40px;height:40px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:15px;margin-bottom:18px}
+  .side-item{width:62px;display:flex;flex-direction:column;align-items:center;gap:5px;color:#B5AA9D;font-size:10.5px;font-weight:600;padding:10px 4px;border-radius:12px}
+  .side-item svg{width:20px;height:20px;stroke:#B5AA9D}
+  .side-item:hover{background:rgba(255,255,255,.06);color:#fff}
+  .side-item:hover svg{stroke:#fff}
+  .side-item.active{background:rgba(226,103,43,.20);color:#fff}
+  .side-item.active svg{stroke:var(--accent)}
+  .side-spacer{flex:1}
+  .side-item.exit svg{stroke:#C98A7A}
+
+  /* ---- MAIN ---- */
+  .main-col{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+  .topbar{height:66px;flex:none;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 30px}
+  .topbar .title-wrap{display:flex;align-items:center;gap:12px}
+  .topbar h1{font-size:19px;margin:0}
+  .topbar .sub{font-size:12px;color:var(--muted)}
+  .live{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--crit);background:var(--crit-soft);padding:5px 10px;border-radius:999px}
+  .live .d{width:7px;height:7px;border-radius:50%;background:var(--crit);animation:pulse 1.4s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .top-actions{display:flex;align-items:center;gap:10px}
+  .icon-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;background:#fff}
+  .icon-btn svg{width:17px;height:17px;stroke:var(--dark)}
+  .btn-outline{border:1px solid var(--line);border-radius:10px;padding:9px 16px;font-size:13px;font-weight:700;background:#fff;color:var(--dark)}
+  .btn-outline:hover{border-color:var(--crit);color:var(--crit)}
+
+  .content{flex:1;overflow:auto;padding:28px 30px 80px}
+  .view{display:none}
+  .view.active{display:block}
+
+  .layout{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+  .panel-head h3{margin:0;font-size:15px}
+
+  .kpis{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+  .kpi{flex:1 1 200px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .kpi .lbl{font-size:12px;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:5px}
+  .kpi .val{font-size:26px;font-weight:700;margin-top:8px}
+  .info-dot{width:14px;height:14px;border-radius:50%;background:var(--line);color:var(--muted);font-size:9px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+  .search{flex:1 1 220px;position:relative}
+  .search input{width:100%;padding:10px 12px 10px 36px;border:1px solid var(--line);border-radius:10px;font-size:13px;background:#fff}
+  .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;stroke:var(--muted)}
+  .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{padding:9px 16px;font-size:12.5px;font-weight:700;color:var(--dark)}
+  .seg button.active{background:var(--dark);color:#fff}
+  .pill-btn{border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:12.5px;font-weight:700;background:#fff}
+  .pill-btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+  .switch-wrap{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);font-weight:600}
+  .switch{width:34px;height:19px;border-radius:999px;background:var(--line);position:relative;flex:none}
+  .switch.on{background:var(--ok)}
+  .switch .knob{position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;transition:left .15s ease}
+  .switch.on .knob{left:17px}
+
+  /* MESAS */
+  .grid-tables{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .tbl{border-radius:14px;border:2px solid var(--line);background:#fff;padding:12px 10px;display:flex;flex-direction:column;gap:6px;cursor:pointer}
+  .tbl .n{font-size:17px;font-weight:700}
+  .tbl .s{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;opacity:.9}
+  .tbl .meta{font-size:10.5px;opacity:.85;display:flex;justify-content:space-between}
+  .tbl.libre{border-color:var(--ok);color:var(--ok)}
+  .tbl.ocupada{background:var(--accent);border-color:var(--accent);color:#fff}
+  .tbl.cuenta{background:var(--info);border-color:var(--info);color:#fff}
+  .tbl.selected{outline:3px solid var(--dark);outline-offset:2px}
+  .legend{display:flex;gap:18px;margin-top:16px;font-size:12px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:10px;height:10px;border-radius:50%}
+  .comandas-list .c-row{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
+  .comandas-list .c-row:hover{background:#FAFAF8}
+  .c-row .l{display:flex;flex-direction:column}
+  .c-row .l b{font-size:14px}
+  .c-row .l span{font-size:11.5px;color:var(--muted)}
+  .c-row .r{display:flex;align-items:center;gap:12px}
+
+  .cat-row{display:flex;gap:14px;margin-bottom:16px;overflow-x:auto;padding-bottom:4px}
+  .cat-chip{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer}
+  .cat-circle{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;border:3px solid transparent}
+  .cat-chip.active .cat-circle{border-color:var(--accent)}
+  .cat-chip span{font-size:11px;font-weight:700;color:var(--muted)}
+  .cat-chip.active span{color:var(--dark)}
+  .prod-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  .prod-card{border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;background:#fff}
+  .prod-thumb{height:62px}
+  .prod-card .pbody{padding:9px 10px}
+  .prod-card .pname{font-size:12.5px;font-weight:700;line-height:1.25}
+  .prod-card .pprice{font-size:12px;color:var(--muted);margin-top:3px}
+
+  .cart{margin-top:4px}
+  .cart-line{display:flex;justify-content:space-between;font-size:13.5px;padding:7px 0;border-bottom:1px solid var(--line)}
+  .cart-line .rm{color:var(--crit);font-size:12px;cursor:pointer;font-weight:700;margin-left:8px}
+  .totals{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:13.5px}
+  .totals .row{display:flex;justify-content:space-between;padding:3px 0}
+  .totals .total{font-weight:700;font-size:17px;padding-top:6px}
+  .send-btn{width:100%;margin-top:14px;background:var(--accent);color:#fff;font-weight:700;font-size:14.5px;border-radius:10px;padding:13px}
+  .toast{margin-top:12px;background:var(--ok-soft);color:#2F6F4E;border-radius:10px;padding:10px 14px;font-size:12.5px;font-weight:600}
+
+  /* COCINA */
+  .stations{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .station h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:12px}
+  .ticket{border-radius:12px;padding:13px;margin-bottom:12px;color:#fff;cursor:pointer}
+  .ticket .tbl-label{font-size:12px;opacity:.85;font-weight:700}
+  .ticket .items{font-size:12.5px;margin:7px 0;line-height:1.5}
+  .ticket .meta{display:flex;justify-content:space-between;font-size:10.5px;opacity:.85}
+  .ticket.st0{background:#2A241C;border:2px solid var(--warn)}
+  .ticket.st1{background:#1E2B3A;border:2px solid var(--info)}
+  .ticket.st2{background:#163024;border:2px solid var(--ok)}
+  .ticket .status-lbl{font-weight:700;font-size:11.5px;margin-top:5px}
+
+  /* CAJA */
+  .acc{padding:13px;border-radius:10px;border:1px solid var(--line);margin-bottom:10px;cursor:pointer}
+  .acc.selected{border-color:var(--accent);background:var(--accent-soft)}
+  .acc .n{font-weight:700;font-size:14.5px}
+  .acc .t{font-size:12.5px;color:var(--muted)}
+  .pay-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+  .pay-btn{border:1px solid var(--line);border-radius:10px;padding:14px 8px;font-size:11.5px;font-weight:700;text-align:center;background:#fff}
+  .pay-btn.active{background:var(--dark);color:#fff;border-color:var(--dark)}
+  .amount-row{display:flex;gap:12px;margin-top:14px}
+  .amount-field{flex:1;background:var(--light);border-radius:10px;padding:12px 14px}
+  .amount-field .l{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase}
+  .amount-field input{width:100%;border:none;background:none;font-size:18px;font-weight:700;color:var(--dark);margin-top:4px;outline:none}
+  .amount-field .v{font-size:18px;font-weight:700;margin-top:4px}
+  .charge-btn{width:100%;margin-top:18px;background:var(--accent);color:#fff;font-weight:700;font-size:15.5px;border-radius:10px;padding:15px}
+  .paid-box{text-align:center;padding:36px 20px}
+  .paid-box .check{width:60px;height:60px;border-radius:50%;background:var(--ok);display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
+  .paid-actions{display:flex;gap:10px;margin-top:18px;justify-content:center}
+  .paid-actions button,.paid-actions a{padding:10px 20px;border-radius:10px;font-weight:700;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center}
+  .btn-dark{background:var(--dark);color:#fff}
+  .btn-ghost{background:#fff;color:var(--dark);border:1px solid var(--line)}
+
+  /* INVENTARIO */
+  .chips-row{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+  .chip{padding:8px 15px;border-radius:999px;font-size:12.5px;font-weight:700;background:#fff;border:1px solid var(--line)}
+  .chip.active{background:var(--dark);color:#fff;border-color:var(--dark)}
+  .inv-row{display:flex;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .inv-row .nm{flex:2;font-weight:600}
+  .inv-row .cg{flex:1;color:var(--muted)}
+  .inv-row .st{flex:1}
+  .bar-bg{height:5px;width:90px;background:var(--line);border-radius:3px;margin-top:4px}
+  .bar-fg{height:100%;border-radius:3px}
+  .tag{font-size:10.5px;font-weight:700;padding:4px 10px;border-radius:999px;white-space:nowrap}
+  .po{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+  .po .top{display:flex;justify-content:space-between;align-items:center}
+
+  /* ADMIN */
+  .bars{display:flex;align-items:flex-end;gap:10px;height:150px;margin-top:8px}
+  .bar{flex:1;background:var(--accent);border-radius:6px 6px 0 0}
+  .prog-row{margin-bottom:12px;font-size:13px}
+  .prog-bg{height:8px;background:var(--line);border-radius:4px;margin-top:4px}
+  .prog-fg{height:100%;background:var(--accent);border-radius:4px}
+  .alert-row,.recent-row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+
+  .fin-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:34px 0 18px}
+  .year-pager{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-weight:700;font-size:13.5px}
+  .year-pager button{width:22px;height:22px;display:flex;align-items:center;justify-content:center}
+  .year-pager button svg{width:12px;height:12px;stroke:var(--dark)}
+  .dre-table{width:100%;border-collapse:collapse;font-size:12.5px}
+  .dre-table th{text-align:right;padding:10px 6px;font-size:11px;color:var(--muted);font-weight:700;border-bottom:1px solid var(--line)}
+  .dre-table th:first-child{text-align:left}
+  .dre-table td{text-align:right;padding:9px 6px;white-space:nowrap}
+  .dre-table td:first-child{text-align:left;white-space:normal}
+  .dre-table tr.head-row td{font-weight:700;cursor:pointer}
+  .dre-table tr.ventas td{background:var(--info-soft)}
+  .dre-table tr.impuestos td{background:var(--crit-soft)}
+  .dre-table tr.sub td{color:var(--muted);font-size:12px}
+  .dre-table .caret{display:inline-block;transition:transform .12s ease;margin-right:6px}
+  .dre-table .caret.closed{transform:rotate(-90deg)}
+  .dre-scroll{overflow-x:auto}
+
+  @media (max-width:900px){
+    .grid-tables{grid-template-columns:repeat(3,1fr)}
+    .stations{grid-template-columns:repeat(2,1fr)}
+    .prod-grid{grid-template-columns:repeat(2,1fr)}
+  }
+</style>
+</head>
+<body>
+
+<div class="sidebar" id="sidebar"></div>
+
+<div class="main-col">
+  <div class="topbar">
+    <div class="title-wrap">
+      <h1 id="topbarTitle">Mesas</h1>
+      <span class="sub" id="topbarSub">Salón principal</span>
+    </div>
+    <div class="top-actions">
+      <span class="live"><span class="d"></span>EN VIVO</span>
+      <button class="icon-btn" title="Pantalla completa" onclick="toggleFullscreen()">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+      </button>
+      <button class="btn-outline" onclick="confirmExit()">Salir</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <section class="view" id="view-mesas"></section>
+    <section class="view" id="view-cocina"></section>
+    <section class="view" id="view-caja"></section>
+    <section class="view" id="view-inventario"></section>
+    <section class="view" id="view-admin"></section>
+  </div>
+</div>
+
+<script>
+const fmt = n => '$' + n.toLocaleString('es-VE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const ICONS = {
+  perfil:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>',
+  mesas:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>',
+  cocina:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 2.5c0 2-2 2-2 4a2 2 0 1 0 4 0c0-2-2-2-2-4Z"/><path d="M14.5 2.5c0 2-2 2-2 4a2 2 0 1 0 4 0c0-2-2-2-2-4Z"/><path d="M4 21c0-5 3.5-8 8-8s8 3 8 8"/></svg>',
+  caja:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5a2.5 2.5 0 0 1 2.5-1.5c1.5 0 2.5.8 2.5 2s-1 1.6-2.5 2-2.5.8-2.5 2 1 2 2.5 2a2.5 2.5 0 0 0 2.5-1.5"/></svg>',
+  inventario:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
+  admin:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><rect x="6" y="11" width="3" height="7"/><rect x="11" y="6" width="3" height="12"/><rect x="16" y="14" width="3" height="4"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>'
+};
+const TABS = [
+  {id:'mesas', label:'Mesas', icon:'mesas'},
+  {id:'cocina', label:'Cocina', icon:'cocina'},
+  {id:'caja', label:'Caja', icon:'caja'},
+  {id:'inventario', label:'Stock', icon:'inventario'},
+  {id:'admin', label:'Admin', icon:'admin'}
+];
+const SECTION_SUB = {
+  mesas:'Salón principal', cocina:'Pantalla de cocina', caja:'Cobro de cuentas',
+  inventario:'Control de insumos', admin:'Reportes y finanzas'
+};
+
+const MENU = {
+  Entradas: [ {name:'Tequeños', price:8, station:'Fritos', emoji:'🧀', color:'#F4D9A0'}, {name:'Empanadas', price:6, station:'Fritos', emoji:'🥟', color:'#E9C08A'} ],
+  Principales: [ {name:'Pabellón Criollo', price:9.5, station:'Parrilla', emoji:'🍛', color:'#E3B089'}, {name:'Parrilla Mixta', price:14, station:'Parrilla', emoji:'🍖', color:'#D99A7A'}, {name:'Pasta Alfredo', price:11, station:'Parrilla', emoji:'🍝', color:'#EFE2C6'} ],
+  Bebidas: [ {name:'Cerveza nacional', price:3, station:'Bebidas', emoji:'🍺', color:'#F0D27A'}, {name:'Refresco', price:2.5, station:'Bebidas', emoji:'🥤', color:'#A9D3E5'}, {name:'Jugo natural', price:3.5, station:'Bebidas', emoji:'🧃', color:'#F6B9A0'} ]
+};
+const CAT_LIST = Object.keys(MENU);
+
+let state = {
+  tab: 'mesas',
+  mesas: {
+    tables: [
+      {id:'m1',status:'libre'},
+      {id:'m2',status:'ocupada',total:34.80,openMin:42},
+      {id:'m3',status:'libre'},
+      {id:'m4',status:'ocupada',openMin:18},
+      {id:'m5',status:'libre'},
+      {id:'m6',status:'cuenta',total:65.54,openMin:65},
+      {id:'m7',status:'ocupada',openMin:9},
+      {id:'m8',status:'libre'},
+      {id:'m9',status:'libre'},
+      {id:'m10',status:'ocupada',total:29.00,openMin:24},
+      {id:'m11',status:'cuenta',total:38.28,openMin:80},
+      {id:'m12',status:'libre'}
+    ],
+    selected: 'm4',
+    selectedCat: CAT_LIST[0],
+    search: '',
+    showTables: true,
+    showComandas: false,
+    orders: {
+      m4: [ {name:'Pabellón Criollo', qty:2, price:9.5}, {name:'Parrilla Mixta', qty:1, price:14}, {name:'Cerveza nacional', qty:3, price:3} ],
+      m7: [ {name:'Tequeños', qty:4, price:8} ]
+    },
+    lastSent: null
+  },
+  cocina: {
+    tickets: [
+      {id:1, table:'Mesa 4', station:'Parrilla', items:'1× Parrilla Mixta', elapsed:6, status:0},
+      {id:2, table:'Mesa 9', station:'Parrilla', items:'2× Pabellón Criollo', elapsed:12, status:1},
+      {id:3, table:'Mesa 7', station:'Fritos', items:'4× Tequeños', elapsed:3, status:0},
+      {id:4, table:'Mesa 2', station:'Fritos', items:'3× Empanadas', elapsed:9, status:2},
+      {id:5, table:'Mesa 4', station:'Bebidas', items:'3× Cerveza nacional', elapsed:2, status:0},
+      {id:6, table:'Mesa 10', station:'Bebidas', items:'2× Jugo natural', elapsed:5, status:1},
+      {id:7, table:'Mesa 6', station:'Postres', items:'1× Torta de chocolate', elapsed:15, status:2}
+    ],
+    nextId: 8
+  },
+  caja: {
+    accounts: {
+      m6: { label:'Mesa 6', items:[ {name:'Pabellón Criollo', qty:3, price:9.5}, {name:'Cerveza nacional', qty:4, price:3}, {name:'Tequeños', qty:2, price:8} ] },
+      m11: { label:'Mesa 11', items:[ {name:'Parrilla Mixta', qty:2, price:14}, {name:'Refresco', qty:2, price:2.5} ] }
+    },
+    selected: 'm6',
+    method: 'Efectivo',
+    received: '',
+    paid: false
+  },
+  inventario: {
+    category: 'Todos',
+    items: [
+      {name:'Carne de res', category:'Carnes', stock:4, unit:'kg', min:10},
+      {name:'Pollo entero', category:'Carnes', stock:18, unit:'kg', min:12},
+      {name:'Harina de maíz', category:'Abarrotes', stock:9, unit:'kg', min:15},
+      {name:'Arroz', category:'Abarrotes', stock:40, unit:'kg', min:20},
+      {name:'Queso blanco', category:'Lácteos', stock:2, unit:'kg', min:8},
+      {name:'Leche', category:'Lácteos', stock:14, unit:'L', min:10},
+      {name:'Cerveza nacional', category:'Bebidas', stock:120, unit:'u', min:60},
+      {name:'Refrescos 350ml', category:'Bebidas', stock:38, unit:'u', min:40},
+      {name:'Detergente', category:'Limpieza', stock:6, unit:'u', min:5},
+      {name:'Guantes desechables', category:'Limpieza', stock:3, unit:'cajas', min:5}
+    ],
+    purchaseOrders: [
+      {id:'OC-1042', supplier:'Distribuidora Caracas', items:'Carne de res · Pollo entero', status:'En tránsito', eta:'Llega mañana', color:'ok'},
+      {id:'OC-1041', supplier:'Lácteos del Valle', items:'Queso blanco · Leche', status:'Pendiente', eta:'Por confirmar', color:'warn'}
+    ]
+  },
+  admin: {
+    period: 'Hoy',
+    finYear: 2025,
+    finBasis: 'Competencia',
+    expandVentas: true,
+    expandImpuestos: false
+  }
+};
+
+const STATUS_LABEL = ['Pendiente','En preparación','Listo'];
+const MONTHS = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+
+function round2(n){ return Math.round(n*100)/100; }
+function genSeries(base, growth){
+  const out = [];
+  for(let i=0;i<12;i++){
+    const wave = Math.sin(i*1.3)*base*0.03;
+    out.push(round2(base*(1+growth*i)+wave));
+  }
+  return out;
+}
+
+/* ---------- SHELL ---------- */
+function renderSidebar(){
+  const el = document.getElementById('sidebar');
+  el.innerHTML = `
+    <div class="side-avatar">RE</div>
+    ${TABS.map(t => `
+      <div class="side-item${t.id===state.tab?' active':''}" onclick="switchTab('${t.id}')">
+        ${ICONS[t.icon]}<span>${t.label}</span>
+      </div>`).join('')}
+    <div class="side-spacer"></div>
+    <div class="side-item exit" onclick="confirmExit()">${ICONS.perfil}<span>Perfil</span></div>
+  `;
+}
+const TOPBAR_TITLE = {mesas:'Mesas', cocina:'Cocina', caja:'Caja', inventario:'Inventario', admin:'Admin'};
+function switchTab(tab){
+  state.tab = tab;
+  document.getElementById('topbarTitle').textContent = TOPBAR_TITLE[tab];
+  document.getElementById('topbarSub').textContent = SECTION_SUB[tab];
+  renderSidebar();
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + tab));
+  renderView(tab);
+}
+function renderView(tab){
+  if(tab==='mesas') renderMesas();
+  else if(tab==='cocina') renderCocina();
+  else if(tab==='caja') renderCaja();
+  else if(tab==='inventario') renderInventario();
+  else if(tab==='admin') renderAdmin();
+}
+function toggleFullscreen(){
+  if(!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
+  else document.exitFullscreen();
+}
+function confirmExit(){
+  if(confirm('¿Cerrar la demo y recargar?')) location.reload();
+}
+
+/* ---------- MESAS ---------- */
+function selectTable(id){
+  state.mesas.selected = id;
+  state.mesas.lastSent = null;
+  renderMesas();
+}
+function setCat(c){ state.mesas.selectedCat = c; renderMesas(); }
+function setSearch(v){ state.mesas.search = v; renderMesas(); }
+function toggleShow(key){ state.mesas[key] = !state.mesas[key]; renderMesas(); }
+function addItem(itemName){
+  const item = Object.values(MENU).flat().find(i => i.name === itemName);
+  const sel = state.mesas.selected;
+  if(!state.mesas.orders[sel]) state.mesas.orders[sel] = [];
+  const order = state.mesas.orders[sel];
+  const existing = order.find(l => l.name === itemName);
+  if(existing) existing.qty += 1;
+  else order.push({name:item.name, qty:1, price:item.price});
+  renderMesas();
+}
+function removeLine(idx){
+  const sel = state.mesas.selected;
+  state.mesas.orders[sel].splice(idx,1);
+  renderMesas();
+}
+function sendToKitchen(){
+  const sel = state.mesas.selected;
+  const order = state.mesas.orders[sel] || [];
+  if(order.length === 0) return;
+  const tableNum = sel.replace('m','Mesa ');
+  order.forEach(line => {
+    const menuItem = Object.values(MENU).flat().find(m => m.name === line.name);
+    state.cocina.tickets.push({
+      id: state.cocina.nextId++, table: tableNum,
+      station: menuItem ? menuItem.station : 'Parrilla',
+      items: line.qty + '× ' + line.name, elapsed: 0, status: 0
+    });
+  });
+  state.mesas.orders[sel] = [];
+  state.mesas.lastSent = tableNum;
+  renderMesas();
+}
+function tableTotal(t){
+  if(t.status==='libre') return null;
+  const order = state.mesas.orders[t.id];
+  if(order && order.length){
+    const sub = order.reduce((s,l)=>s+l.qty*l.price,0);
+    return sub*1.16;
+  }
+  return t.total || 0;
+}
+function renderMesas(){
+  const m = state.mesas;
+  const order = m.orders[m.selected] || [];
+  const subtotal = order.reduce((s,l)=>s+l.qty*l.price,0);
+  const tax = subtotal*0.16;
+  const total = subtotal+tax;
+  const filteredTables = m.tables.filter(t => !m.search || t.id.replace('m','').includes(m.search));
+  const occupied = m.tables.filter(t => t.status !== 'libre');
+
+  document.getElementById('view-mesas').innerHTML = `
+    <div class="toolbar">
+      <div class="search"><span>${ICONS.search}</span><input placeholder="Buscar mesa…" value="${m.search}" oninput="setSearch(this.value)"></div>
+      <button class="pill-btn on">🏍️ Pedir delivery</button>
+      <button class="pill-btn">🧾 Modo mostrador</button>
+      <span class="switch-wrap">Mesas <span class="switch ${m.showTables?'on':''}" onclick="toggleShow('showTables')"><span class="knob"></span></span></span>
+      <span class="switch-wrap">Comandas <span class="switch ${m.showComandas?'on':''}" onclick="toggleShow('showComandas')"><span class="knob"></span></span></span>
+    </div>
+    <div class="layout">
+      ${m.showTables ? `
+      <div class="panel" style="flex:2 1 560px;min-width:320px">
+        <div class="panel-head"><h3>Plano del salón</h3><span style="font-size:11.5px;color:var(--muted)">${occupied.length} mesas activas</span></div>
+        <div class="grid-tables">
+          ${filteredTables.map(t => { const tot = tableTotal(t); return `
+            <div class="tbl ${t.status}${t.id===m.selected?' selected':''}" onclick="selectTable('${t.id}')">
+              <div class="n">Mesa ${t.id.replace('m','')}</div>
+              <div class="s">${t.status}</div>
+              ${tot!==null ? `<div class="meta"><span>${fmt(tot)}</span><span>${t.openMin||0}m</span></div>` : ''}
+            </div>`; }).join('')}
+        </div>
+        <div class="legend">
+          <span><span class="dot" style="background:var(--ok)"></span>Libre</span>
+          <span><span class="dot" style="background:var(--accent)"></span>Ocupada</span>
+          <span><span class="dot" style="background:var(--info)"></span>Cuenta pedida</span>
+        </div>
+      </div>` : ''}
+
+      ${m.showComandas ? `
+      <div class="panel" style="flex:1 1 320px;min-width:280px">
+        <div class="panel-head"><h3>Comandas abiertas</h3></div>
+        <div class="comandas-list">
+          ${occupied.map(t => { const tot = tableTotal(t); return `
+            <div class="c-row" onclick="selectTable('${t.id}')">
+              <div class="l"><b>Mesa ${t.id.replace('m','')}</b><span>${fmt(tot)} · abierta hace ${t.openMin||0} min</span></div>
+              <div class="r"><span class="tag" style="background:${t.status==='cuenta'?'var(--info-soft)':'var(--accent-soft)'};color:${t.status==='cuenta'?'var(--info)':'var(--accent)'}">${t.status}</span></div>
+            </div>`; }).join('') || '<div style="font-size:12.5px;color:var(--muted)">Sin comandas abiertas</div>'}
+        </div>
+      </div>` : ''}
+
+      <div class="panel" style="flex:1 1 380px;min-width:300px">
+        <div class="panel-head"><h3>Pedido — Mesa ${m.selected.replace('m','')}</h3></div>
+        <div class="cat-row">
+          ${CAT_LIST.map(c => `
+            <div class="cat-chip${m.selectedCat===c?' active':''}" onclick="setCat('${c}')">
+              <div class="cat-circle" style="background:${MENU[c][0].color}22">${MENU[c][0].emoji}</div>
+              <span>${c}</span>
+            </div>`).join('')}
+        </div>
+        <div class="prod-grid">
+          ${MENU[m.selectedCat].map(i => `
+            <div class="prod-card" onclick="addItem('${i.name}')">
+              <div class="prod-thumb" style="background:${i.color};display:flex;align-items:center;justify-content:center;font-size:26px">${i.emoji}</div>
+              <div class="pbody"><div class="pname">${i.name}</div><div class="pprice">${fmt(i.price)}</div></div>
+            </div>`).join('')}
+        </div>
+        <div class="cart">
+          ${order.length === 0 ? '<div style="font-size:13px;color:var(--muted);margin-top:14px">Sin ítems todavía.</div>' :
+            order.map((l,idx) => `
+            <div class="cart-line"><span>${l.qty}× ${l.name}</span><span>${fmt(l.qty*l.price)}<span class="rm" onclick="removeLine(${idx})">✕</span></span></div>
+          `).join('')}
+        </div>
+        <div class="totals">
+          <div class="row"><span>Subtotal</span><span>${fmt(subtotal)}</span></div>
+          <div class="row"><span>IVA (16%)</span><span>${fmt(tax)}</span></div>
+          <div class="row total"><span>Total</span><span>${fmt(total)}</span></div>
+        </div>
+        <button class="send-btn" onclick="sendToKitchen()">Enviar a cocina →</button>
+        ${m.lastSent ? `<div class="toast">Pedido de ${m.lastSent} enviado a cocina. Revísalo en la pestaña Cocina.</div>` : ''}
+      </div>
+    </div>`;
+}
+
+/* ---------- COCINA ---------- */
+function advanceTicket(id){
+  const t = state.cocina.tickets.find(x => x.id === id);
+  t.status = (t.status + 1) % 3;
+  renderCocina();
+}
+function renderCocina(){
+  const stations = ['Parrilla','Fritos','Bebidas','Postres'];
+  document.getElementById('view-cocina').innerHTML = `
+    <div class="stations">
+      ${stations.map(st => `
+        <div class="station">
+          <h3>${st}</h3>
+          ${state.cocina.tickets.filter(t => t.station === st).map(t => `
+            <div class="ticket st${t.status}" onclick="advanceTicket(${t.id})">
+              <div class="tbl-label">${t.table}</div>
+              <div class="items">${t.items}</div>
+              <div class="meta"><span>hace ${t.elapsed} min</span></div>
+              <div class="status-lbl">${STATUS_LABEL[t.status]}</div>
+            </div>
+          `).join('') || '<div style="font-size:12px;color:var(--muted)">Sin comandas</div>'}
+        </div>
+      `).join('')}
+    </div>
+    <p style="margin-top:18px;font-size:12px;color:var(--muted)">Toca una comanda para avanzar su estado: Pendiente → En preparación → Listo.</p>`;
+}
+
+/* ---------- CAJA ---------- */
+function selectAccount(id){ state.caja.selected = id; state.caja.paid = false; state.caja.received=''; renderCaja(); }
+function setMethod(m){ state.caja.method = m; renderCaja(); }
+function setReceived(v){ state.caja.received = v; renderCaja(); }
+function charge(){ state.caja.paid = true; renderCaja(); }
+function newAccount(){ state.caja.paid = false; state.caja.received=''; renderCaja(); }
+function backToMesas(){ switchTab('mesas'); }
+const PAY_METHODS = ['Efectivo','Tarjeta débito','Tarjeta crédito','Pago móvil','Transferencia','Otros'];
+function renderCaja(){
+  const c = state.caja;
+  const acc = c.accounts[c.selected];
+  const subtotal = acc.items.reduce((s,l)=>s+l.qty*l.price,0);
+  const tax = subtotal*0.16;
+  const total = subtotal+tax;
+  const received = parseFloat(c.received) || 0;
+  const diff = received - total;
+
+  document.getElementById('view-caja').innerHTML = `
+    <div class="layout">
+      <div class="panel" style="flex:1 1 280px;min-width:240px">
+        <div class="panel-head"><h3>Cuentas por cobrar</h3></div>
+        ${Object.entries(c.accounts).map(([id,a]) => {
+          const sub = a.items.reduce((s,l)=>s+l.qty*l.price,0)*1.16;
+          return `<div class="acc${id===c.selected?' selected':''}" onclick="selectAccount('${id}')">
+            <div class="n">${a.label}</div><div class="t">${fmt(sub)} · ${a.items.length} ítems</div>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="panel" style="flex:2 1 420px;min-width:320px">
+        ${c.paid ? `
+          <div class="paid-box">
+            <div class="check"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 13l4 4L19 7"/></svg></div>
+            <h3 style="margin:0">Pago registrado</h3>
+            <p style="color:var(--muted);margin-top:6px">${acc.label} · ${fmt(total)} · ${c.method}</p>
+            <div class="paid-actions">
+              <button class="btn-dark" onclick="newAccount()">Nueva cuenta</button>
+              <a class="btn-ghost" href="javascript:void(0)" onclick="backToMesas()">Volver a Mesas</a>
+            </div>
+          </div>
+        ` : `
+          <div class="panel-head"><h3>${acc.label}</h3></div>
+          ${acc.items.map(l => `<div class="cart-line"><span>${l.qty}× ${l.name}</span><span>${fmt(l.qty*l.price)}</span></div>`).join('')}
+          <div class="totals">
+            <div class="row"><span>Subtotal</span><span>${fmt(subtotal)}</span></div>
+            <div class="row"><span>IVA (16%)</span><span>${fmt(tax)}</span></div>
+            <div class="row total"><span>Total</span><span>${fmt(total)}</span></div>
+          </div>
+          <div style="margin:16px 0 8px;font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase">Método de pago</div>
+          <div class="pay-grid">
+            ${PAY_METHODS.map(m => `<div class="pay-btn${c.method===m?' active':''}" onclick="setMethod('${m}')">${m}</div>`).join('')}
+          </div>
+          <div class="amount-row">
+            <div class="amount-field"><div class="l">Monto recibido</div><input type="number" placeholder="0.00" value="${c.received}" oninput="setReceived(this.value)"></div>
+            <div class="amount-field"><div class="l">${diff>=0?'Vuelto':'Falta'}</div><div class="v" style="color:${diff>=0?'var(--ok)':'var(--crit)'}">${fmt(Math.abs(diff))}</div></div>
+          </div>
+          <button class="charge-btn" onclick="charge()">Cobrar ${fmt(total)}</button>
+        `}
+      </div>
+    </div>`;
+}
+
+/* ---------- INVENTARIO ---------- */
+function setInvCategory(cat){ state.inventario.category = cat; renderInventario(); }
+function statusOf(stock, min){ return stock < min*0.4 ? 'crit' : stock < min ? 'low' : 'ok'; }
+const STATUS_STYLE = {
+  crit:{bg:'var(--crit-soft)', fg:'var(--crit)', label:'Crítico', bar:'var(--crit)'},
+  low: {bg:'var(--warn-soft)', fg:'#B8822A', label:'Bajo', bar:'var(--warn)'},
+  ok:  {bg:'var(--ok-soft)', fg:'#2F6F4E', label:'OK', bar:'var(--ok)'}
+};
+function renderInventario(){
+  const inv = state.inventario;
+  const cats = ['Todos','Carnes','Abarrotes','Lácteos','Bebidas','Limpieza'];
+  const filtered = inv.items.filter(i => inv.category==='Todos' || i.category===inv.category);
+  const criticalCount = inv.items.filter(i => statusOf(i.stock,i.min)==='crit').length;
+
+  document.getElementById('view-inventario').innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Insumos totales</div><div class="val">48</div></div>
+      <div class="kpi"><div class="lbl">Insumos críticos</div><div class="val" style="color:var(--crit)">${criticalCount}</div></div>
+      <div class="kpi"><div class="lbl">Órdenes pendientes</div><div class="val">2</div></div>
+      <div class="kpi"><div class="lbl">Valor de inventario</div><div class="val">$3,240</div></div>
+    </div>
+    <div class="layout">
+      <div class="panel" style="flex:2 1 600px">
+        <div class="chips-row">
+          ${cats.map(c => `<span class="chip${inv.category===c?' active':''}" onclick="setInvCategory('${c}')">${c}</span>`).join('')}
+        </div>
+        <div style="display:flex;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;padding-bottom:8px;border-bottom:1px solid var(--line)">
+          <span style="flex:2">Insumo</span><span style="flex:1">Categoría</span><span style="flex:1">Stock</span><span style="width:90px;text-align:right">Estado</span>
+        </div>
+        ${filtered.map(i => {
+          const s = STATUS_STYLE[statusOf(i.stock,i.min)];
+          const pct = Math.min(100, Math.round((i.stock/(i.min*1.6))*100));
+          return `<div class="inv-row">
+            <span class="nm">${i.name}</span>
+            <span class="cg">${i.category}</span>
+            <span class="st">${i.stock} ${i.unit} / min ${i.min} ${i.unit}<div class="bar-bg"><div class="bar-fg" style="width:${pct}%;background:${s.bar}"></div></div></span>
+            <span style="width:90px;text-align:right"><span class="tag" style="background:${s.bg};color:${s.fg}">${s.label}</span></span>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="panel" style="flex:1 1 300px">
+        <h3 style="margin:0 0 14px">Órdenes de compra</h3>
+        ${inv.purchaseOrders.map(po => `
+          <div class="po">
+            <div class="top"><b style="font-size:12.5px">${po.id}</b><span class="tag" style="background:${STATUS_STYLE[po.color].bg};color:${STATUS_STYLE[po.color].fg}">${po.status}</span></div>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px">${po.supplier}</div>
+            <div style="font-size:11.5px;color:var(--muted)">${po.items}</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px">${po.eta}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>`;
+}
+
+/* ---------- ADMIN ---------- */
+const ADMIN_DATA = {
+  Hoy:    { ventas:'$842',    pedidos:37,  ticket:'$22.80', bars:[40,65,50,85,100,70] },
+  Semana: { ventas:'$5,380',  pedidos:240, ticket:'$22.40', bars:[60,72,55,90,100,80] },
+  Mes:    { ventas:'$21,900', pedidos:980, ticket:'$22.30', bars:[70,80,65,95,100,88] }
+};
+const TOP_DISHES = [
+  {name:'Pabellón Criollo', pct:32}, {name:'Parrilla Mixta', pct:24},
+  {name:'Tequeños', pct:18}, {name:'Pasta Alfredo', pct:14}, {name:'Otros', pct:12}
+];
+const RECENT_ORDERS = [
+  {table:'Mesa 4', amount:'$56.26', when:'hace 2 min'},
+  {table:'Mesa 11', amount:'$38.28', when:'hace 10 min'},
+  {table:'Mesa 7', amount:'$32.00', when:'hace 18 min'}
+];
+function setAdminPeriod(p){ state.admin.period = p; renderAdmin(); }
+function setFinYear(delta){ state.admin.finYear += delta; if(state.admin.finYear<2024) state.admin.finYear=2024; if(state.admin.finYear>2026) state.admin.finYear=2026; renderAdmin(); }
+function setFinBasis(b){ state.admin.finBasis = b; renderAdmin(); }
+function toggleExpand(key){ state.admin[key] = !state.admin[key]; renderAdmin(); }
+
+function buildFinancials(){
+  const yearMult = {2024:0.85, 2025:1, 2026:1.12}[state.admin.finYear];
+  const basisMult = state.admin.finBasis==='Caja' ? 0.96 : 1;
+  const mult = yearMult*basisMult;
+  const balcon = genSeries(42000,0.065).map(v=>round2(v*mult));
+  const mesa = genSeries(44000,0.07).map(v=>round2(v*mult));
+  const delivery = genSeries(29000,0.085).map(v=>round2(v*mult));
+  const ventasTotal = MONTHS.map((_,i)=>round2(balcon[i]+mesa[i]+delivery[i]));
+  const iva = ventasTotal.map(v=>round2(v*0.16));
+  const islr = ventasTotal.map(v=>round2(v*0.02));
+  const municipal = ventasTotal.map(v=>round2(v*0.015));
+  const impuestosTotal = MONTHS.map((_,i)=>round2(iva[i]+islr[i]+municipal[i]));
+  const margen = MONTHS.map((_,i)=>round2(ventasTotal[i]-impuestosTotal[i]));
+  return {balcon,mesa,delivery,ventasTotal,iva,islr,municipal,impuestosTotal,margen};
+}
+
+function renderAdmin(){
+  const p = state.admin.period;
+  const d = ADMIN_DATA[p];
+  const fin = buildFinancials();
+  const sum = arr => arr.reduce((s,v)=>s+v,0);
+  const ventasAnual = sum(fin.ventasTotal), impAnual = sum(fin.impuestosTotal), margenAnual = sum(fin.margen);
+
+  function row(cls, label, values, bold){
+    return `<tr class="${cls}"><td>${label}</td>${values.map(v=>`<td${bold?' style="font-weight:700"':''}>${fmt(v)}</td>`).join('')}</tr>`;
+  }
+  function subRow(label, values){
+    return `<tr class="sub"><td>${label}</td>${values.map(v=>`<td>${fmt(v)}</td>`).join('')}</tr>`;
+  }
+
+  document.getElementById('view-admin').innerHTML = `
+    <div class="seg" style="width:max-content;margin-bottom:18px">
+      ${['Hoy','Semana','Mes'].map(x => `<button class="${p===x?'active':''}" onclick="setAdminPeriod('${x}')">${x}</button>`).join('')}
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Ventas <span class="info-dot">i</span></div><div class="val">${d.ventas}</div></div>
+      <div class="kpi"><div class="lbl">Pedidos <span class="info-dot">i</span></div><div class="val">${d.pedidos}</div></div>
+      <div class="kpi"><div class="lbl">Ticket promedio <span class="info-dot">i</span></div><div class="val">${d.ticket}</div></div>
+    </div>
+    <div class="layout">
+      <div class="panel" style="flex:1 1 380px">
+        <h3 style="margin:0 0 6px">Ventas por franja</h3>
+        <div class="bars">${d.bars.map(h => `<div class="bar" style="height:${h}%"></div>`).join('')}</div>
+      </div>
+      <div class="panel" style="flex:1 1 300px">
+        <h3 style="margin:0 0 14px">Platos más vendidos</h3>
+        ${TOP_DISHES.map(x => `<div class="prog-row"><div style="display:flex;justify-content:space-between"><span>${x.name}</span><span>${x.pct}%</span></div><div class="prog-bg"><div class="prog-fg" style="width:${x.pct}%"></div></div></div>`).join('')}
+      </div>
+      <div class="panel" style="flex:1 1 300px">
+        <h3 style="margin:0 0 10px">Alertas de inventario</h3>
+        ${state.inventario.items.filter(i=>statusOf(i.stock,i.min)!=='ok').map(i => `<div class="alert-row"><span>${i.name}</span><span class="tag" style="background:${STATUS_STYLE[statusOf(i.stock,i.min)].bg};color:${STATUS_STYLE[statusOf(i.stock,i.min)].fg}">${STATUS_STYLE[statusOf(i.stock,i.min)].label}</span></div>`).join('')}
+        <h3 style="margin:18px 0 10px">Pedidos recientes</h3>
+        ${RECENT_ORDERS.map(o => `<div class="recent-row"><span>${o.table}</span><span>${o.amount} · ${o.when}</span></div>`).join('')}
+      </div>
+    </div>
+
+    <div class="fin-head">
+      <h2 style="margin:0;font-size:18px">Demostración del Resultado del Ejercicio (DRE simplificado)</h2>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <div class="seg">
+          ${['Competencia','Caja'].map(b => `<button class="${state.admin.finBasis===b?'active':''}" onclick="setFinBasis('${b}')">${b}</button>`).join('')}
+        </div>
+        <div class="year-pager">
+          <button onclick="setFinYear(-1)"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+          ${state.admin.finYear}
+          <button onclick="setFinYear(1)"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Ventas brutas (año)</div><div class="val">${fmt(ventasAnual)}</div></div>
+      <div class="kpi"><div class="lbl">Impuestos y tarifas (año)</div><div class="val">${fmt(impAnual)}</div></div>
+      <div class="kpi"><div class="lbl">Margen de contribución (año)</div><div class="val">${fmt(margenAnual)}</div></div>
+    </div>
+    <div class="panel dre-scroll">
+      <table class="dre-table">
+        <thead><tr><th>Cuenta</th>${MONTHS.map(m=>`<th>${m}</th>`).join('')}</tr></thead>
+        <tbody>
+          <tr class="head-row ventas" onclick="toggleExpand('expandVentas')"><td><span class="caret ${state.admin.expandVentas?'':'closed'}">▾</span>(+) Ventas</td>${fin.ventasTotal.map(v=>`<td style="font-weight:700">${fmt(v)}</td>`).join('')}</tr>
+          ${state.admin.expandVentas ? subRow('Venta en barra', fin.balcon) + subRow('Venta mesa/comanda', fin.mesa) + subRow('Venta delivery/retiro', fin.delivery) : ''}
+          <tr class="head-row impuestos" onclick="toggleExpand('expandImpuestos')"><td><span class="caret ${state.admin.expandImpuestos?'':'closed'}">▾</span>(-) Impuestos y tarifas</td>${fin.impuestosTotal.map(v=>`<td style="font-weight:700">${fmt(v)}</td>`).join('')}</tr>
+          ${state.admin.expandImpuestos ? subRow('IVA (16%)', fin.iva) + subRow('ISLR estimado', fin.islr) + subRow('Impuesto municipal', fin.municipal) : ''}
+          ${row('', '(=) Margen de contribución', fin.margen, true)}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+/* init */
+renderSidebar();
+switchTab('mesas');
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+# Node / npm
+node_modules/
+npm-debug.log*
+
+# Firebase
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*-export/
+
+# Android
+apps/android/.gradle/
+apps/android/build/
+apps/android/*.iml
+apps/android/local.properties
+apps/android/.idea/
+**/google-services.json
+
+# Web
+apps/web-admin/dist/
+apps/web-admin/.env*
+
+# Secrets / credenciales — nunca deben subirse
+*.serviceAccountKey.json
+*.pem
+.env
+
+# OS
+.DS_Store

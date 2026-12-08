@@ -1,0 +1,85 @@
+rules_version = '2';
+
+// Reglas pensadas para el modelo "un proyecto Firebase por restaurante":
+// no hace falta filtrar por restaurantId porque todo el proyecto ES un solo restaurante.
+// El aislamiento entre clientes lo da tener proyectos separados, no estas reglas.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthed() {
+      return request.auth != null;
+    }
+
+    function staffDoc() {
+      return get(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
+
+    function isStaff() {
+      return isAuthed() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
+
+    function role() {
+      return staffDoc().data.role;
+    }
+
+    function isAdmin() {
+      return isStaff() && role() == 'admin';
+    }
+
+    // Config general del restaurante (IVA, métodos de pago, nombre, moneda)
+    match /config/{doc} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    // Empleados y sus roles (admin, mesero, cocina, caja)
+    match /staff/{uid} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    // Menú: catálogo de categorías e ítems
+    match /menu/{document=**} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    // Operación diaria: cualquier empleado autenticado puede leer/escribir
+    match /tables/{tableId} {
+      allow read, write: if isStaff();
+    }
+
+    match /orders/{orderId} {
+      allow read, write: if isStaff();
+    }
+
+    match /kitchenTickets/{ticketId} {
+      allow read, write: if isStaff();
+    }
+
+    // Inventario y compras: lectura para todos, escritura solo admin
+    match /inventory/{itemId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    match /purchaseOrders/{poId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    // Cierres de caja (historial de pagos)
+    match /payments/{paymentId} {
+      allow read: if isStaff();
+      allow create: if isStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    // Todo lo demás, cerrado por defecto
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

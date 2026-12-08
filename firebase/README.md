@@ -1,0 +1,90 @@
+# Restaurant ERP — Aprovisionamiento multi-tenant en Firebase
+
+Un proyecto de Firebase independiente por cada restaurante cliente (aislamiento total de datos).
+Esta carpeta trae todo lo necesario para crear uno nuevo en minutos.
+
+```
+firebase-tenant-setup/
+├── new-restaurant.sh       ← script que crea y configura el proyecto completo
+├── firestore.rules         ← reglas de seguridad (mismas para todos los tenants)
+├── firestore.indexes.json  ← índices compuestos que necesita el demo (Cocina, Pedidos, Compras)
+├── firebase.json           ← config de Firestore + Hosting + Emuladores
+├── seed/
+│   ├── package.json
+│   └── seed.js             ← crea config, mesas, menú, inventario base y el primer admin
+└── README.md               ← este archivo
+```
+
+## 0. Una sola vez: preparar tu máquina
+
+```bash
+npm install -g firebase-tools        # CLI de Firebase
+curl https://sdk.cloud.google.com | bash   # CLI de Google Cloud (gcloud)
+firebase login                       # con TU cuenta (la misma para todos los proyectos)
+gcloud auth login
+```
+
+No necesitas una cuenta de Google nueva por cliente. Una sola cuenta tuya puede ser dueña
+de todos los proyectos. Si Google te bloquea por cuota de proyectos, se pide el aumento
+desde la consola — con unos pocos restaurantes no la vas a tocar.
+
+## 1. (opcional, una sola vez) Tener una cuenta de facturación Blaze lista
+
+Solo hace falta si vas a usar Cloud Functions. Se crea **una vez** en
+https://console.cloud.google.com/billing y después se **reutiliza** para todos los
+proyectos — no se crea una cuenta de facturación nueva por restaurante.
+
+```bash
+gcloud billing accounts list     # copia el BILLING_ACCOUNT_ID (formato XXXXXX-XXXXXX-XXXXXX)
+```
+
+## 2. Crear un restaurante nuevo
+
+```bash
+./new-restaurant.sh <slug> "<Nombre del restaurante>" [BILLING_ACCOUNT_ID] [correo-admin]
+```
+
+Ejemplo:
+
+```bash
+./new-restaurant.sh sabor-criollo "Sabor Criollo C.A." 012345-6789AB-CDEF01 admin@saborcriollo.com
+```
+
+El script:
+
+1. Crea el proyecto Firebase `resto-sabor-criollo`.
+2. Lo vincula a tu cuenta de facturación (si se la pasaste) — así puede usar Functions/Storage
+   el día que lo necesites, sin tocar nada más.
+3. Habilita Firestore en modo nativo, región `southamerica-east1` (São Paulo — la más cercana
+   a Venezuela con Firestore disponible; revisa `gcloud firestore locations list` si prefieres otra).
+4. Despliega `firestore.rules` y los índices.
+5. Registra una app Web (para el Panel Admin) y te imprime su `firebaseConfig`.
+6. Corre `seed/seed.js`: crea la config del restaurante (IVA 16%, métodos de pago), las
+   12 mesas en estado `libre`, el menú base y, si le diste un correo, el primer usuario admin.
+
+Al final imprime un resumen con:
+- El `firebaseConfig` para pegar en la app web / Android.
+- El comando para registrar también una app Android (`firebase apps:create android`), que
+  descarga el `google-services.json` que necesita el proyecto de la tablet.
+
+## 3. Qué queda manual (Firebase no lo deja scriptear)
+
+- **Primera vez que subes a Blaze un proyecto**: Google a veces pide aceptar los términos
+  de facturación desde la consola web la primera vez. Después de esa vez, los siguientes
+  proyectos no lo piden.
+- **Elegir la región de Firestore** es permanente por proyecto — por eso el script ya trae
+  una por defecto; cámbiala en el script si tu restaurante está en otra zona horaria/región.
+- **Dar de baja un cliente**: `firebase projects:delete resto-<slug>` — hay un período de
+  gracia de unos días antes del borrado definitivo, así que si el restaurante se va, no se
+  pierde nada de inmediato.
+
+## 4. Desarrollo local gratis con el emulador
+
+Para probar cambios de reglas o de la app sin tocar ningún proyecto real (y sin gastar cuota):
+
+```bash
+firebase emulators:start
+```
+
+Usa esto para seguir con el espíritu de "desarrollo 100% local" del proyecto — solo creas
+un proyecto real de Firebase cuando vas a entregarle el sistema a un restaurante de verdad.

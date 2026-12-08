@@ -1,0 +1,13 @@
+{
+  "name": "restaurant-erp-seed",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Siembra la configuración inicial (mesas, menú, inventario, admin) de un nuevo tenant de Restaurant ERP en Firestore.",
+  "main": "seed.js",
+  "scripts": {
+    "seed": "node seed.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
