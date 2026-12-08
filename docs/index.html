@@ -198,12 +198,19 @@
   .sent-note { color: var(--ok); font-size: 13px; margin-top: 8px; }
 
   /* ---------- Cocina ---------- */
-  .cocina-layout { display: flex; gap: 12px; height: 100%; }
-  .station-col { flex: 1; min-width: 150px; }
-  .station-col h3 { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+  .cocina-layout { display: flex; flex-direction: column; gap: 20px; }
+  .station-col { width: 100%; }
+  .station-col h3 { font-size: 13px; color: var(--muted); margin: 0 0 10px; text-transform: uppercase; letter-spacing: .04em; }
+  .tickets-wrap { display: flex; flex-wrap: wrap; gap: 10px; }
+  .tickets-wrap .empty-note { padding: 6px 0; }
+  @media (min-width: 860px) {
+    .cocina-layout { flex-direction: row; align-items: flex-start; }
+    .station-col { flex: 1; min-width: 200px; }
+  }
   .ticket {
-    background: var(--surface); border-radius: 12px; padding: 12px; margin-bottom: 10px;
+    background: var(--surface); border-radius: 12px; padding: 12px;
     border: 2px solid var(--warn); cursor: pointer; transition: transform .1s;
+    width: 100%; max-width: 220px;
   }
   .ticket:active { transform: scale(.97); }
   .ticket .tl { color: white; font-size: 12px; font-weight: 700; }
@@ -340,6 +347,7 @@
       </div>
 
       <div class="view" id="view-cocina">
+        <h2 style="margin:0 0 14px;">Cocina — Pedidos en curso</h2>
         <div class="cocina-layout" id="cocina-layout"></div>
       </div>
 
@@ -358,7 +366,7 @@
 
     <div id="tabbar">
       <button class="tab-btn active" data-view="mesas"><span class="ico">🍽️</span>Mesas</button>
-      <button class="tab-btn" data-view="cocina"><span class="ico">🍳</span>Cocina</button>
+      <button class="tab-btn" data-view="cocina"><span class="ico">🍳</span>Pedidos</button>
       <button class="tab-btn" data-view="caja"><span class="ico">💳</span>Caja</button>
     </div>
   </div>
@@ -939,7 +947,14 @@ function renderCocina() {
     const h = document.createElement("h3");
     h.textContent = station;
     col.appendChild(h);
-    tickets.filter((t) => t.station === station).forEach((ticket) => {
+    const wrap = document.createElement("div");
+    wrap.className = "tickets-wrap";
+    col.appendChild(wrap);
+    const stationTickets = tickets.filter((t) => t.station === station);
+    if (stationTickets.length === 0) {
+      wrap.innerHTML = '<div class="empty-note">Sin pedidos pendientes.</div>';
+    }
+    stationTickets.forEach((ticket) => {
       const card = document.createElement("div");
       const status = Number(ticket.status) || 0;
       card.className = `ticket status-${status}`;
@@ -952,7 +967,7 @@ function renderCocina() {
         const next = (status + 1) % 3;
         await updateDoc(doc(db, "kitchenTickets", ticket.id), { status: next });
       });
-      col.appendChild(card);
+      wrap.appendChild(card);
     });
     layout.appendChild(col);
   });
