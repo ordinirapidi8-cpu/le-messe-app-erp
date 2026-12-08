@@ -201,6 +201,23 @@
   .method-chip.active { background: var(--accent); color: white; border-color: var(--accent); }
 
   .loading-note { padding: 40px; text-align: center; color: var(--muted); }
+
+  /* ---------- Pantallas anchas: PC y tablet horizontal ---------- */
+  @media (min-width: 860px) {
+    .view { padding: 20px 24px; }
+    .mesas-layout, .caja-layout { flex-wrap: nowrap; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
+    .mesas-col { flex: 1.1 1 auto; min-width: 0; }
+    .tables-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+    .pedido-col {
+      flex: 0 0 400px; position: sticky; top: 0; align-self: flex-start;
+      max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px);
+      display: flex; flex-direction: column;
+    }
+    .menu-grid { flex: 1 1 auto; max-height: none; }
+    .cat-grid { grid-template-columns: repeat(2, 1fr); }
+    .cuentas-col { flex: 0 0 320px; }
+    .detalle-col { flex: 1 1 auto; position: sticky; top: 0; align-self: flex-start; }
+  }
 </style>
 </head>
 <body>
