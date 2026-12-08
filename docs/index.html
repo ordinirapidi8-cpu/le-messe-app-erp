@@ -86,12 +86,32 @@
   .mesas-layout { display: flex; gap: 18px; height: 100%; flex-wrap: wrap; }
   .mesas-col { flex: 1 1 320px; min-width: 280px; }
   .mesas-col h2, .pedido-col h2 { font-size: 15px; margin: 0 0 10px; }
-  .floor-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .floor-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 10px; }
   .floor-edit-btn {
     border: 1.5px solid var(--border); background: var(--surface); color: var(--light); border-radius: 8px;
-    padding: 6px 12px; font-size: 12px; cursor: pointer;
+    padding: 6px 12px; font-size: 12px; cursor: pointer; white-space: nowrap;
   }
   .floor-edit-btn.on { background: var(--accent); border-color: var(--accent); color: white; }
+  .zone-tabs { display: flex; gap: 6px; }
+  .zone-tab {
+    border: 1.5px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 8px;
+    padding: 6px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .zone-tab.active { background: var(--light); color: var(--bg); border-color: var(--light); }
+  .zone-pill {
+    position: absolute; bottom: -4px; right: -4px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--surface); border: 1.5px solid var(--border); color: var(--light);
+    font-size: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 4;
+  }
+  /* En celular: Mesas y Pedido son módulos separados; se alterna con un botón */
+  @media (max-width: 859px) {
+    .mesas-layout.mode-floor .pedido-col { display: none; }
+    .mesas-layout.mode-order .mesas-col { display: none; }
+    .pedido-col .floor-toolbar #back-to-floor-btn { display: inline-flex; }
+  }
+  @media (min-width: 860px) {
+    #back-to-floor-btn { display: none; }
+  }
   .floor-canvas {
     position: relative; width: 100%; height: 440px; background: var(--surface);
     border-radius: 16px; border: 1px dashed transparent; overflow: hidden;
@@ -290,16 +310,19 @@
 
     <div id="view-container">
       <div class="view active" id="view-mesas">
-        <div class="mesas-layout">
+        <div class="mesas-layout mode-floor" id="mesas-layout">
           <div class="mesas-col">
             <div class="floor-toolbar">
-              <h2 style="margin:0;">Salón principal</h2>
+              <div class="zone-tabs" id="zone-tabs"></div>
               <button type="button" class="floor-edit-btn" id="floor-edit-toggle" style="display:none;">Editar plano</button>
             </div>
             <div class="floor-canvas" id="floor-canvas"><div class="tables-grid" id="tables-grid" style="position:relative; width:100%; height:100%;"></div></div>
           </div>
           <div class="pedido-col">
-            <h2 id="pedido-title">Pedido</h2>
+            <div class="floor-toolbar">
+              <button type="button" class="floor-edit-btn" id="back-to-floor-btn">← Plano</button>
+              <h2 id="pedido-title" style="margin:0;">Pedido</h2>
+            </div>
             <div class="cat-grid" id="category-chips"></div>
             <div class="menu-grid" id="menu-list"></div>
             <div class="order-card">
@@ -679,13 +702,33 @@ function tableColorClass(table) {
 }
 
 let floorEditing = false;
+let selectedZone = "Comedor";
+const ZONES = ["Comedor", "Patio"];
+
 document.getElementById("floor-edit-toggle").addEventListener("click", () => {
   floorEditing = !floorEditing;
   const btn = document.getElementById("floor-edit-toggle");
   btn.classList.toggle("on", floorEditing);
   btn.textContent = floorEditing ? "Listo" : "Editar plano";
   document.getElementById("floor-canvas").classList.toggle("editing", floorEditing);
+  renderMesas();
 });
+
+function goToFloor() {
+  document.getElementById("mesas-layout").classList.remove("mode-order");
+  document.getElementById("mesas-layout").classList.add("mode-floor");
+}
+function goToOrder() {
+  document.getElementById("mesas-layout").classList.remove("mode-floor");
+  document.getElementById("mesas-layout").classList.add("mode-order");
+}
+document.getElementById("back-to-floor-btn").addEventListener("click", goToFloor);
+
+async function cycleTableZone(t) {
+  const cur = t.zone || "Comedor";
+  const next = ZONES[(ZONES.indexOf(cur) + 1) % ZONES.length];
+  try { await updateDoc(doc(db, "tables", t.id), { zone: next }); } catch (e) { /* no-op */ }
+}
 
 function startTableDrag(cell, t, ev) {
   const canvas = document.getElementById("floor-canvas");
@@ -719,7 +762,20 @@ function renderMesas() {
   grid.innerHTML = "";
   const isAdminNow = !!(currentStaff && currentStaff.role === "admin");
   document.getElementById("floor-edit-toggle").style.display = isAdminNow ? "inline-flex" : "none";
-  tables.forEach((t) => {
+
+  const zoneTabsEl = document.getElementById("zone-tabs");
+  zoneTabsEl.innerHTML = "";
+  ZONES.forEach((z) => {
+    const count = tables.filter((t) => (t.zone || "Comedor") === z).length;
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "zone-tab" + (z === selectedZone ? " active" : "");
+    tab.textContent = count ? `${z} (${count})` : z;
+    tab.addEventListener("click", () => { selectedZone = z; renderMesas(); });
+    zoneTabsEl.appendChild(tab);
+  });
+
+  tables.filter((t) => (t.zone || "Comedor") === selectedZone).forEach((t) => {
     const [px, py] = tablePos(t);
     const cell = document.createElement("div");
     cell.className = "table-cell " + tableColorClass(t) + (t.id === selectedTableId ? " selected" : "");
@@ -728,10 +784,18 @@ function renderMesas() {
     cell.innerHTML = `<div class="lbl">${t.label}</div><div class="st">${elapsedLabel(t)}</div>`;
     if (isAdminNow && floorEditing) {
       cell.addEventListener("pointerdown", (ev) => startTableDrag(cell, t, ev));
+      const pill = document.createElement("div");
+      pill.className = "zone-pill";
+      pill.textContent = (t.zone || "Comedor") === "Patio" ? "Pat" : "Com";
+      pill.title = "Cambiar zona";
+      pill.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+      pill.addEventListener("click", (ev) => { ev.stopPropagation(); cycleTableZone(t); });
+      cell.appendChild(pill);
     } else {
       cell.addEventListener("click", () => {
         selectedTableId = t.id;
         document.getElementById("sent-note").style.display = "none";
+        goToOrder();
         renderMesas();
       });
     }
