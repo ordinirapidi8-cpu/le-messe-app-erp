@@ -371,12 +371,46 @@
   .cat-manage-icon-btn.danger { background: var(--crit); color: white; }
 
   /* ---------- Factura ---------- */
+  .factura-kicker {
+    text-align: center; font-size: 10.5px; font-weight: 700; letter-spacing: .8px; color: var(--muted);
+    text-transform: uppercase; margin-bottom: 6px;
+  }
   .factura-head { text-align: center; }
   .factura-rname { font-size: 18px; font-weight: 800; }
+  .factura-address { font-size: 11px; color: var(--muted); margin-top: 2px; }
   .factura-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .factura-section-divider { border: none; border-top: 1px dashed var(--border); margin: 10px 0; }
+  .factura-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 2px 0; }
+  .factura-row .flbl { color: var(--muted); }
+  .factura-row .fval { font-weight: 700; text-align: right; }
+  .factura-table-head {
+    display: grid; grid-template-columns: 26px 1fr 56px 64px; gap: 6px; font-size: 10px; font-weight: 700;
+    color: var(--muted); text-transform: uppercase; letter-spacing: .3px; padding: 0 0 6px; border-bottom: 1px solid var(--border);
+  }
+  .factura-table-head span:nth-child(3), .factura-table-head span:nth-child(4) { text-align: right; }
   .factura-lines { max-height: 220px; overflow-y: auto; }
-  .factura-line { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
-  .factura-thanks { text-align: center; font-size: 13px; color: var(--muted); margin-top: 14px; font-style: italic; }
+  .factura-line {
+    display: grid; grid-template-columns: 26px 1fr 56px 64px; gap: 6px; font-size: 12px; padding: 7px 0;
+    border-bottom: 1px dashed var(--border); align-items: start;
+  }
+  .factura-line .fl-qty { color: var(--muted); }
+  .factura-line .fl-name { font-weight: 600; }
+  .factura-line .fl-desc { font-size: 10.5px; color: var(--muted); margin-top: 1px; font-style: italic; }
+  .factura-line .fl-unit, .factura-line .fl-amt { text-align: right; white-space: nowrap; }
+  .factura-total-usd {
+    display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; font-weight: 800;
+    padding: 10px 0 2px;
+  }
+  .factura-total-bs {
+    display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; font-weight: 700;
+    color: var(--muted); background: var(--surface2); border-radius: 8px; padding: 6px 8px; margin-top: 4px;
+  }
+  .factura-note {
+    border-top: 1px dashed var(--border); border-bottom: 1px dashed var(--border);
+    padding: 8px 2px; margin: 12px 0; font-size: 10.5px; color: var(--muted); line-height: 1.45;
+  }
+  .factura-thanks { text-align: center; font-size: 13px; margin-top: 12px; font-style: italic; }
+  .factura-disclaimer { text-align: center; font-size: 10px; color: var(--muted); margin-top: 6px; line-height: 1.35; }
 
   @media print {
     body * { visibility: hidden; }
@@ -384,7 +418,11 @@
     #factura-content {
       position: absolute; left: 0; top: 0; width: 100%; color: #000; background: #fff; padding: 16px;
     }
-    #factura-content .factura-meta, #factura-content .bs-sub, #factura-content .factura-thanks { color: #333; }
+    #factura-content .factura-meta, #factura-content .bs-sub, #factura-content .factura-thanks,
+    #factura-content .factura-kicker, #factura-content .factura-address, #factura-content .factura-note,
+    #factura-content .factura-disclaimer, #factura-content .factura-row .flbl,
+    #factura-content .factura-line .fl-desc, #factura-content .factura-total-bs { color: #333; }
+    #factura-content .factura-total-bs { background: #f0f0f0; }
   }
 
   /* ---------- Pantallas anchas: PC y tablet horizontal ---------- */
@@ -629,8 +667,7 @@
     <div class="modal-box" id="factura-box">
       <div id="factura-content"></div>
       <div style="display:flex; gap:8px; margin-top:16px;">
-        <button class="btn secondary" type="button" id="factura-print-btn">🖨️ Imprimir / PDF</button>
-        <button class="btn" type="button" id="factura-whatsapp-btn">📤 WhatsApp</button>
+        <button class="btn" type="button" id="factura-print-btn">🖨️ Guardar / Imprimir PDF</button>
       </div>
       <button class="btn secondary" type="button" id="factura-close-btn" style="margin-top:8px;">Cerrar</button>
     </div>
@@ -1887,7 +1924,8 @@ function renderCajaDetalle() {
     await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
     lastInvoice = {
       invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
-      tableLabel, items, subtotal, tax, total, method: cajaMethod, bcvRate, paidAt
+      tableLabel, items, subtotal, tax, total, method: cajaMethod, bcvRate, paidAt,
+      cashier: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
     };
     cajaPaid = true;
     renderCajaDetalle();
@@ -1901,27 +1939,44 @@ function openFacturaModal(inv) {
   const dateStr = inv.paidAt.toLocaleDateString("es-VE") + " " + inv.paidAt.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
   const linesHtml = inv.items.map((l) => `
     <div class="factura-line">
-      <span>${l.qty}× ${l.name}</span>
-      <span>${money(l.qty * l.price)}</span>
+      <span class="fl-qty">${l.qty}×</span>
+      <span>
+        <div class="fl-name">${l.name}</div>
+        ${l.description ? `<div class="fl-desc">${l.description}</div>` : ""}
+      </span>
+      <span class="fl-unit">${money(l.price)}</span>
+      <span class="fl-amt">${money(l.qty * l.price)}</span>
     </div>
   `).join("");
+  const bsTotal = inv.bcvRate ? inv.total * inv.bcvRate : null;
+  const bsSubtotal = inv.bcvRate ? inv.subtotal * inv.bcvRate : null;
   document.getElementById("factura-content").innerHTML = `
+    <div class="factura-kicker">Comprobante de pago</div>
     <div class="factura-head">
       <div class="factura-rname">${restaurantName}</div>
-      <div class="factura-meta">Factura ${inv.invoiceNo}</div>
-      <div class="factura-meta">${inv.tableLabel} — ${dateStr}</div>
+      ${restaurantConfig.address ? `<div class="factura-address">${restaurantConfig.address}</div>` : ""}
     </div>
-    <hr class="div" />
+    <hr class="factura-section-divider" />
+    <div class="factura-row"><span class="flbl">Documento N°</span><span class="fval">${inv.invoiceNo}</span></div>
+    <div class="factura-row"><span class="flbl">Fecha y hora</span><span class="fval">${dateStr}</span></div>
+    <div class="factura-row"><span class="flbl">Mesa</span><span class="fval">${inv.tableLabel}</span></div>
+    <div class="factura-row"><span class="flbl">Atendido</span><span class="fval">${inv.cashier || "-"}</span></div>
+    <hr class="factura-section-divider" />
+    <div class="factura-table-head">
+      <span>Cant.</span><span>Descripción</span><span>P. unit.</span><span>Importe</span>
+    </div>
     <div class="factura-lines">${linesHtml}</div>
-    <hr class="div" />
-    <div class="totals-row"><span>Subtotal</span><span>${money(inv.subtotal)}</span></div>
-    <div class="totals-row"><span>IVA (16%)</span><span>${money(inv.tax)}</span></div>
-    <div class="totals-row total"><span>Total</span><span>${money(inv.total)}</span></div>
-    ${inv.bcvRate ? `<div class="totals-row" style="justify-content:flex-end;"><span class="bs-sub">≈ Bs ${formatBs(inv.total * inv.bcvRate)}</span></div>` : ""}
-    <div style="height:6px;"></div>
-    <div class="factura-meta">Método de pago: ${inv.method}</div>
-    ${inv.bcvRate ? `<div class="factura-meta">${bcvRateLabel()}</div>` : ""}
+    <div class="factura-row" style="margin-top:8px;">
+      <span class="flbl">Subtotal</span>
+      <span class="fval">${money(inv.subtotal)}${bsSubtotal !== null ? `<div class="bs-sub">Bs ${formatBs(bsSubtotal)}</div>` : ""}</span>
+    </div>
+    <div class="factura-row"><span class="flbl">IVA (16%)</span><span class="fval">${money(inv.tax)}</span></div>
+    <div class="factura-total-usd"><span>TOTAL US$</span><span>${money(inv.total)}</span></div>
+    ${bsTotal !== null ? `<div class="factura-total-bs"><span>Equivalente Bs.</span><span>Bs ${formatBs(bsTotal)}</span></div>` : ""}
+    ${inv.bcvRate ? `<div class="factura-note">${bcvRateLabel()}. La tasa y su fecha quedaron guardadas con esta operación; un cambio posterior de la tasa no modifica este documento.</div>` : ""}
+    <div class="factura-row"><span class="flbl">Forma de pago</span><span class="fval">${inv.method}</span></div>
     <div class="factura-thanks">¡Gracias por su visita!</div>
+    <div class="factura-disclaimer">Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.</div>
   `;
   document.getElementById("factura-overlay").style.display = "flex";
 }
@@ -1934,18 +1989,6 @@ document.getElementById("factura-overlay").addEventListener("click", (ev) => {
 });
 document.getElementById("factura-print-btn").addEventListener("click", () => {
   window.print();
-});
-document.getElementById("factura-whatsapp-btn").addEventListener("click", () => {
-  if (!lastInvoice) return;
-  const inv = lastInvoice;
-  const restaurantName = restaurantConfig.name || "Restaurant ERP";
-  const dateStr = inv.paidAt.toLocaleDateString("es-VE") + " " + inv.paidAt.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
-  const lines = inv.items.map((l) => `${l.qty}x ${l.name} — ${money(l.qty * l.price)}`).join("\n");
-  let text = `*${restaurantName}*\nFactura ${inv.invoiceNo}\n${inv.tableLabel} — ${dateStr}\n\n${lines}\n\n`;
-  text += `Subtotal: ${money(inv.subtotal)}\nIVA (16%): ${money(inv.tax)}\nTotal: ${money(inv.total)}`;
-  if (inv.bcvRate) text += ` (≈ Bs ${formatBs(inv.total * inv.bcvRate)})`;
-  text += `\n\nMétodo de pago: ${inv.method}\n¡Gracias por su visita!`;
-  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
 });
 
 // Registrar el service worker: necesario para que el navegador permita
