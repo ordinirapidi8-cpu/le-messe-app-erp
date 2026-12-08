@@ -157,6 +157,17 @@
   }
   .module-btn .ic { font-size: 15px; }
   .module-btn.active { background: var(--accent); border-color: var(--accent); color: white; }
+  .config-menu { display: flex; flex-direction: column; gap: 10px; max-width: 460px; }
+  .config-menu-item {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    border: 1.5px solid var(--border); background: var(--surface); color: var(--light);
+    border-radius: 14px; padding: 14px 16px; font-size: 14px; cursor: pointer; text-align: left;
+  }
+  .config-menu-item .cmi-ic { font-size: 22px; line-height: 1; }
+  .config-menu-item .cmi-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .config-menu-item .cmi-title { font-weight: 700; }
+  .config-menu-item .cmi-sub { font-size: 12px; color: var(--muted); }
+  .config-menu-item .cmi-arrow { color: var(--muted); font-size: 18px; }
   .mesas-layout.mode-floor .pedido-col { display: none; }
   .mesas-layout.mode-order .mesas-col { display: none; }
   .floor-canvas {
@@ -497,9 +508,6 @@
         <div class="who" id="staff-who"></div>
       </div>
       <div style="display:flex; align-items:center; gap:10px;">
-        <button type="button" id="company-settings-btn" class="floor-edit-btn" style="display:none;">🏢 Empresa</button>
-        <button type="button" id="printers-manage-btn" class="floor-edit-btn" style="display:none;">🖨️ Impresoras</button>
-        <button type="button" id="close-pin-settings-btn" class="floor-edit-btn" style="display:none;">🔑 PIN</button>
         <button id="logout-btn">Cerrar sesión</button>
       </div>
     </div>
@@ -570,12 +578,43 @@
           </div>
         </div>
       </div>
+
+      <div class="view" id="view-config">
+        <h2 style="margin:0 0 14px;">⚙️ Configuración</h2>
+        <div class="config-menu">
+          <button type="button" id="company-settings-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">🏢</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Empresa</span>
+              <span class="cmi-sub">Nombre, RIF, dirección, teléfono y tasa BCV</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
+          <button type="button" id="printers-manage-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">🖨️</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Impresoras</span>
+              <span class="cmi-sub">Tickeras de cocina, bar y caja</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
+          <button type="button" id="close-pin-settings-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">🔑</span>
+            <span class="cmi-text">
+              <span class="cmi-title">PIN de cierre de mesas</span>
+              <span class="cmi-sub">Código para cerrar una mesa sin cobrar</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <div id="tabbar">
       <button class="tab-btn active" data-view="mesas"><span class="ico">🍽️</span>Mesas</button>
       <button class="tab-btn" data-view="cocina"><span class="ico">🍳</span>Pedidos</button>
       <button class="tab-btn" data-view="caja"><span class="ico">💳</span>Caja</button>
+      <button class="tab-btn" id="config-tab-btn" data-view="config" style="display:none;"><span class="ico">⚙️</span>Config.</button>
     </div>
   </div>
 
@@ -1100,11 +1139,13 @@ onAuthStateChanged(auth, async (user) => {
     document.getElementById("staff-who").textContent =
       (currentStaff.name || currentStaff.email) + " · " + (currentStaff.role || "");
     document.getElementById("close-pin-settings-btn").style.display =
-      (currentStaff.role === "admin") ? "inline-flex" : "none";
+      (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("company-settings-btn").style.display =
-      (currentStaff.role === "admin") ? "inline-flex" : "none";
+      (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("printers-manage-btn").style.display =
-      (currentStaff.role === "admin") ? "inline-flex" : "none";
+      (currentStaff.role === "admin") ? "flex" : "none";
+    document.getElementById("config-tab-btn").style.display =
+      (currentStaff.role === "admin") ? "flex" : "none";
     loginScreen.style.display = "none";
     mainShell.style.display = "flex";
     startListeners();
