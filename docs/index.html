@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+<title>Restaurant POS</title>
+<style>
+  :root {
+    --dark: #1C1713;
+    --light: #F7F4EF;
+    --accent: #E2672B;
+    --accent-soft: #FBEFE7;
+    --ok: #3E9A6E;
+    --warn: #D9A62A;
+    --crit: #C94A3B;
+    --info: #4C8BC9;
+    --border: #EAE2D6;
+    --muted: #8A8178;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--light); color: var(--dark);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+
+  /* ---------- Login ---------- */
+  #login-screen {
+    flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .login-box { width: 100%; max-width: 360px; text-align: center; }
+  .login-box h1 { font-size: 22px; margin: 0 0 4px; }
+  .login-box p.sub { color: var(--muted); font-size: 13px; margin: 0 0 24px; }
+  .field { text-align: left; margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input {
+    width: 100%; padding: 12px 14px; border-radius: 10px; border: 1.5px solid var(--border);
+    font-size: 15px; background: white; color: var(--dark);
+  }
+  .field input:focus { outline: none; border-color: var(--accent); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    border: none; border-radius: 10px; padding: 13px 18px; font-size: 15px; font-weight: 600;
+    cursor: pointer; width: 100%; color: white; background: var(--accent);
+    transition: opacity .15s;
+  }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.secondary { background: white; color: var(--dark); border: 1.5px solid var(--border); }
+  .err { color: var(--crit); font-size: 13px; margin-top: 10px; }
+
+  /* ---------- Shell ---------- */
+  #main-shell { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  #topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; background: white; border-bottom: 1px solid var(--border);
+  }
+  #topbar .name { font-weight: 700; font-size: 15px; }
+  #topbar .who { font-size: 12px; color: var(--muted); }
+  #logout-btn { background: none; border: none; color: var(--crit); font-size: 13px; cursor: pointer; }
+
+  #view-container { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+  .view { position: absolute; inset: 0; overflow: auto; padding: 14px; display: none; }
+  .view.active { display: block; }
+
+  #tabbar {
+    display: flex; background: white; border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom, 0);
+  }
+  .tab-btn {
+    flex: 1; border: none; background: none; padding: 10px 4px 8px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--muted); font-size: 11px;
+  }
+  .tab-btn .ico { font-size: 20px; line-height: 1; }
+  .tab-btn.active { color: var(--accent); }
+
+  /* ---------- Mesas ---------- */
+  .mesas-layout { display: flex; gap: 16px; height: 100%; flex-wrap: wrap; }
+  .mesas-col { flex: 1 1 320px; min-width: 280px; }
+  .mesas-col h2, .pedido-col h2 { font-size: 15px; margin: 0 0 10px; }
+  .tables-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px;
+  }
+  .table-cell {
+    aspect-ratio: 1; border-radius: 14px; display: flex; flex-direction: column; justify-content: center;
+    padding: 8px; cursor: pointer; border: 2px solid var(--ok); background: white; color: var(--ok);
+    text-align: center;
+  }
+  .table-cell .lbl { font-weight: 700; font-size: 13px; }
+  .table-cell .st { font-size: 10px; margin-top: 2px; }
+  .table-cell.ocupada { background: var(--accent); border-color: var(--accent); color: white; }
+  .table-cell.cuenta { background: var(--info); border-color: var(--info); color: white; }
+  .table-cell.selected { border-width: 3px; border-color: var(--dark); }
+
+  .pedido-col { flex: 1.3 1 320px; min-width: 300px; display: flex; flex-direction: column; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; }
+  .chip {
+    flex: 0 0 auto; padding: 7px 14px; border-radius: 20px; border: 1.5px solid var(--border);
+    background: white; font-size: 12px; cursor: pointer; white-space: nowrap;
+  }
+  .chip.active { background: var(--dark); color: white; border-color: var(--dark); }
+  .menu-list { flex: 1; min-height: 120px; max-height: 260px; overflow-y: auto; border-bottom: 1px solid var(--border); margin-bottom: 10px;}
+  .menu-row {
+    display: flex; align-items: center; justify-content: space-between; padding: 10px 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .menu-row .nm { font-size: 14px; }
+  .menu-row .pr { font-size: 12px; color: var(--muted); }
+  .add-btn {
+    width: 32px; height: 32px; border-radius: 50%; border: none; background: var(--accent);
+    color: white; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .order-card { background: white; border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .order-line { display: flex; justify-content: space-between; align-items: center; font-size: 14px; padding: 4px 0; }
+  .order-line .rm { color: var(--crit); cursor: pointer; margin-left: 10px; font-weight: 700; }
+  .totals-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
+  .totals-row.total { font-weight: 700; font-size: 15px; }
+  hr.div { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
+  .empty-note { color: var(--muted); font-size: 13px; }
+  .sent-note { color: var(--ok); font-size: 13px; margin-top: 8px; }
+
+  /* ---------- Cocina ---------- */
+  .cocina-layout { display: flex; gap: 12px; height: 100%; }
+  .station-col { flex: 1; min-width: 150px; }
+  .station-col h3 { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+  .ticket {
+    background: var(--dark); border-radius: 12px; padding: 12px; margin-bottom: 10px;
+    border: 2px solid var(--warn); cursor: pointer;
+  }
+  .ticket .tl { color: white; font-size: 12px; font-weight: 600; }
+  .ticket .it { color: #D8CFC2; font-size: 12px; margin-top: 6px; }
+  .ticket .stline { font-size: 11px; margin-top: 6px; font-weight: 600; }
+  .ticket.status-0 { border-color: var(--warn); }
+  .ticket.status-0 .stline { color: var(--warn); }
+  .ticket.status-1 { border-color: var(--info); }
+  .ticket.status-1 .stline { color: var(--info); }
+  .ticket.status-2 { border-color: var(--ok); }
+  .ticket.status-2 .stline { color: var(--ok); }
+
+  /* ---------- Caja ---------- */
+  .caja-layout { display: flex; gap: 16px; height: 100%; flex-wrap: wrap; }
+  .cuentas-col { flex: 1 1 260px; min-width: 240px; }
+  .cuenta-row {
+    background: white; border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 8px; cursor: pointer;
+  }
+  .cuenta-row.selected { background: var(--accent-soft); border-color: var(--accent); }
+  .cuenta-row .lbl { font-weight: 700; font-size: 14px; }
+  .cuenta-row .st { font-size: 12px; color: var(--muted); }
+  .detalle-col { flex: 1.5 1 300px; min-width: 280px; }
+  .placeholder-center { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .paid-box { text-align: center; }
+  .paid-box .big { font-size: 20px; font-weight: 700; color: var(--ok); margin-bottom: 8px; }
+  .methods-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px,1fr)); gap: 8px; margin: 10px 0 16px; }
+  .method-chip {
+    padding: 10px 6px; border-radius: 10px; border: 1.5px solid var(--border); background: white;
+    font-size: 11px; text-align: center; cursor: pointer;
+  }
+  .method-chip.active { background: var(--dark); color: white; border-color: var(--dark); }
+
+  .loading-note { padding: 40px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="login-screen">
+    <div class="login-box">
+      <h1>Restaurant POS</h1>
+      <p class="sub">Inicia sesión con tu usuario de personal</p>
+      <div class="field">
+        <label>Correo</label>
+        <input type="email" id="login-email" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label>Contraseña</label>
+        <input type="password" id="login-password" autocomplete="current-password" />
+      </div>
+      <button class="btn" id="login-btn">Entrar</button>
+      <div class="err" id="login-error" style="display:none;"></div>
+    </div>
+  </div>
+
+  <div id="main-shell">
+    <div id="topbar">
+      <div>
+        <div class="name" id="restaurant-name">Restaurant POS</div>
+        <div class="who" id="staff-who"></div>
+      </div>
+      <button id="logout-btn">Salir</button>
+    </div>
+
+    <div id="view-container">
+      <div class="view active" id="view-mesas">
+        <div class="mesas-layout">
+          <div class="mesas-col">
+            <h2>Salón principal</h2>
+            <div class="tables-grid" id="tables-grid"></div>
+          </div>
+          <div class="pedido-col">
+            <h2 id="pedido-title">Pedido</h2>
+            <div class="chips" id="category-chips"></div>
+            <div class="menu-list" id="menu-list"></div>
+            <div class="order-card">
+              <div id="order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
+              <hr class="div" />
+              <div class="totals-row"><span>Subtotal</span><span id="mesas-subtotal">$0.00</span></div>
+              <div class="totals-row"><span>IVA (16%)</span><span id="mesas-tax">$0.00</span></div>
+              <div class="totals-row total"><span>Total</span><span id="mesas-total">$0.00</span></div>
+              <div style="height:10px;"></div>
+              <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
+              <div class="sent-note" id="sent-note" style="display:none;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="view" id="view-cocina">
+        <div class="cocina-layout" id="cocina-layout"></div>
+      </div>
+
+      <div class="view" id="view-caja">
+        <div class="caja-layout">
+          <div class="cuentas-col">
+            <h2>Cuentas por cobrar</h2>
+            <div id="cuentas-list"></div>
+          </div>
+          <div class="detalle-col" id="caja-detalle">
+            <div class="placeholder-center">Selecciona una cuenta</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tabbar">
+      <button class="tab-btn active" data-view="mesas"><span class="ico">🍽️</span>Mesas</button>
+      <button class="tab-btn" data-view="cocina"><span class="ico">🍳</span>Cocina</button>
+      <button class="tab-btn" data-view="caja"><span class="ico">💳</span>Caja</button>
+    </div>
+  </div>
+
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc,
+  addDoc, writeBatch, serverTimestamp, query, orderBy
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ====== CONFIG DE FIREBASE: reemplaza con el bloque real de tu proyecto ======
+const firebaseConfig = {
+  apiKey: "REEMPLAZA_CON_TU_API_KEY",
+  authDomain: "REEMPLAZA.firebaseapp.com",
+  projectId: "REEMPLAZA",
+  storageBucket: "REEMPLAZA.appspot.com",
+  messagingSenderId: "000000000000",
+  appId: "1:000000000000:web:0000000000000000000000"
+};
+// ==============================================================================
+
+const fbApp = initializeApp(firebaseConfig);
+const auth = getAuth(fbApp);
+const db = getFirestore(fbApp);
+
+const money = (v) => "$" + (Number(v) || 0).toFixed(2);
+const TAX_RATE = 0.16;
+const STATIONS = ["Parrilla", "Fritos", "Bebidas", "Postres"];
+const PAYMENT_METHODS = ["Efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
+const STATUS_LABEL = ["Pendiente", "En preparación", "Listo"];
+
+let currentStaff = null;
+let tables = [];
+let menu = [];
+let tickets = [];
+let selectedTableId = null;
+let selectedCategory = null;
+let draftOrders = {}; // tableId -> [{name, qty, price}]
+let unsubs = [];
+
+// ---------------- Auth ----------------
+const loginScreen = document.getElementById("login-screen");
+const mainShell = document.getElementById("main-shell");
+const loginBtn = document.getElementById("login-btn");
+const loginError = document.getElementById("login-error");
+
+loginBtn.addEventListener("click", async () => {
+  const email = document.getElementById("login-email").value.trim();
+  const password = document.getElementById("login-password").value;
+  if (!email || !password) return;
+  loginBtn.disabled = true;
+  loginBtn.textContent = "Entrando…";
+  loginError.style.display = "none";
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (e) {
+    loginError.textContent = "No se pudo iniciar sesión: " + (e.message || e.code);
+    loginError.style.display = "block";
+  } finally {
+    loginBtn.disabled = false;
+    loginBtn.textContent = "Entrar";
+  }
+});
+
+document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+onAuthStateChanged(auth, async (user) => {
+  if (!user) {
+    currentStaff = null;
+    stopListeners();
+    loginScreen.style.display = "flex";
+    mainShell.style.display = "none";
+    return;
+  }
+  try {
+    const staffSnap = await getDoc(doc(db, "staff", user.uid));
+    if (!staffSnap.exists()) {
+      loginError.textContent = "Este usuario no está registrado como personal del restaurante.";
+      loginError.style.display = "block";
+      await signOut(auth);
+      return;
+    }
+    currentStaff = { uid: user.uid, ...staffSnap.data() };
+    document.getElementById("staff-who").textContent =
+      (currentStaff.name || currentStaff.email) + " · " + (currentStaff.role || "");
+    loginScreen.style.display = "none";
+    mainShell.style.display = "flex";
+    startListeners();
+    loadRestaurantConfig();
+  } catch (e) {
+    loginError.textContent = "Error cargando datos de personal: " + e.message;
+    loginError.style.display = "block";
+  }
+});
+
+async function loadRestaurantConfig() {
+  try {
+    const snap = await getDoc(doc(db, "config", "restaurant"));
+    if (snap.exists()) {
+      document.getElementById("restaurant-name").textContent = snap.data().name || "Restaurant POS";
+    }
+  } catch (e) { /* no-op */ }
+}
+
+// ---------------- Tabs ----------------
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("view-" + btn.dataset.view).classList.add("active");
+  });
+});
+
+// ---------------- Realtime listeners ----------------
+function startListeners() {
+  stopListeners();
+  unsubs.push(onSnapshot(collection(db, "tables"), (snap) => {
+    tables = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (!selectedTableId && tables.length) selectedTableId = tables[0].id;
+    renderMesas();
+    renderCaja();
+  }));
+  unsubs.push(onSnapshot(collection(db, "menu"), (snap) => {
+    menu = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (!selectedCategory && menu.length) selectedCategory = menu[0].category;
+    renderMesas();
+  }));
+  unsubs.push(onSnapshot(query(collection(db, "kitchenTickets"), orderBy("createdAt")), (snap) => {
+    tickets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderCocina();
+  }));
+}
+function stopListeners() {
+  unsubs.forEach((u) => u());
+  unsubs = [];
+}
+
+// ---------------- Mesas ----------------
+function statusClass(status) {
+  if (status === "ocupada") return "ocupada";
+  if (status === "cuenta") return "cuenta";
+  return "";
+}
+
+function renderMesas() {
+  const grid = document.getElementById("tables-grid");
+  grid.innerHTML = "";
+  tables.forEach((t) => {
+    const cell = document.createElement("div");
+    cell.className = "table-cell " + statusClass(t.status) + (t.id === selectedTableId ? " selected" : "");
+    cell.innerHTML = `<div class="lbl">${t.label}</div><div class="st">${t.status}</div>`;
+    cell.addEventListener("click", () => {
+      selectedTableId = t.id;
+      document.getElementById("sent-note").style.display = "none";
+      renderMesas();
+    });
+    grid.appendChild(cell);
+  });
+
+  const selectedTable = tables.find((t) => t.id === selectedTableId);
+  document.getElementById("pedido-title").textContent =
+    "Pedido — " + (selectedTable ? selectedTable.label : (selectedTableId || ""));
+
+  const categories = [...new Set(menu.map((m) => m.category))];
+  const chipsEl = document.getElementById("category-chips");
+  chipsEl.innerHTML = "";
+  categories.forEach((cat) => {
+    const chip = document.createElement("button");
+    chip.className = "chip" + (cat === selectedCategory ? " active" : "");
+    chip.textContent = cat;
+    chip.addEventListener("click", () => { selectedCategory = cat; renderMesas(); });
+    chipsEl.appendChild(chip);
+  });
+
+  const menuList = document.getElementById("menu-list");
+  menuList.innerHTML = "";
+  menu.filter((m) => m.category === selectedCategory).forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "menu-row";
+    row.innerHTML = `
+      <div><div class="nm">${item.name}</div><div class="pr">${money(item.price)}</div></div>
+    `;
+    const addBtn = document.createElement("button");
+    addBtn.className = "add-btn";
+    addBtn.textContent = "+";
+    addBtn.addEventListener("click", () => addItem(item));
+    row.appendChild(addBtn);
+    menuList.appendChild(row);
+  });
+
+  const order = draftOrders[selectedTableId] || [];
+  const linesEl = document.getElementById("order-lines");
+  if (order.length === 0) {
+    linesEl.innerHTML = '<div class="empty-note">Sin ítems todavía.</div>';
+  } else {
+    linesEl.innerHTML = "";
+    order.forEach((line, idx) => {
+      const row = document.createElement("div");
+      row.className = "order-line";
+      row.innerHTML = `
+        <span>${line.qty}× ${line.name}</span>
+        <span>${money(line.qty * line.price)} <span class="rm">✕</span></span>
+      `;
+      row.querySelector(".rm").addEventListener("click", () => removeLine(idx));
+      linesEl.appendChild(row);
+    });
+  }
+  const subtotal = order.reduce((s, l) => s + l.qty * l.price, 0);
+  const tax = subtotal * TAX_RATE;
+  const total = subtotal + tax;
+  document.getElementById("mesas-subtotal").textContent = money(subtotal);
+  document.getElementById("mesas-tax").textContent = money(tax);
+  document.getElementById("mesas-total").textContent = money(total);
+  document.getElementById("send-kitchen-btn").disabled = order.length === 0;
+}
+
+function addItem(item) {
+  const lines = (draftOrders[selectedTableId] || []).slice();
+  const idx = lines.findIndex((l) => l.name === item.name);
+  if (idx >= 0) lines[idx] = { ...lines[idx], qty: lines[idx].qty + 1 };
+  else lines.push({ name: item.name, qty: 1, price: item.price });
+  draftOrders[selectedTableId] = lines;
+  renderMesas();
+}
+function removeLine(idx) {
+  const lines = (draftOrders[selectedTableId] || []).slice();
+  lines.splice(idx, 1);
+  draftOrders[selectedTableId] = lines;
+  renderMesas();
+}
+
+document.getElementById("send-kitchen-btn").addEventListener("click", async () => {
+  const tableId = selectedTableId;
+  const lines = draftOrders[tableId] || [];
+  if (!lines.length) return;
+  const table = tables.find((t) => t.id === tableId);
+  const tableLabel = table ? table.label : tableId;
+  const menuByName = Object.fromEntries(menu.map((m) => [m.name, m]));
+
+  const batch = writeBatch(db);
+  lines.forEach((line) => {
+    const ref = doc(collection(db, "kitchenTickets"));
+    batch.set(ref, {
+      tableLabel,
+      station: (menuByName[line.name] && menuByName[line.name].station) || "Parrilla",
+      items: `${line.qty}× ${line.name}`,
+      status: 0,
+      createdAt: serverTimestamp()
+    });
+  });
+  batch.set(doc(db, "orders", tableId), { tableId, items: lines, status: "enviado" });
+  batch.update(doc(db, "tables", tableId), { status: "ocupada" });
+  await batch.commit();
+
+  draftOrders[tableId] = [];
+  document.getElementById("sent-note").textContent = `Pedido de ${tableLabel} enviado a cocina.`;
+  document.getElementById("sent-note").style.display = "block";
+  renderMesas();
+});
+
+// ---------------- Cocina ----------------
+function renderCocina() {
+  const layout = document.getElementById("cocina-layout");
+  layout.innerHTML = "";
+  STATIONS.forEach((station) => {
+    const col = document.createElement("div");
+    col.className = "station-col";
+    const h = document.createElement("h3");
+    h.textContent = station;
+    col.appendChild(h);
+    tickets.filter((t) => t.station === station).forEach((ticket) => {
+      const card = document.createElement("div");
+      const status = Number(ticket.status) || 0;
+      card.className = `ticket status-${status}`;
+      card.innerHTML = `
+        <div class="tl">${ticket.tableLabel}</div>
+        <div class="it">${ticket.items}</div>
+        <div class="stline">${STATUS_LABEL[Math.min(Math.max(status,0),2)]}</div>
+      `;
+      card.addEventListener("click", async () => {
+        const next = (status + 1) % 3;
+        await updateDoc(doc(db, "kitchenTickets", ticket.id), { status: next });
+      });
+      col.appendChild(card);
+    });
+    layout.appendChild(col);
+  });
+}
+
+// ---------------- Caja ----------------
+let cajaSelected = null;
+let cajaOrder = null;
+let cajaPaid = false;
+let cajaMethod = PAYMENT_METHODS[0];
+
+function renderCaja() {
+  const cuentas = tables.filter((t) => t.status !== "libre");
+  const listEl = document.getElementById("cuentas-list");
+  listEl.innerHTML = "";
+  cuentas.forEach((t) => {
+    const row = document.createElement("div");
+    row.className = "cuenta-row" + (t.id === cajaSelected ? " selected" : "");
+    row.innerHTML = `<div class="lbl">${t.label}</div><div class="st">${t.status}</div>`;
+    row.addEventListener("click", () => selectCuenta(t.id));
+    listEl.appendChild(row);
+  });
+  renderCajaDetalle();
+}
+
+async function selectCuenta(tableId) {
+  cajaSelected = tableId;
+  cajaPaid = false;
+  cajaMethod = PAYMENT_METHODS[0];
+  const snap = await getDoc(doc(db, "orders", tableId));
+  cajaOrder = snap.exists() ? snap.data() : null;
+  renderCaja();
+}
+
+function renderCajaDetalle() {
+  const el = document.getElementById("caja-detalle");
+  if (!cajaSelected) {
+    el.innerHTML = '<div class="placeholder-center">Selecciona una cuenta</div>';
+    return;
+  }
+  const items = (cajaOrder && cajaOrder.items) || [];
+  const subtotal = items.reduce((s, l) => s + l.qty * l.price, 0);
+  const tax = subtotal * TAX_RATE;
+  const total = subtotal + tax;
+
+  if (cajaPaid) {
+    el.innerHTML = `
+      <div class="placeholder-center">
+        <div class="paid-box">
+          <div class="big">Pago registrado</div>
+          <div>${money(total)} · ${cajaMethod}</div>
+          <div style="height:16px;"></div>
+          <button class="btn" id="nueva-cuenta-btn">Nueva cuenta</button>
+        </div>
+      </div>
+    `;
+    document.getElementById("nueva-cuenta-btn").addEventListener("click", () => {
+      cajaSelected = null; cajaOrder = null; cajaPaid = false;
+      renderCaja();
+    });
+    return;
+  }
+
+  let linesHtml = items.map((l) => `
+    <div class="totals-row"><span>${l.qty}× ${l.name}</span><span>${money(l.qty * l.price)}</span></div>
+  `).join("");
+
+  let methodsHtml = PAYMENT_METHODS.map((m) => `
+    <div class="method-chip${m === cajaMethod ? " active" : ""}" data-method="${m}">${m}</div>
+  `).join("");
+
+  el.innerHTML = `
+    <h2>Cuenta: ${cajaSelected}</h2>
+    <div style="max-height:180px; overflow-y:auto; margin-bottom:8px;">${linesHtml}</div>
+    <hr class="div" />
+    <div class="totals-row"><span>Subtotal</span><span>${money(subtotal)}</span></div>
+    <div class="totals-row"><span>IVA (16%)</span><span>${money(tax)}</span></div>
+    <div class="totals-row total"><span>Total</span><span>${money(total)}</span></div>
+    <div style="height:8px;"></div>
+    <div style="font-size:12px; color:var(--muted);">Método de pago</div>
+    <div class="methods-grid">${methodsHtml}</div>
+    <button class="btn" id="cobrar-btn">Cobrar ${money(total)}</button>
+  `;
+  el.querySelectorAll(".method-chip").forEach((chip) => {
+    chip.addEventListener("click", () => { cajaMethod = chip.dataset.method; renderCajaDetalle(); });
+  });
+  el.querySelector("#cobrar-btn").addEventListener("click", async () => {
+    const tableId = cajaSelected;
+    await addDoc(collection(db, "payments"), {
+      tableId, amount: total, method: cajaMethod, createdAt: serverTimestamp()
+    });
+    await setDoc(doc(db, "orders", tableId), { tableId, items: [], status: "cerrado" });
+    await updateDoc(doc(db, "tables", tableId), { status: "libre" });
+    cajaPaid = true;
+    renderCajaDetalle();
+  });
+}
+</script>
+</body>
+</html>
