@@ -546,6 +546,7 @@
                 <div style="height:10px;"></div>
                 <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
                 <div class="sent-note" id="sent-note" style="display:none;"></div>
+                <button class="btn secondary" type="button" id="print-comanda-btn" style="display:none; margin-top:8px;">🖨️ Imprimir comanda</button>
               </div>
             </div>
           </div>
@@ -713,6 +714,9 @@
       <div style="display:flex; gap:8px; margin-top:16px;">
         <button class="btn" type="button" id="factura-print-btn">🖨️ Guardar / Imprimir PDF</button>
       </div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="btn secondary" type="button" id="factura-tickera-btn">📠 Imprimir en tickera</button>
+      </div>
       <button class="btn secondary" type="button" id="factura-close-btn" style="margin-top:8px;">Cerrar</button>
     </div>
   </div>
@@ -818,6 +822,31 @@ async function deleteMenuItem(item) {
 }
 
 const money = (v) => "$" + (Number(v) || 0).toFixed(2);
+
+// ---------------- Enviar texto a una tickera física ----------------
+// La tablet no imprime sola: hace falta una app "puente" instalada en ella (ej: RawBT,
+// "Printer + Impresoras Térmicas", ESCPOS Bluetooth Print) emparejada con la tickera
+// (Bluetooth, Red/IP o USB). Esta función abre el menú "Compartir" de Android con el
+// texto ya armado; ahí se elige esa app y ella es la que manda a imprimir.
+async function shareOrPrintText(text, title) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: title || "Imprimir", text });
+      return true;
+    } catch (e) {
+      if (e && e.name === "AbortError") return false; // el usuario cerró el menú de compartir
+    }
+  }
+  // Sin soporte para compartir (ej: navegador de escritorio): dejamos el texto copiado
+  // para que se pueda pegar a mano en la app de la tickera.
+  try {
+    await navigator.clipboard.writeText(text);
+    alert("Este dispositivo no tiene menú de compartir. Copié el texto: pégalo en tu app de impresión.");
+  } catch (e) {
+    alert("No se pudo compartir ni copiar el texto para imprimir.");
+  }
+  return false;
+}
 const TAX_RATE = 0.16;
 
 // ---------------- Tasa BCV (Bs/USD) ----------------
@@ -1164,6 +1193,7 @@ document.getElementById("switch-floor-btn").addEventListener("click", goToFloor)
 document.getElementById("switch-order-btn").addEventListener("click", () => {
   if (!selectedTableId && tables.length) selectedTableId = tables[0].id;
   document.getElementById("sent-note").style.display = "none";
+  document.getElementById("print-comanda-btn").style.display = "none";
   goToOrder();
   renderMesas();
 });
@@ -1434,6 +1464,7 @@ function renderMesas() {
       cell.addEventListener("click", () => {
         selectedTableId = t.id;
         document.getElementById("sent-note").style.display = "none";
+        document.getElementById("print-comanda-btn").style.display = "none";
         goToOrder();
         renderMesas();
       });
@@ -1600,6 +1631,7 @@ function removeLine(idx) {
   renderMesas();
 }
 
+let lastComandaText = "";
 document.getElementById("send-kitchen-btn").addEventListener("click", async () => {
   const tableId = selectedTableId;
   const lines = draftOrders[tableId] || [];
@@ -1644,10 +1676,32 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
     : { status: "ocupada" });
   await batch.commit();
 
+  // Texto de la comanda completa (todos los ítems del pedido), para mandarlo a la
+  // tickera de cocina con el botón de abajo.
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
+  let comandaText = `*COMANDA COCINA*\n${tableLabel} — ${timeStr}\n\n`;
+  comandaText += lines.map((line) => {
+    const menuItem = menuByName[line.name];
+    let row = `${line.qty}x ${line.name}`;
+    if (menuItem && menuItem.station) row += ` [${menuItem.station}]`;
+    if (menuItem && menuItem.isCombo && menuItem.comboItems && menuItem.comboItems.length) {
+      row += "\n   " + menuItem.comboItems.map((ci) => `+ ${line.qty * (ci.qty || 1)}x ${ci.name}`).join("\n   ");
+    }
+    if (line.description) row += `\n   (${line.description})`;
+    return row;
+  }).join("\n");
+  lastComandaText = comandaText;
+
   draftOrders[tableId] = [];
   document.getElementById("sent-note").textContent = `Pedido de ${tableLabel} enviado a cocina.`;
   document.getElementById("sent-note").style.display = "block";
+  document.getElementById("print-comanda-btn").style.display = "inline-block";
   renderMesas();
+});
+
+document.getElementById("print-comanda-btn").addEventListener("click", () => {
+  if (lastComandaText) shareOrPrintText(lastComandaText, "Comanda");
 });
 
 // ---------------- Admin: nuevo producto / editar producto / combos ----------------
@@ -2077,6 +2131,7 @@ function renderCajaDetalle() {
 }
 
 // ---------------- Factura ----------------
+let lastFacturaText = "";
 function openFacturaModal(inv) {
   if (!inv) return;
   const restaurantName = restaurantConfig.name || "Restaurant ERP";
@@ -2125,6 +2180,23 @@ function openFacturaModal(inv) {
     <div class="factura-disclaimer">Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.</div>
   `;
   document.getElementById("factura-overlay").style.display = "flex";
+
+  // Versión en texto plano del mismo comprobante, para mandarla a la tickera física
+  // (vía la app puente instalada en la tablet, ej. RawBT) con el botón "Imprimir en tickera".
+  let txt = `${restaurantName}\n`;
+  if (restaurantConfig.rif) txt += `RIF: ${restaurantConfig.rif}\n`;
+  if (restaurantConfig.address) txt += `${restaurantConfig.address}\n`;
+  if (restaurantConfig.phone) txt += `Tel: ${restaurantConfig.phone}\n`;
+  txt += `--------------------------------\n`;
+  txt += `Documento: ${inv.invoiceNo}\n${inv.tableLabel} — ${dateStr}\nAtendido: ${inv.cashier || "-"}\n`;
+  txt += `--------------------------------\n`;
+  txt += inv.items.map((l) => `${l.qty}x ${l.name} ${money(l.qty * l.price)}`).join("\n");
+  txt += `\n--------------------------------\n`;
+  txt += `Subtotal: ${money(inv.subtotal)}\nIVA (16%): ${money(inv.tax)}\nTOTAL US$: ${money(inv.total)}\n`;
+  if (bsTotal !== null) txt += `Equivalente Bs.: Bs ${formatBs(bsTotal)}\n`;
+  if (inv.bcvRate) txt += `${bcvRateLabel()}\n`;
+  txt += `Forma de pago: ${inv.method}\n\n¡Gracias por su visita!`;
+  lastFacturaText = txt;
 }
 function closeFacturaModal() {
   document.getElementById("factura-overlay").style.display = "none";
@@ -2135,6 +2207,9 @@ document.getElementById("factura-overlay").addEventListener("click", (ev) => {
 });
 document.getElementById("factura-print-btn").addEventListener("click", () => {
   window.print();
+});
+document.getElementById("factura-tickera-btn").addEventListener("click", () => {
+  if (lastFacturaText) shareOrPrintText(lastFacturaText, "Factura");
 });
 
 // Registrar el service worker: necesario para que el navegador permita
