@@ -986,15 +986,55 @@ const SUGGESTED_CATEGORIES = [
 
 // Colores e íconos para las categorías del menú (ciclan si hay más categorías que colores)
 const CAT_COLORS = ["var(--crit)", "var(--accent)", "var(--info)", "var(--ok)", "var(--magenta)", "var(--teal)", "var(--warn)"];
+// Coincidencias exactas (nombre tal cual) — tienen prioridad sobre las palabras clave de abajo.
 const CAT_ICONS = {
   "Entradas": "🍤", "Principales": "🍖", "Bebidas": "🥤", "Postres": "🍰",
   "Cócteles": "🍹", "Cerveza": "🍺", "Cervezas": "🍺", "Vino": "🍷", "Licores": "🥃",
   "Desayuno": "🍳", "Almuerzo": "🍛", "Parrilla": "🔥", "Sopas": "🍲", "Ensaladas": "🥗"
 };
-function catIcon(cat) { return CAT_ICONS[cat] || "🍽️"; }
+// Palabras clave que, si aparecen dentro del nombre de una categoría nueva (p.ej. "Jugos naturales",
+// "Carta de vinos", "Sopa del día"), le asignan un ícono automáticamente sin tener que coincidir
+// exacto con CAT_ICONS. Se evalúan en orden; la primera palabra que aparezca gana.
+const CAT_ICON_KEYWORDS = [
+  // Bebidas (de lo más específico a lo más genérico)
+  { icon: "🍺", words: ["cerveza", "birra", "chop"] },
+  { icon: "🍷", words: ["vino", "sangria", "sangría"] },
+  { icon: "🥃", words: ["whisky", "whiskey", "ron", "vodka", "tequila", "ginebra", "alcohol", "licor"] },
+  { icon: "🍹", words: ["coctel", "cóctel", "cocteles", "cócteles"] },
+  { icon: "🧃", words: ["jugo", "zumo"] },
+  { icon: "☕", words: ["cafe", "café", "espresso"] },
+  { icon: "🥤", words: ["bebida", "vaso", "copa", "taza", "refresco", "soda", "gaseosa", "malta"] },
+  // Alimentos
+  { icon: "🍲", words: ["sopa", "crema", "caldo"] },
+  { icon: "🥗", words: ["ensalada"] },
+  { icon: "🍰", words: ["postre", "dulce", "torta", "pastel"] },
+  { icon: "🍳", words: ["desayuno", "huevo"] },
+  { icon: "🔥", words: ["parrilla", "asado", "bbq"] },
+  { icon: "🍗", words: ["pollo"] },
+  { icon: "🥩", words: ["carne", "res"] },
+  { icon: "🐟", words: ["pescado", "marisco", "camaron", "camarón"] },
+  { icon: "🍝", words: ["pasta", "spaghetti", "espagueti"] },
+  { icon: "🍕", words: ["pizza"] },
+  { icon: "🍔", words: ["hamburguesa", "burger"] },
+  { icon: "🌮", words: ["taco"] },
+  { icon: "🍞", words: ["pan", "panaderia", "panadería"] },
+  { icon: "🍤", words: ["entrada", "tequeño", "pasapalo", "picoteo"] },
+  { icon: "🍛", words: ["almuerzo", "principal"] }
+];
+function normalizeForMatch(s) {
+  return (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+function catIcon(cat) {
+  if (CAT_ICONS[cat]) return CAT_ICONS[cat];
+  const norm = normalizeForMatch(cat);
+  for (const group of CAT_ICON_KEYWORDS) {
+    if (group.words.some((w) => norm.includes(normalizeForMatch(w)))) return group.icon;
+  }
+  return "🍽️";
+}
 function catColor(cat, categories) { return CAT_COLORS[categories.indexOf(cat) % CAT_COLORS.length]; }
 function catFallbackEmoji(item) {
-  return CAT_ICONS[item.category] || "🍽️";
+  return catIcon(item.category);
 }
 
 let currentStaff = null;
