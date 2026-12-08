@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.gms.google-services")
 }
 
@@ -47,9 +48,9 @@ android {
         compose = true
         buildConfig = true
     }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.15"
-    }
+    // Ya no hace falta composeOptions.kotlinCompilerExtensionVersion: el
+    // plugin org.jetbrains.kotlin.plugin.compose (arriba) fija la versión
+    // del compilador de Compose automáticamente según la versión de Kotlin.
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
