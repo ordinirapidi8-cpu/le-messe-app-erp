@@ -86,20 +86,36 @@
   .mesas-layout { display: flex; gap: 18px; height: 100%; flex-wrap: wrap; }
   .mesas-col { flex: 1 1 320px; min-width: 280px; }
   .mesas-col h2, .pedido-col h2 { font-size: 15px; margin: 0 0 10px; }
-  .tables-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px;
+  .floor-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .floor-edit-btn {
+    border: 1.5px solid var(--border); background: var(--surface); color: var(--light); border-radius: 8px;
+    padding: 6px 12px; font-size: 12px; cursor: pointer;
   }
+  .floor-edit-btn.on { background: var(--accent); border-color: var(--accent); color: white; }
+  .floor-canvas {
+    position: relative; width: 100%; height: 440px; background: var(--surface);
+    border-radius: 16px; border: 1px dashed transparent; overflow: hidden;
+  }
+  .floor-canvas.editing { border-color: var(--accent); }
   .table-cell {
-    aspect-ratio: 1; border-radius: 14px; display: flex; flex-direction: column; justify-content: center;
-    padding: 8px; cursor: pointer; border: 2px solid var(--ok); background: var(--surface); color: var(--ok);
-    text-align: center; transition: transform .1s;
+    position: absolute; width: 82px; height: 82px; margin-left: -41px; margin-top: -41px;
+    border-radius: 14px; display: flex; flex-direction: column; justify-content: center;
+    padding: 6px; cursor: pointer; border: 2px solid var(--border); background: var(--surface2); color: var(--muted);
+    text-align: center; transition: box-shadow .1s; touch-action: none; user-select: none;
   }
-  .table-cell:active { transform: scale(.95); }
-  .table-cell .lbl { font-weight: 800; font-size: 13px; }
-  .table-cell .st { font-size: 10px; margin-top: 2px; opacity: .85; }
-  .table-cell.ocupada { background: var(--accent); border-color: var(--accent); color: white; }
-  .table-cell.cuenta { background: var(--info); border-color: var(--info); color: white; }
+  .table-cell:active { box-shadow: 0 0 0 3px rgba(255,255,255,.25); }
+  .table-cell .lbl { font-weight: 800; font-size: 12.5px; }
+  .table-cell .st { font-size: 10px; margin-top: 2px; opacity: .9; }
+  /* recién abierta */
+  .table-cell.t-fresh { background: #2C241C; border-color: #4A3C2C; color: white; }
+  /* un rato abierta */
+  .table-cell.t-mid { background: var(--accent); border-color: var(--accent); color: white; }
+  /* lleva bastante, atender */
+  .table-cell.t-late { background: var(--crit); border-color: var(--crit); color: white; }
+  /* lista para cobrar */
+  .table-cell.cuenta { background: var(--ok); border-color: var(--ok); color: white; }
   .table-cell.selected { box-shadow: 0 0 0 3px var(--light) inset; }
+  .table-cell.dragging { opacity: .85; z-index: 5; }
 
   .pedido-col { flex: 1.4 1 320px; min-width: 300px; display: flex; flex-direction: column; }
 
@@ -207,7 +223,7 @@
     .view { padding: 20px 24px; }
     .mesas-layout, .caja-layout { flex-wrap: nowrap; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
     .mesas-col { flex: 1.1 1 auto; min-width: 0; }
-    .tables-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+    .floor-canvas { height: 560px; }
     .pedido-col {
       flex: 0 0 400px; position: sticky; top: 0; align-self: flex-start;
       max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px);
@@ -276,8 +292,11 @@
       <div class="view active" id="view-mesas">
         <div class="mesas-layout">
           <div class="mesas-col">
-            <h2>Salón principal</h2>
-            <div class="tables-grid" id="tables-grid"></div>
+            <div class="floor-toolbar">
+              <h2 style="margin:0;">Salón principal</h2>
+              <button type="button" class="floor-edit-btn" id="floor-edit-toggle" style="display:none;">Editar plano</button>
+            </div>
+            <div class="floor-canvas" id="floor-canvas"><div class="tables-grid" id="tables-grid" style="position:relative; width:100%; height:100%;"></div></div>
           </div>
           <div class="pedido-col">
             <h2 id="pedido-title">Pedido</h2>
@@ -624,33 +643,98 @@ function startTablesClock() {
 }
 
 // ---------------- Mesas ----------------
-function statusClass(status) {
-  if (status === "ocupada") return "ocupada";
-  if (status === "cuenta") return "cuenta";
-  return "";
+// Posiciones por defecto (en % del plano), para que las mesas se vean
+// repartidas como en un salón real y no en una cuadrícula perfecta.
+// El admin puede arrastrarlas; lo que mueva se guarda en Firestore (x/y).
+const DEFAULT_POS = {
+  m1: [14, 16], m2: [36, 12], m3: [60, 10], m4: [83, 18],
+  m5: [10, 44], m6: [33, 46], m7: [56, 40], m8: [80, 48],
+  m9: [18, 78], m10: [42, 80], m11: [66, 74], m12: [90, 82]
+};
+function tablePos(t) {
+  if (typeof t.x === "number" && typeof t.y === "number") return [t.x, t.y];
+  return DEFAULT_POS[t.id] || [50, 50];
 }
 
+function elapsedMinutes(table) {
+  if (!table.openedAt || !table.openedAt.toDate) return null;
+  return Math.max(0, Math.floor((Date.now() - table.openedAt.toDate().getTime()) / 60000));
+}
 function elapsedLabel(table) {
-  if (table.status === "libre" || !table.openedAt || !table.openedAt.toDate) return table.status;
-  const ms = Date.now() - table.openedAt.toDate().getTime();
-  const totalMin = Math.max(0, Math.floor(ms / 60000));
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
+  if (table.status === "libre") return "libre";
+  if (table.status === "cuenta") return "pedir cuenta";
+  const min = elapsedMinutes(table);
+  if (min === null) return table.status;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}` : `${m} min`;
+}
+function tableColorClass(table) {
+  if (table.status === "cuenta") return "cuenta";
+  if (table.status !== "ocupada") return "";
+  const min = elapsedMinutes(table);
+  if (min === null || min < 15) return "t-fresh";
+  if (min < 40) return "t-mid";
+  return "t-late";
+}
+
+let floorEditing = false;
+document.getElementById("floor-edit-toggle").addEventListener("click", () => {
+  floorEditing = !floorEditing;
+  const btn = document.getElementById("floor-edit-toggle");
+  btn.classList.toggle("on", floorEditing);
+  btn.textContent = floorEditing ? "Listo" : "Editar plano";
+  document.getElementById("floor-canvas").classList.toggle("editing", floorEditing);
+});
+
+function startTableDrag(cell, t, ev) {
+  const canvas = document.getElementById("floor-canvas");
+  cell.classList.add("dragging");
+  cell.setPointerCapture(ev.pointerId);
+  const move = (mv) => {
+    const rect = canvas.getBoundingClientRect();
+    let x = ((mv.clientX - rect.left) / rect.width) * 100;
+    let y = ((mv.clientY - rect.top) / rect.height) * 100;
+    x = Math.min(96, Math.max(4, x));
+    y = Math.min(94, Math.max(6, y));
+    cell.style.left = x + "%";
+    cell.style.top = y + "%";
+    cell._pendingPos = [x, y];
+  };
+  const up = async () => {
+    cell.removeEventListener("pointermove", move);
+    cell.removeEventListener("pointerup", up);
+    cell.classList.remove("dragging");
+    if (cell._pendingPos) {
+      const [x, y] = cell._pendingPos;
+      try { await updateDoc(doc(db, "tables", t.id), { x, y }); } catch (e) { /* no-op */ }
+    }
+  };
+  cell.addEventListener("pointermove", move);
+  cell.addEventListener("pointerup", up);
 }
 
 function renderMesas() {
   const grid = document.getElementById("tables-grid");
   grid.innerHTML = "";
+  const isAdminNow = !!(currentStaff && currentStaff.role === "admin");
+  document.getElementById("floor-edit-toggle").style.display = isAdminNow ? "inline-flex" : "none";
   tables.forEach((t) => {
+    const [px, py] = tablePos(t);
     const cell = document.createElement("div");
-    cell.className = "table-cell " + statusClass(t.status) + (t.id === selectedTableId ? " selected" : "");
+    cell.className = "table-cell " + tableColorClass(t) + (t.id === selectedTableId ? " selected" : "");
+    cell.style.left = px + "%";
+    cell.style.top = py + "%";
     cell.innerHTML = `<div class="lbl">${t.label}</div><div class="st">${elapsedLabel(t)}</div>`;
-    cell.addEventListener("click", () => {
-      selectedTableId = t.id;
-      document.getElementById("sent-note").style.display = "none";
-      renderMesas();
-    });
+    if (isAdminNow && floorEditing) {
+      cell.addEventListener("pointerdown", (ev) => startTableDrag(cell, t, ev));
+    } else {
+      cell.addEventListener("click", () => {
+        selectedTableId = t.id;
+        document.getElementById("sent-note").style.display = "none";
+        renderMesas();
+      });
+    }
     grid.appendChild(cell);
   });
 
