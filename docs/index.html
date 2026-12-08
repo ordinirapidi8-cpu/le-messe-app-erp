@@ -2,8 +2,16 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>Restaurant POS</title>
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#15110D" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Restaurant ERP" />
 <style>
   :root {
     --bg: #15110D;
@@ -79,7 +87,8 @@
   #main-shell { display: none; flex: 1; flex-direction: column; min-height: 0; }
   #topbar {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 12px 16px; padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    background: var(--surface); border-bottom: 1px solid var(--border);
   }
   #topbar .name { font-weight: 800; font-size: 16px; }
   #topbar .who { font-size: 12px; color: var(--muted); }
@@ -1646,6 +1655,14 @@ function renderCajaDetalle() {
     await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
     cajaPaid = true;
     renderCajaDetalle();
+  });
+}
+
+// Registrar el service worker: necesario para que el navegador permita
+// "Instalar app" y abra sin barra de direcciones, a pantalla completa.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
   });
 }
 </script>
