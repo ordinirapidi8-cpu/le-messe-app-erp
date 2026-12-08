@@ -497,6 +497,7 @@
         <div class="who" id="staff-who"></div>
       </div>
       <div style="display:flex; align-items:center; gap:10px;">
+        <button type="button" id="company-settings-btn" class="floor-edit-btn" style="display:none;">🏢 Empresa</button>
         <button type="button" id="close-pin-settings-btn" class="floor-edit-btn" style="display:none;">🔑 PIN</button>
         <button id="logout-btn">Salir</button>
       </div>
@@ -627,6 +628,35 @@
         <button class="btn secondary" type="button" id="cm-close-btn">Cerrar</button>
       </div>
       <div class="err" id="cm-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="company-settings-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3>Datos de la empresa</h3>
+      <div class="hint">Esta información aparece en el encabezado de la factura/comprobante de Caja. Solo el admin puede cambiarla.</div>
+      <div class="field">
+        <label>Nombre del restaurante</label>
+        <input type="text" id="company-name-input" placeholder="Ej: Restaurante El Sabor, C.A." />
+      </div>
+      <div class="field">
+        <label>RIF</label>
+        <input type="text" id="company-rif-input" placeholder="Ej: J-12345678-9" />
+      </div>
+      <div class="field">
+        <label>Dirección</label>
+        <input type="text" id="company-address-input" placeholder="Ej: Av. Principal, Caracas" />
+      </div>
+      <div class="field">
+        <label>Teléfono (opcional)</label>
+        <input type="text" id="company-phone-input" placeholder="Ej: 0412-1234567" />
+      </div>
+      <div style="display:flex; gap:8px; margin-top:4px;">
+        <button class="btn secondary" type="button" id="company-settings-cancel-btn">Cancelar</button>
+        <button class="btn" type="button" id="company-settings-save-btn">Guardar</button>
+      </div>
+      <div class="err" id="company-settings-error" style="display:none; margin-top:10px;"></div>
+      <div class="sent-note" id="company-settings-ok" style="display:none; margin-top:10px;"></div>
     </div>
   </div>
 
@@ -973,6 +1003,8 @@ onAuthStateChanged(auth, async (user) => {
       (currentStaff.name || currentStaff.email) + " · " + (currentStaff.role || "");
     document.getElementById("close-pin-settings-btn").style.display =
       (currentStaff.role === "admin") ? "inline-flex" : "none";
+    document.getElementById("company-settings-btn").style.display =
+      (currentStaff.role === "admin") ? "inline-flex" : "none";
     loginScreen.style.display = "none";
     mainShell.style.display = "flex";
     startListeners();
@@ -1135,6 +1167,46 @@ async function deleteTable(t) {
     alert("No se pudo eliminar la mesa: " + (e.message || e.code));
   }
 }
+
+// ---------------- Admin: datos de la empresa/restaurante ----------------
+document.getElementById("company-settings-btn").addEventListener("click", () => {
+  document.getElementById("company-name-input").value = restaurantConfig.name || "";
+  document.getElementById("company-rif-input").value = restaurantConfig.rif || "";
+  document.getElementById("company-address-input").value = restaurantConfig.address || "";
+  document.getElementById("company-phone-input").value = restaurantConfig.phone || "";
+  document.getElementById("company-settings-error").style.display = "none";
+  document.getElementById("company-settings-ok").style.display = "none";
+  document.getElementById("company-settings-overlay").style.display = "flex";
+});
+document.getElementById("company-settings-cancel-btn").addEventListener("click", () => {
+  document.getElementById("company-settings-overlay").style.display = "none";
+});
+document.getElementById("company-settings-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "company-settings-overlay") document.getElementById("company-settings-overlay").style.display = "none";
+});
+document.getElementById("company-settings-save-btn").addEventListener("click", async () => {
+  const name = document.getElementById("company-name-input").value.trim();
+  const rif = document.getElementById("company-rif-input").value.trim();
+  const address = document.getElementById("company-address-input").value.trim();
+  const phone = document.getElementById("company-phone-input").value.trim();
+  const errEl = document.getElementById("company-settings-error");
+  const okEl = document.getElementById("company-settings-ok");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+  if (!name) {
+    errEl.textContent = "Escribe al menos el nombre del restaurante.";
+    errEl.style.display = "block";
+    return;
+  }
+  try {
+    await setDoc(doc(db, "config", "restaurant"), { name, rif, address, phone }, { merge: true });
+    okEl.textContent = "Datos de la empresa guardados.";
+    okEl.style.display = "block";
+  } catch (e) {
+    errEl.textContent = "No se pudo guardar: " + (e.message || e.code);
+    errEl.style.display = "block";
+  }
+});
 
 // ---------------- Admin: PIN para cerrar mesas sin cobrar ----------------
 document.getElementById("close-pin-settings-btn").addEventListener("click", () => {
@@ -1954,7 +2026,9 @@ function openFacturaModal(inv) {
     <div class="factura-kicker">Comprobante de pago</div>
     <div class="factura-head">
       <div class="factura-rname">${restaurantName}</div>
+      ${restaurantConfig.rif ? `<div class="factura-address">RIF: ${restaurantConfig.rif}</div>` : ""}
       ${restaurantConfig.address ? `<div class="factura-address">${restaurantConfig.address}</div>` : ""}
+      ${restaurantConfig.phone ? `<div class="factura-address">Tel: ${restaurantConfig.phone}</div>` : ""}
     </div>
     <hr class="factura-section-divider" />
     <div class="factura-row"><span class="flbl">Documento N°</span><span class="fval">${inv.invoiceNo}</span></div>
