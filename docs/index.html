@@ -179,6 +179,29 @@
       </div>
       <button class="btn" id="login-btn">Entrar</button>
       <div class="err" id="login-error" style="display:none;"></div>
+      <div style="height:18px;"></div>
+      <button class="btn secondary" id="setup-toggle-btn" type="button">Primera vez — configuración inicial</button>
+      <div id="setup-box" style="display:none; text-align:left; margin-top:14px; border-top:1px solid var(--border); padding-top:14px;">
+        <p style="font-size:12px; color:var(--muted); margin:0 0 10px;">
+          Esto crea el usuario administrador y los datos de ejemplo (mesas, menú, inventario). Úsalo una sola vez,
+          con las reglas de Firestore en modo abierto temporal (ver instrucciones).
+        </p>
+        <div class="field">
+          <label>Nombre del restaurante</label>
+          <input type="text" id="setup-name" value="Demo" />
+        </div>
+        <div class="field">
+          <label>Correo del administrador</label>
+          <input type="email" id="setup-email" value="admin@demo.local" />
+        </div>
+        <div class="field">
+          <label>Contraseña (mínimo 6 caracteres)</label>
+          <input type="password" id="setup-password" />
+        </div>
+        <button class="btn" id="setup-run-btn" type="button">Crear datos iniciales</button>
+        <div class="err" id="setup-error" style="display:none;"></div>
+        <div class="sent-note" id="setup-ok" style="display:none;"></div>
+      </div>
     </div>
   </div>
 
@@ -245,23 +268,22 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut
+  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc,
   addDoc, writeBatch, serverTimestamp, query, orderBy
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// ====== CONFIG DE FIREBASE: reemplaza con el bloque real de tu proyecto ======
 const firebaseConfig = {
-  apiKey: "REEMPLAZA_CON_TU_API_KEY",
-  authDomain: "REEMPLAZA.firebaseapp.com",
-  projectId: "REEMPLAZA",
-  storageBucket: "REEMPLAZA.appspot.com",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000000000"
+  apiKey: "AIzaSyBv1Fj-2T5QIvm95sjrRIntxwEa42EKYCA",
+  authDomain: "restaurant-erp-d1117.firebaseapp.com",
+  projectId: "restaurant-erp-d1117",
+  storageBucket: "restaurant-erp-d1117.firebasestorage.app",
+  messagingSenderId: "415001130393",
+  appId: "1:415001130393:web:cac1674a74cbc056734f08",
+  measurementId: "G-PCXDPS6MMN"
 };
-// ==============================================================================
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
@@ -307,6 +329,92 @@ loginBtn.addEventListener("click", async () => {
 });
 
 document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+// ---------------- Configuración inicial (una sola vez) ----------------
+const MENU_SEED = [
+  { name: "Tequeños", category: "Entradas", station: "Fritos", price: 8 },
+  { name: "Empanadas", category: "Entradas", station: "Fritos", price: 6 },
+  { name: "Pabellón Criollo", category: "Principales", station: "Parrilla", price: 9.5 },
+  { name: "Parrilla Mixta", category: "Principales", station: "Parrilla", price: 14 },
+  { name: "Pasta Alfredo", category: "Principales", station: "Parrilla", price: 11 },
+  { name: "Cerveza nacional", category: "Bebidas", station: "Bebidas", price: 3 },
+  { name: "Refresco", category: "Bebidas", station: "Bebidas", price: 2.5 },
+  { name: "Jugo natural", category: "Bebidas", station: "Bebidas", price: 3.5 }
+];
+const INVENTORY_SEED = [
+  { name: "Carne de res", category: "Carnes", unit: "kg", min: 10 },
+  { name: "Pollo entero", category: "Carnes", unit: "kg", min: 12 },
+  { name: "Harina de maíz", category: "Abarrotes", unit: "kg", min: 15 },
+  { name: "Arroz", category: "Abarrotes", unit: "kg", min: 20 },
+  { name: "Queso blanco", category: "Lácteos", unit: "kg", min: 8 },
+  { name: "Leche", category: "Lácteos", unit: "L", min: 10 },
+  { name: "Cerveza nacional", category: "Bebidas", unit: "u", min: 60 },
+  { name: "Refrescos 350ml", category: "Bebidas", unit: "u", min: 40 },
+  { name: "Detergente", category: "Limpieza", unit: "u", min: 5 },
+  { name: "Guantes desechables", category: "Limpieza", unit: "cajas", min: 5 }
+];
+const PAYMENT_METHODS_SEED = ["Efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
+
+document.getElementById("setup-toggle-btn").addEventListener("click", () => {
+  const box = document.getElementById("setup-box");
+  box.style.display = box.style.display === "none" ? "block" : "none";
+});
+
+document.getElementById("setup-run-btn").addEventListener("click", async () => {
+  const name = document.getElementById("setup-name").value.trim() || "Demo";
+  const email = document.getElementById("setup-email").value.trim();
+  const password = document.getElementById("setup-password").value;
+  const errEl = document.getElementById("setup-error");
+  const okEl = document.getElementById("setup-ok");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+  if (!email || password.length < 6) {
+    errEl.textContent = "Completa el correo y una contraseña de al menos 6 caracteres.";
+    errEl.style.display = "block";
+    return;
+  }
+  const runBtn = document.getElementById("setup-run-btn");
+  runBtn.disabled = true;
+  runBtn.textContent = "Creando…";
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    const uid = cred.user.uid;
+
+    await setDoc(doc(db, "staff", uid), {
+      email, name: "Administrador", role: "admin"
+    });
+    await setDoc(doc(db, "config", "restaurant"), {
+      name, currency: "USD", taxRate: 0.16, paymentMethods: PAYMENT_METHODS_SEED,
+      createdAt: serverTimestamp()
+    });
+
+    const batch1 = writeBatch(db);
+    for (let i = 1; i <= 12; i++) {
+      batch1.set(doc(db, "tables", "m" + i), { label: "Mesa " + i, status: "libre", openMin: 0 });
+    }
+    await batch1.commit();
+
+    const batch2 = writeBatch(db);
+    MENU_SEED.forEach((item, i) => batch2.set(doc(db, "menu", "item" + (i + 1)), item));
+    await batch2.commit();
+
+    const batch3 = writeBatch(db);
+    INVENTORY_SEED.forEach((item, i) =>
+      batch3.set(doc(db, "inventory", "item" + (i + 1)), { ...item, stock: Math.round(item.min * 1.5) })
+    );
+    await batch3.commit();
+
+    okEl.textContent = "Listo. Ya puedes iniciar sesión arriba con ese correo y contraseña.";
+    okEl.style.display = "block";
+  } catch (e) {
+    errEl.textContent = "Error: " + (e.message || e.code) +
+      " — revisa que las reglas de Firestore estén en modo abierto temporal.";
+    errEl.style.display = "block";
+  } finally {
+    runBtn.disabled = false;
+    runBtn.textContent = "Crear datos iniciales";
+  }
+});
 
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
