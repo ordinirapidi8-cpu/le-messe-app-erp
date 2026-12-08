@@ -211,8 +211,11 @@
     display: flex; flex-direction: column;
   }
   .menu-card:active { transform: scale(.96); }
-  .thumb { width: 100%; aspect-ratio: 4/3; background: var(--surface2); position: relative; overflow: hidden; }
-  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* Reserva la proporción 4:3 con el truco del padding-top en vez de "aspect-ratio",
+     que algunos navegadores/WebView de Android más viejos no soportan y colapsan a 0. */
+  .thumb { width: 100%; background: var(--surface2); position: relative; overflow: hidden; }
+  .thumb::before { content: ""; display: block; padding-top: 75%; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
   .thumb-fallback {
     display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
     font-size: 30px; background: var(--surface2);
