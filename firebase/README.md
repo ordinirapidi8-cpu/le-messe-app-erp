@@ -83,11 +83,12 @@ Al final imprime un resumen con:
 Para probar cambios de reglas o de la app sin tocar ningún proyecto real (y sin gastar cuota):
 
 ```bash
-firebase emulators:start --host 0.0.0.0
+firebase emulators:start
 ```
 
-(`--host 0.0.0.0` para que también lo alcance una tablet/celular físico en la misma
-red Wi-Fi, no solo el Emulador de Android — ver `apps/android/README.md`.)
+`firebase.json` ya trae `"host": "0.0.0.0"` en cada emulador, para que también lo
+alcance una tablet/celular físico en la misma red Wi-Fi, no solo el Emulador de
+Android — ver `apps/android/README.md`.
 
 Usa esto para seguir con el espíritu de "desarrollo 100% local" del proyecto — solo creas
 un proyecto real de Firebase cuando vas a entregarle el sistema a un restaurante de verdad.

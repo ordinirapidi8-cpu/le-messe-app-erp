@@ -44,11 +44,12 @@ versiona — ver `.gitignore` en la raíz del repo).
 4. En otra terminal, desde la raíz del repo:
    ```bash
    cd firebase
-   firebase emulators:start --host 0.0.0.0
+   firebase emulators:start
    ```
-   (`--host 0.0.0.0` hace que escuche en toda la red, no solo en
-   localhost — lo necesitas si vas a probar desde una tablet/celular
-   físico y no desde el Emulador de Android).
+   (`firebase.json` ya trae `"host": "0.0.0.0"` en cada emulador, para
+   que escuchen en toda la red y no solo en localhost — lo necesitas
+   si vas a probar desde una tablet/celular físico y no desde el
+   Emulador de Android).
    En otra terminal, cárgale datos de prueba:
    ```bash
    cd firebase/seed
