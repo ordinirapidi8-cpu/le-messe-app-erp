@@ -28,7 +28,11 @@ object Firebase {
         // El `firebase.json` del repo ya trae "host": "0.0.0.0" por
         // emulador, para que escuche en la red y no solo en localhost.
         val host = BuildConfig.FIREBASE_EMULATOR_HOST
-        db.useEmulator(host, 8080)
+        // Puerto 8081 (no el 8080 por defecto): en varias laptops el 8080 ya
+        // está ocupado por otro servicio (por ejemplo un httpd.exe de otro
+        // programa), así que el Firestore Emulator de este proyecto usa 8081
+        // (ver firebase/firebase.json).
+        db.useEmulator(host, 8081)
         auth.useEmulator(host, 9099)
         emulatorsConnected = true
         Log.i("Firebase", "Conectado a los emuladores locales ($host)")

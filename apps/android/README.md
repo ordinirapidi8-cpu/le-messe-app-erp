@@ -12,7 +12,7 @@ en `app/src/<flavor>/google-services.json` (archivo que **nunca** se
 versiona — ver `.gitignore` en la raíz del repo).
 
 - **`demo`** (incluido en este commit): apunta al Emulador local de
-  Firebase (`firebase emulators:start`, puertos 8080/9099 — ver
+  Firebase (`firebase emulators:start`, puertos 8081/9099 — ver
   `/firebase/firebase.json`). No necesita ningún proyecto real ni
   conexión a internet con costo. Es el flavor para desarrollar en esta
   laptop mientras se resuelve lo de la RAM.
@@ -53,7 +53,7 @@ versiona — ver `.gitignore` en la raíz del repo).
    En otra terminal, cárgale datos de prueba:
    ```bash
    cd firebase/seed
-   export FIRESTORE_EMULATOR_HOST=localhost:8080
+   export FIRESTORE_EMULATOR_HOST=localhost:8081
    export FIREBASE_AUTH_EMULATOR_HOST=localhost:9099
    node seed.js --project ordinirapidi-demo --name "Demo" --admin-email admin@demo.local
    ```

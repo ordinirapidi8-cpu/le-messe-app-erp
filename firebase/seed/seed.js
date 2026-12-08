@@ -11,7 +11,7 @@
  *   GOOGLE_APPLICATION_CREDENTIALS apuntando a un service account key)
  *
  * Uso (Emulador local — sin credenciales ni proyecto real):
- *   export FIRESTORE_EMULATOR_HOST=localhost:8080
+ *   export FIRESTORE_EMULATOR_HOST=localhost:8081
  *   export FIREBASE_AUTH_EMULATOR_HOST=localhost:9099
  *   node seed.js --project ordinirapidi-demo --name "Demo" --admin-email admin@demo.local
  */
