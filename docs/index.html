@@ -223,10 +223,12 @@
     font-size: 10.5px; color: var(--muted); margin: 1px 0 3px; line-height: 1.3;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
-  .edit-product-btn {
-    margin-top: 6px; width: 100%; font-size: 10.5px; padding: 4px 6px; border-radius: 6px;
-    border: 1px solid var(--border); background: var(--surface2); color: var(--light); cursor: pointer;
+  .product-actions-row { display: flex; gap: 4px; margin-top: 6px; }
+  .edit-product-btn, .delete-product-btn {
+    flex: 1; font-size: 10.5px; padding: 4px 4px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface2); color: var(--light); cursor: pointer;
   }
+  .delete-product-btn { background: var(--crit); border-color: var(--crit); color: white; }
   .combo-badge {
     position: absolute; bottom: 6px; right: 6px; background: var(--magenta); color: white;
     font-size: 9px; font-weight: 800; padding: 3px 7px; border-radius: 20px; letter-spacing: .03em; z-index: 2;
@@ -617,6 +619,22 @@ async function removeMenuImage(itemId) {
     await updateDoc(doc(db, "menu", itemId), { image: null });
   } catch (e) {
     alert("No se pudo quitar la imagen: " + (e.message || e.code));
+  }
+}
+
+async function deleteMenuItem(item) {
+  const usedInCombos = menu.filter((m) =>
+    m.isCombo && m.comboItems && m.comboItems.some((ci) => ci.name === item.name)
+  );
+  let msg = `¿Eliminar "${item.name}" del menú? Esta acción no se puede deshacer.`;
+  if (usedInCombos.length) {
+    msg += `\n\nOjo: es parte de estos combos: ${usedInCombos.map((c) => c.name).join(", ")}. Seguirán existiendo pero sin este producto.`;
+  }
+  if (!confirm(msg)) return;
+  try {
+    await deleteDoc(doc(db, "menu", item.id));
+  } catch (e) {
+    alert("No se pudo eliminar el producto: " + (e.message || e.code));
   }
 }
 
@@ -1074,7 +1092,12 @@ function renderMesas() {
         ${item.description ? `<div class="desc">${item.description}</div>` : ""}
         <div class="pr">${money(item.price)}</div>
         ${isAdmin ? `<select class="move-cat-select" title="Mover a otra categoría">${moveOptions}</select>` : ""}
-        ${isAdmin ? `<button type="button" class="edit-product-btn">✏️ Editar</button>` : ""}
+        ${isAdmin ? `
+          <div class="product-actions-row">
+            <button type="button" class="edit-product-btn">✏️ Editar</button>
+            <button type="button" class="delete-product-btn">🗑️ Borrar</button>
+          </div>
+        ` : ""}
       </div>
     `;
     card.addEventListener("click", () => addItem(item));
@@ -1108,6 +1131,11 @@ function renderMesas() {
       if (editProductBtn) editProductBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
         openProductModal(item);
+      });
+      const deleteProductBtn = card.querySelector(".delete-product-btn");
+      if (deleteProductBtn) deleteProductBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        deleteMenuItem(item);
       });
     }
     menuGrid.appendChild(card);
