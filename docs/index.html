@@ -195,6 +195,10 @@
   }
   .img-edit-btn { top: 6px; left: 6px; background: var(--surface2); color: var(--light); }
   .img-remove-btn { bottom: 6px; left: 6px; background: var(--crit); color: white; }
+  .move-cat-select {
+    margin-top: 6px; width: 100%; font-size: 10.5px; padding: 3px 4px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface2); color: var(--light);
+  }
   .thumb.uploading::after {
     content: "Subiendo…"; position: absolute; inset: 0; background: rgba(0,0,0,.6);
     display: flex; align-items: center; justify-content: center; font-size: 12px; color: white; z-index: 3;
@@ -283,6 +287,23 @@
   }
   .modal-box h3 { margin: 0 0 14px; font-size: 16px; }
   .modal-box .hint { font-size: 11px; color: var(--muted); margin: -8px 0 12px; }
+  .cat-manage-row {
+    display: flex; align-items: center; gap: 6px; padding: 9px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  }
+  .cat-manage-row input[type="text"] {
+    flex: 1 1 100px; min-width: 90px; padding: 7px 8px; border-radius: 8px; border: 1.5px solid var(--border);
+    background: var(--surface2); color: var(--light); font-size: 13px;
+  }
+  .cat-manage-row select {
+    flex: 1 1 130px; padding: 7px 8px; border-radius: 8px; border: 1.5px solid var(--border);
+    background: var(--surface2); color: var(--light); font-size: 11.5px;
+  }
+  .cat-manage-count { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .cat-manage-icon-btn {
+    border: none; background: var(--surface2); color: var(--light); border-radius: 8px; width: 32px; height: 32px;
+    font-size: 14px; cursor: pointer; flex-shrink: 0;
+  }
+  .cat-manage-icon-btn.danger { background: var(--crit); color: white; }
 
   /* ---------- Pantallas anchas: PC y tablet horizontal ---------- */
   @media (min-width: 860px) {
@@ -383,6 +404,7 @@
               <div class="pedido-menu-area">
                 <div class="menu-admin-bar" id="menu-admin-bar" style="display:none;">
                   <button type="button" class="floor-edit-btn" id="add-product-btn">➕ Nuevo producto</button>
+                  <button type="button" class="floor-edit-btn" id="manage-categories-btn" style="margin-left:8px;">🗂️ Categorías</button>
                 </div>
                 <div class="cat-grid" id="category-chips"></div>
                 <div class="menu-grid" id="menu-list"></div>
@@ -454,6 +476,18 @@
         <button class="btn" type="button" id="np-save-btn">Guardar</button>
       </div>
       <div class="err" id="np-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="category-modal-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3>Categorías del menú</h3>
+      <div class="hint">Cambia el nombre, mueve sus productos a otra categoría o bórrala.</div>
+      <div id="category-manage-list"></div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button class="btn secondary" type="button" id="cm-close-btn">Cerrar</button>
+      </div>
+      <div class="err" id="cm-error" style="display:none; margin-top:10px;"></div>
     </div>
   </div>
 
@@ -954,6 +988,9 @@ function renderMesas() {
 
   document.getElementById("menu-admin-bar").style.display =
     (currentStaff && currentStaff.role === "admin") ? "block" : "none";
+  if (document.getElementById("category-modal-overlay").style.display === "flex") {
+    renderCategoryManageList();
+  }
 
   const categories = [...new Set(menu.map((m) => m.category))];
   const chipsEl = document.getElementById("category-chips");
@@ -975,6 +1012,9 @@ function renderMesas() {
     const card = document.createElement("div");
     card.className = "menu-card";
     const hasImg = !!item.image;
+    const moveOptions = categories.map((c) =>
+      `<option value="${c}"${c === item.category ? " selected" : ""}>${c}</option>`
+    ).join("");
     card.innerHTML = `
       <div class="thumb${hasImg ? "" : " noimg"}" data-item-id="${item.id}">
         ${hasImg ? `<img src="${item.image}" alt="" loading="lazy" onerror="this.style.display='none'; this.parentElement.classList.add('noimg');" />` : ""}
@@ -986,6 +1026,7 @@ function renderMesas() {
       <div class="info">
         <div class="nm">${item.name}</div>
         <div class="pr">${money(item.price)}</div>
+        ${isAdmin ? `<select class="move-cat-select" title="Mover a otra categoría">${moveOptions}</select>` : ""}
       </div>
     `;
     card.addEventListener("click", () => addItem(item));
@@ -1001,6 +1042,20 @@ function renderMesas() {
         ev.stopPropagation();
         removeMenuImage(item.id);
       });
+      const moveSelect = card.querySelector(".move-cat-select");
+      if (moveSelect) {
+        moveSelect.addEventListener("click", (ev) => ev.stopPropagation());
+        moveSelect.addEventListener("change", async (ev) => {
+          ev.stopPropagation();
+          const newCat = moveSelect.value;
+          if (newCat === item.category) return;
+          try {
+            await updateDoc(doc(db, "menu", item.id), { category: newCat });
+          } catch (e) {
+            alert("No se pudo mover el producto: " + (e.message || e.code));
+          }
+        });
+      }
     }
     menuGrid.appendChild(card);
   });
@@ -1131,6 +1186,96 @@ document.getElementById("np-save-btn").addEventListener("click", async () => {
     saveBtn.disabled = false;
     saveBtn.textContent = "Guardar";
   }
+});
+
+// ---------------- Admin: gestionar categorías (renombrar / mover / borrar) ----------------
+function renderCategoryManageList() {
+  const listEl = document.getElementById("category-manage-list");
+  const categories = [...new Set(menu.map((m) => m.category).filter(Boolean))];
+  listEl.innerHTML = "";
+  if (categories.length === 0) {
+    listEl.innerHTML = '<div class="empty-note">No hay categorías todavía.</div>';
+    return;
+  }
+  categories.forEach((cat) => {
+    const count = menu.filter((m) => m.category === cat).length;
+    const row = document.createElement("div");
+    row.className = "cat-manage-row";
+    const otherOptions = categories.filter((c) => c !== cat)
+      .map((c) => `<option value="${c}">Mover a: ${c}</option>`).join("");
+    row.innerHTML = `
+      <input type="text" class="cm-name" value="${cat}" />
+      <button type="button" class="cat-manage-icon-btn cm-save" title="Guardar nombre">💾</button>
+      <span class="cat-manage-count">${count} prod.</span>
+      <select class="cm-move">
+        <option value="__delete__">🗑️ Eliminar productos</option>
+        ${otherOptions}
+      </select>
+      <button type="button" class="cat-manage-icon-btn danger cm-delete" title="Eliminar categoría">🗑️</button>
+    `;
+    const nameInput = row.querySelector(".cm-name");
+    row.querySelector(".cm-save").addEventListener("click", () => {
+      const newName = nameInput.value.trim();
+      if (!newName || newName === cat) return;
+      renameCategory(cat, newName);
+    });
+    row.querySelector(".cm-delete").addEventListener("click", () => {
+      const moveSel = row.querySelector(".cm-move");
+      deleteCategory(cat, moveSel.value, count);
+    });
+    listEl.appendChild(row);
+  });
+}
+
+async function renameCategory(oldName, newName) {
+  const errEl = document.getElementById("cm-error");
+  errEl.style.display = "none";
+  try {
+    const items = menu.filter((m) => m.category === oldName);
+    const batch = writeBatch(db);
+    items.forEach((it) => batch.update(doc(db, "menu", it.id), { category: newName }));
+    await batch.commit();
+    if (selectedCategory === oldName) selectedCategory = newName;
+  } catch (e) {
+    errEl.textContent = "No se pudo renombrar: " + (e.message || e.code);
+    errEl.style.display = "block";
+  }
+}
+
+async function deleteCategory(cat, moveTarget, count) {
+  const errEl = document.getElementById("cm-error");
+  errEl.style.display = "none";
+  const msg = count === 0
+    ? `¿Eliminar la categoría "${cat}"?`
+    : (moveTarget === "__delete__"
+        ? `Esto eliminará los ${count} producto(s) de "${cat}". ¿Continuar?`
+        : `Esto moverá los ${count} producto(s) de "${cat}" a "${moveTarget}". ¿Continuar?`);
+  if (!confirm(msg)) return;
+  try {
+    const items = menu.filter((m) => m.category === cat);
+    const batch = writeBatch(db);
+    items.forEach((it) => {
+      if (moveTarget === "__delete__") batch.delete(doc(db, "menu", it.id));
+      else batch.update(doc(db, "menu", it.id), { category: moveTarget });
+    });
+    await batch.commit();
+    if (selectedCategory === cat) selectedCategory = (moveTarget !== "__delete__") ? moveTarget : null;
+  } catch (e) {
+    errEl.textContent = "No se pudo eliminar la categoría: " + (e.message || e.code);
+    errEl.style.display = "block";
+  }
+}
+
+document.getElementById("manage-categories-btn").addEventListener("click", () => {
+  document.getElementById("cm-error").style.display = "none";
+  renderCategoryManageList();
+  document.getElementById("category-modal-overlay").style.display = "flex";
+});
+document.getElementById("cm-close-btn").addEventListener("click", () => {
+  document.getElementById("category-modal-overlay").style.display = "none";
+});
+document.getElementById("category-modal-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "category-modal-overlay") document.getElementById("category-modal-overlay").style.display = "none";
 });
 
 // ---------------- Cocina / Pedidos ----------------
