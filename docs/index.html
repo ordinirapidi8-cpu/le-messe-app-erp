@@ -141,6 +141,11 @@
     background: var(--crit); border: 1.5px solid var(--border); color: white;
     font-size: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 4;
   }
+  .lock-pill {
+    position: absolute; top: -4px; right: -4px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--surface); border: 1.5px solid var(--border); color: var(--light);
+    font-size: 11px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 4;
+  }
   .floor-toolbar-right { display: flex; gap: 8px; }
   /* Mesas (plano) y Menú (pedido) son módulos separados: se alterna con un botón,
      en cualquier tamaño de pantalla (celular, tablet o PC). */
@@ -432,7 +437,10 @@
         <div class="name" id="restaurant-name">Restaurant POS</div>
         <div class="who" id="staff-who"></div>
       </div>
-      <button id="logout-btn">Salir</button>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button type="button" id="close-pin-settings-btn" class="floor-edit-btn" style="display:none;">🔑 PIN</button>
+        <button id="logout-btn">Salir</button>
+      </div>
     </div>
 
     <div id="view-container">
@@ -557,6 +565,39 @@
         <button class="btn secondary" type="button" id="cm-close-btn">Cerrar</button>
       </div>
       <div class="err" id="cm-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="pin-settings-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3>PIN para cerrar mesas</h3>
+      <div class="hint">Este PIN lo piden al cerrar una mesa sin cobrar (ej: el cliente se fue, o fue un error). Solo tú como admin puedes cambiarlo.</div>
+      <div class="field">
+        <label>PIN (4 a 6 dígitos)</label>
+        <input type="password" inputmode="numeric" id="pin-settings-input" placeholder="••••" />
+      </div>
+      <div style="display:flex; gap:8px; margin-top:4px;">
+        <button class="btn secondary" type="button" id="pin-settings-cancel-btn">Cancelar</button>
+        <button class="btn" type="button" id="pin-settings-save-btn">Guardar PIN</button>
+      </div>
+      <div class="err" id="pin-settings-error" style="display:none; margin-top:10px;"></div>
+      <div class="sent-note" id="pin-settings-ok" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="close-pin-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3>Cerrar mesa sin cobrar</h3>
+      <div class="hint" id="close-pin-table-label"></div>
+      <div class="field">
+        <label>PIN de administrador</label>
+        <input type="password" inputmode="numeric" id="close-pin-input" placeholder="••••" />
+      </div>
+      <div style="display:flex; gap:8px; margin-top:4px;">
+        <button class="btn secondary" type="button" id="close-pin-cancel-btn">Cancelar</button>
+        <button class="btn" type="button" id="close-pin-confirm-btn">Cerrar mesa</button>
+      </div>
+      <div class="err" id="close-pin-error" style="display:none; margin-top:10px;"></div>
     </div>
   </div>
 
@@ -824,25 +865,19 @@ onAuthStateChanged(auth, async (user) => {
     currentStaff = { uid: user.uid, ...staffSnap.data() };
     document.getElementById("staff-who").textContent =
       (currentStaff.name || currentStaff.email) + " · " + (currentStaff.role || "");
+    document.getElementById("close-pin-settings-btn").style.display =
+      (currentStaff.role === "admin") ? "inline-flex" : "none";
     loginScreen.style.display = "none";
     mainShell.style.display = "flex";
     startListeners();
     startTablesClock();
-    loadRestaurantConfig();
   } catch (e) {
     loginError.textContent = "Error cargando datos de personal: " + e.message;
     loginError.style.display = "block";
   }
 });
 
-async function loadRestaurantConfig() {
-  try {
-    const snap = await getDoc(doc(db, "config", "restaurant"));
-    if (snap.exists()) {
-      document.getElementById("restaurant-name").textContent = snap.data().name || "Restaurant POS";
-    }
-  } catch (e) { /* no-op */ }
-}
+let restaurantConfig = {};
 
 // ---------------- Tabs ----------------
 document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -871,6 +906,10 @@ function startListeners() {
   unsubs.push(onSnapshot(query(collection(db, "kitchenTickets"), orderBy("createdAt")), (snap) => {
     tickets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderCocina();
+  }));
+  unsubs.push(onSnapshot(doc(db, "config", "restaurant"), (snap) => {
+    restaurantConfig = snap.exists() ? snap.data() : {};
+    document.getElementById("restaurant-name").textContent = restaurantConfig.name || "Restaurant POS";
   }));
 }
 function stopListeners() {
@@ -987,6 +1026,87 @@ async function deleteTable(t) {
   }
 }
 
+// ---------------- Admin: PIN para cerrar mesas sin cobrar ----------------
+document.getElementById("close-pin-settings-btn").addEventListener("click", () => {
+  document.getElementById("pin-settings-input").value = "";
+  document.getElementById("pin-settings-error").style.display = "none";
+  document.getElementById("pin-settings-ok").style.display = "none";
+  document.getElementById("pin-settings-overlay").style.display = "flex";
+});
+document.getElementById("pin-settings-cancel-btn").addEventListener("click", () => {
+  document.getElementById("pin-settings-overlay").style.display = "none";
+});
+document.getElementById("pin-settings-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "pin-settings-overlay") document.getElementById("pin-settings-overlay").style.display = "none";
+});
+document.getElementById("pin-settings-save-btn").addEventListener("click", async () => {
+  const pin = document.getElementById("pin-settings-input").value.trim();
+  const errEl = document.getElementById("pin-settings-error");
+  const okEl = document.getElementById("pin-settings-ok");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+  if (!/^\d{4,6}$/.test(pin)) {
+    errEl.textContent = "El PIN debe tener entre 4 y 6 números.";
+    errEl.style.display = "block";
+    return;
+  }
+  try {
+    await setDoc(doc(db, "config", "restaurant"), { closePin: pin }, { merge: true });
+    okEl.textContent = "PIN guardado.";
+    okEl.style.display = "block";
+  } catch (e) {
+    errEl.textContent = "No se pudo guardar: " + (e.message || e.code);
+    errEl.style.display = "block";
+  }
+});
+
+let pendingCloseTable = null;
+function openClosePinModal(t) {
+  pendingCloseTable = t;
+  document.getElementById("close-pin-table-label").textContent =
+    `${t.label} se marcará como libre sin registrar ningún pago. Esta acción no se puede deshacer.`;
+  document.getElementById("close-pin-input").value = "";
+  document.getElementById("close-pin-error").style.display = "none";
+  document.getElementById("close-pin-overlay").style.display = "flex";
+}
+function closeClosePinModal() {
+  document.getElementById("close-pin-overlay").style.display = "none";
+  pendingCloseTable = null;
+}
+document.getElementById("close-pin-cancel-btn").addEventListener("click", closeClosePinModal);
+document.getElementById("close-pin-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "close-pin-overlay") closeClosePinModal();
+});
+document.getElementById("close-pin-confirm-btn").addEventListener("click", async () => {
+  const errEl = document.getElementById("close-pin-error");
+  errEl.style.display = "none";
+  const entered = document.getElementById("close-pin-input").value.trim();
+  const configuredPin = restaurantConfig.closePin || "";
+  if (!configuredPin) {
+    errEl.textContent = "Todavía no configuras un PIN. Ve a '🔑 PIN' arriba y crea uno primero.";
+    errEl.style.display = "block";
+    return;
+  }
+  if (entered !== configuredPin) {
+    errEl.textContent = "PIN incorrecto.";
+    errEl.style.display = "block";
+    return;
+  }
+  const t = pendingCloseTable;
+  if (!t) return;
+  try {
+    await updateDoc(doc(db, "tables", t.id), { status: "libre", openedAt: null });
+    await setDoc(doc(db, "orders", t.id), { tableId: t.id, items: [], status: "cerrado_admin" });
+    delete draftOrders[t.id];
+    if (selectedTableId === t.id) selectedTableId = null;
+    closeClosePinModal();
+    renderMesas();
+  } catch (e) {
+    errEl.textContent = "No se pudo cerrar la mesa: " + (e.message || e.code);
+    errEl.style.display = "block";
+  }
+});
+
 function startTableDrag(cell, t, ev) {
   const canvas = document.getElementById("floor-canvas");
   cell.classList.add("dragging");
@@ -1063,6 +1183,17 @@ function renderMesas() {
         goToOrder();
         renderMesas();
       });
+      if (isAdminNow && t.status !== "libre") {
+        const lockPill = document.createElement("div");
+        lockPill.className = "lock-pill";
+        lockPill.textContent = "🔒";
+        lockPill.title = "Cerrar mesa sin cobrar (requiere PIN)";
+        lockPill.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openClosePinModal(t);
+        });
+        cell.appendChild(lockPill);
+      }
     }
     grid.appendChild(cell);
   });
