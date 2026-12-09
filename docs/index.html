@@ -197,6 +197,8 @@
   .inv-badge { font-size: 10.5px; font-weight: 700; border-radius: 8px; padding: 4px 8px; white-space: nowrap; }
   .inv-badge-ok { background: rgba(60,200,120,.15); color: var(--ok); }
   .inv-badge-low { background: rgba(255,90,70,.15); color: var(--crit); }
+  .inv-badge-new { background: rgba(76,139,201,.16); color: var(--info); }
+  .inv-badge-update { background: rgba(217,166,42,.16); color: var(--warn); }
   .mesas-layout.mode-floor .pedido-col { display: none; }
   .mesas-layout.mode-order .mesas-col { display: none; }
   .floor-canvas {
@@ -813,10 +815,14 @@
         <button type="button" class="module-btn" id="inv-switch-history"><span class="ic">🧾</span>Compras</button>
       </div>
       <div id="inv-stock-section">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
           <h3 style="margin:0; font-size:14px;">Stock actual</h3>
-          <button type="button" class="btn secondary" id="inv-export-stock-btn" style="width:auto; padding:6px 12px; font-size:12px;">📤 Excel</button>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn secondary" id="inv-export-stock-btn" style="width:auto; padding:6px 12px; font-size:12px;">📤 Excel</button>
+            <button type="button" class="btn secondary" id="inv-import-btn" style="width:auto; padding:6px 12px; font-size:12px;">📥 Importar</button>
+          </div>
         </div>
+        <input type="file" id="inv-import-file-input" accept=".xlsx,.xls,.csv" style="display:none;" />
         <div id="inventory-list"></div>
         <hr class="div" style="margin:14px 0 10px;" />
         <h3 style="margin:0 0 8px; font-size:14px;">+ Agregar insumo</h3>
@@ -857,6 +863,19 @@
         <button type="button" class="btn secondary" id="inventory-close-btn">Cerrar</button>
       </div>
       <div class="err" id="inventory-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="inv-import-preview-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:460px;">
+      <h3>📥 Importar inventario</h3>
+      <div class="hint" id="inv-import-summary"></div>
+      <div id="inv-import-preview-list" style="max-height:320px; overflow-y:auto; margin:10px 0;"></div>
+      <div class="err" id="inv-import-error" style="display:none; margin-bottom:10px;"></div>
+      <button type="button" class="btn" id="inv-import-confirm-btn">Confirmar importación</button>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button type="button" class="btn secondary" id="inv-import-cancel-btn">Cancelar</button>
+      </div>
     </div>
   </div>
 
@@ -2740,6 +2759,154 @@ function exportRowsToExcel(filename, sheetName, rows) {
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
   XLSX.writeFile(wb, filename);
 }
+
+// ---------------- Importar inventario desde Excel (migración de otro sistema) ----------------
+// Pensado para cargar de una sola vez un listado que ya existe en otra parte (una base
+// vieja, una hoja de cálculo que ya se llevaba) en vez de escribir cada insumo a mano.
+// Los nombres de columnas son flexibles porque el archivo puede venir de otro sistema.
+const INV_IMPORT_ALIASES = {
+  name: ["nombre", "name", "producto", "insumo", "item", "articulo", "descripcion"],
+  category: ["categoria", "category", "rubro", "familia", "grupo"],
+  unit: ["unidad", "unit", "um", "medida"],
+  stock: ["stock actual", "stock", "cantidad", "existencia", "existencias", "inventario", "qty", "cant"],
+  min: ["minimo", "min", "stock minimo", "puntodereorden", "reorden"]
+};
+function normalizeHeader(s) {
+  return normalizeForMatch(s).replace(/[^a-z0-9]/g, "");
+}
+function findImportColumn(headerKeys, aliases) {
+  const normMap = headerKeys.map((k) => ({ key: k, norm: normalizeHeader(k) }));
+  for (const alias of aliases) {
+    const aliasNorm = alias.replace(/[^a-z0-9]/g, "");
+    const exact = normMap.find((h) => h.norm === aliasNorm);
+    if (exact) return exact.key;
+  }
+  for (const alias of aliases) {
+    const aliasNorm = alias.replace(/[^a-z0-9]/g, "");
+    const partial = normMap.find((h) => h.norm.includes(aliasNorm));
+    if (partial) return partial.key;
+  }
+  return null;
+}
+let pendingImportRows = []; // filas ya resueltas (nuevo insumo o actualización de uno existente)
+
+function openInventoryImportError(msg) {
+  const errEl = document.getElementById("inv-import-error");
+  errEl.textContent = msg;
+  errEl.style.display = "block";
+}
+document.getElementById("inv-import-btn").addEventListener("click", () => {
+  document.getElementById("inv-import-file-input").value = "";
+  document.getElementById("inv-import-file-input").click();
+});
+document.getElementById("inv-import-file-input").addEventListener("change", (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  if (!window.XLSX) {
+    alert("No se pudo cargar el componente de Excel. Revisa tu conexión a internet e intenta de nuevo.");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const wb = XLSX.read(e.target.result, { type: "array" });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+      if (!rawRows.length) {
+        alert("El archivo no tiene filas de datos.");
+        return;
+      }
+      const headerKeys = Object.keys(rawRows[0]);
+      const col = {
+        name: findImportColumn(headerKeys, INV_IMPORT_ALIASES.name),
+        category: findImportColumn(headerKeys, INV_IMPORT_ALIASES.category),
+        unit: findImportColumn(headerKeys, INV_IMPORT_ALIASES.unit),
+        stock: findImportColumn(headerKeys, INV_IMPORT_ALIASES.stock),
+        min: findImportColumn(headerKeys, INV_IMPORT_ALIASES.min)
+      };
+      if (!col.name) {
+        alert("No encontré una columna de nombre del producto en el archivo (probé: " + INV_IMPORT_ALIASES.name.join(", ") + ").");
+        return;
+      }
+      const byNormName = {};
+      inventory.forEach((item) => { byNormName[normalizeForMatch(item.name)] = item; });
+      pendingImportRows = rawRows
+        .map((r) => {
+          const name = String(r[col.name] || "").trim();
+          if (!name) return null;
+          const existing = byNormName[normalizeForMatch(name)];
+          return {
+            name,
+            category: col.category ? String(r[col.category] || "").trim() : (existing ? existing.category : ""),
+            unit: col.unit ? String(r[col.unit] || "").trim() : (existing ? existing.unit : ""),
+            stock: col.stock ? (Number(r[col.stock]) || 0) : (existing ? Number(existing.stock || 0) : 0),
+            min: col.min ? (Number(r[col.min]) || 0) : (existing ? Number(existing.min || 0) : 0),
+            existingId: existing ? existing.id : null,
+            prevStock: existing ? Number(existing.stock || 0) : null
+          };
+        })
+        .filter(Boolean);
+      renderInventoryImportPreview();
+      document.getElementById("inv-import-preview-overlay").style.display = "flex";
+    } catch (err) {
+      alert("No se pudo leer el archivo: " + (err.message || err));
+    }
+  };
+  reader.readAsArrayBuffer(file);
+});
+function renderInventoryImportPreview() {
+  document.getElementById("inv-import-error").style.display = "none";
+  const nNew = pendingImportRows.filter((r) => !r.existingId).length;
+  const nUpdate = pendingImportRows.length - nNew;
+  document.getElementById("inv-import-summary").textContent =
+    `${pendingImportRows.length} filas leídas: ${nNew} insumo(s) nuevo(s), ${nUpdate} ya existente(s) se actualizarán.`;
+  const listEl = document.getElementById("inv-import-preview-list");
+  listEl.innerHTML = pendingImportRows.map((r) => {
+    const badge = r.existingId
+      ? `<span class="inv-badge inv-badge-update">Actualiza: ${r.prevStock} → ${r.stock}</span>`
+      : `<span class="inv-badge inv-badge-new">Nuevo</span>`;
+    return `
+      <div class="inv-row">
+        <div class="inv-row-main">
+          <div class="inv-row-name">${r.name}</div>
+          <div class="inv-row-sub">${r.category || "-"} · Stock: ${r.stock} ${r.unit || ""} · Mín: ${r.min} ${r.unit || ""}</div>
+        </div>
+        ${badge}
+      </div>
+    `;
+  }).join("");
+}
+document.getElementById("inv-import-cancel-btn").addEventListener("click", () => {
+  pendingImportRows = [];
+  document.getElementById("inv-import-preview-overlay").style.display = "none";
+});
+document.getElementById("inv-import-preview-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "inv-import-preview-overlay") document.getElementById("inv-import-preview-overlay").style.display = "none";
+});
+document.getElementById("inv-import-confirm-btn").addEventListener("click", async () => {
+  if (!pendingImportRows.length) return;
+  try {
+    // Firestore permite máximo 500 operaciones por batch; se parte en bloques por si acaso.
+    const CHUNK = 450;
+    for (let i = 0; i < pendingImportRows.length; i += CHUNK) {
+      const chunk = pendingImportRows.slice(i, i + CHUNK);
+      const batch = writeBatch(db);
+      chunk.forEach((r) => {
+        const ref = r.existingId ? doc(db, "inventory", r.existingId) : doc(collection(db, "inventory"));
+        batch.set(ref, {
+          name: r.name, category: r.category || "", unit: r.unit || "",
+          stock: r.stock, min: r.min
+        }, { merge: true });
+      });
+      await batch.commit();
+    }
+    alert(`Importación completa: ${pendingImportRows.length} insumo(s) procesados.`);
+    pendingImportRows = [];
+    document.getElementById("inv-import-preview-overlay").style.display = "none";
+  } catch (e) {
+    openInventoryImportError("No se pudo importar: " + (e.message || e.code));
+  }
+});
 
 // ---------------- Admin: Insumos (inventario) y registro de compras ----------------
 function showInventoryError(e) {
