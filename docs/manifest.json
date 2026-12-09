@@ -1,6 +1,6 @@
 {
-  "name": "Restaurant ERP",
-  "short_name": "Restaurant ERP",
+  "name": "RestPOS",
+  "short_name": "RestPOS",
   "description": "Sistema de Mesas, Pedidos y Caja para el restaurante",
   "start_url": "./index.html",
   "scope": "./",
