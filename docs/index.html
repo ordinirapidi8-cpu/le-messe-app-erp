@@ -158,6 +158,26 @@
   .move-table-row:active { transform: scale(.98); }
   .move-table-row .mtr-label { font-weight: 700; font-size: 13.5px; }
   .move-table-row .mtr-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  /* ---------- Pago mixto (varios métodos/monedas en una sola cuenta) ---------- */
+  .split-pay-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+  .split-pay-row select, .split-pay-row input {
+    background: var(--surface2); color: var(--light); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 8px; font-size: 12px;
+  }
+  .split-pay-row .split-pay-method { flex: 1 1 120px; }
+  .split-pay-row .split-pay-currency { width: 64px; }
+  .split-pay-row .split-pay-amount { width: 90px; }
+  .split-pay-row .split-pay-eq { font-size: 10px; color: var(--muted); width: 100%; margin: -4px 0 2px 2px; }
+  .split-pay-row .split-pay-remove {
+    background: transparent; border: none; color: var(--crit); font-size: 15px; cursor: pointer; padding: 2px 6px;
+  }
+  .split-pay-add-btn {
+    background: transparent; border: 1.5px dashed var(--border); color: var(--light); border-radius: 10px;
+    padding: 8px 10px; font-size: 12px; cursor: pointer; width: 100%; margin-bottom: 8px;
+  }
+  .split-pay-status { font-size: 12px; font-weight: 700; margin: 4px 0 2px; padding: 7px 10px; border-radius: 8px; }
+  .split-pay-status.ok { background: rgba(60,200,120,.15); color: var(--ok); }
+  .split-pay-status.warn { background: rgba(217,166,42,.16); color: var(--warn); }
   .floor-toolbar-right { display: flex; gap: 8px; }
   /* Mesas (plano) y Menú (pedido) son módulos separados: se alterna con un botón,
      en cualquier tamaño de pantalla (celular, tablet o PC). */
@@ -1047,8 +1067,16 @@
         <span id="qs-total-bs" class="bs-sub"></span>
       </div>
       <div style="height:8px;"></div>
-      <div style="font-size:12px; color:var(--muted);">Método de pago</div>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div style="font-size:12px; color:var(--muted);">Método de pago</div>
+        <button type="button" class="btn secondary" id="qs-split-toggle-btn" style="width:auto; padding:4px 10px; font-size:11px;">➗ Pago mixto</button>
+      </div>
       <div class="methods-grid" id="qs-method-chips"></div>
+      <div id="qs-split-section" style="display:none;">
+        <div id="qs-split-rows"></div>
+        <button type="button" class="split-pay-add-btn" id="qs-split-add-btn">+ Agregar método</button>
+        <div class="split-pay-status" id="qs-split-status"></div>
+      </div>
       <button class="btn" type="button" id="qs-cobrar-btn" style="margin-top:10px;" disabled>Cobrar</button>
       <button class="btn secondary" type="button" id="qs-cancel-btn" style="margin-top:8px;">Cancelar</button>
       <div class="err" id="qs-error" style="display:none; margin-top:10px;"></div>
@@ -2666,11 +2694,7 @@ function renderSalesSummary(rows) {
   const total = rows.reduce((s, r) => s + (r.amount || 0), 0);
   const count = rows.length;
   const avg = count ? total / count : 0;
-  const byMethod = {};
-  rows.forEach((r) => {
-    const m = r.method || "Otro";
-    byMethod[m] = (byMethod[m] || 0) + (r.amount || 0);
-  });
+  const byMethod = paymentMethodBreakdown(rows);
   const methodRows = Object.entries(byMethod).sort((a, b) => b[1] - a[1])
     .map(([m, v]) => `<div class="sales-method-row"><span>${m}</span><span>${money(v)}</span></div>`).join("");
   document.getElementById("sales-summary").innerHTML = `
@@ -2756,11 +2780,7 @@ function buildReportContentHtml(dateObj, rows) {
   const subtotal = rows.reduce((s, r) => s + (r.subtotal || 0), 0);
   const tax = rows.reduce((s, r) => s + (r.tax || 0), 0);
   const count = rows.length;
-  const byMethod = {};
-  rows.forEach((r) => {
-    const m = r.method || "Otro";
-    byMethod[m] = (byMethod[m] || 0) + (r.amount || 0);
-  });
+  const byMethod = paymentMethodBreakdown(rows);
   const methodRowsHtml = Object.entries(byMethod).sort((a, b) => b[1] - a[1])
     .map(([m, v]) => `<div class="factura-row"><span class="flbl">${m}</span><span class="fval">${money(v)}</span></div>`).join("")
     || `<div class="factura-row"><span class="flbl">Sin ventas registradas</span></div>`;
@@ -2794,11 +2814,7 @@ function buildReportTextVersion(dateObj, rows) {
   const total = rows.reduce((s, r) => s + (r.amount || 0), 0);
   const subtotal = rows.reduce((s, r) => s + (r.subtotal || 0), 0);
   const tax = rows.reduce((s, r) => s + (r.tax || 0), 0);
-  const byMethod = {};
-  rows.forEach((r) => {
-    const m = r.method || "Otro";
-    byMethod[m] = (byMethod[m] || 0) + (r.amount || 0);
-  });
+  const byMethod = paymentMethodBreakdown(rows);
   let txt = `${restaurantName}\n`;
   if (restaurantConfig.rif) txt += `RIF: ${restaurantConfig.rif}\n`;
   if (restaurantConfig.address) txt += `${restaurantConfig.address}\n`;
@@ -3404,11 +3420,54 @@ function renderCocina() {
   });
 }
 
+// ---------------- Pago mixto: helpers compartidos (Caja y Venta directa) ----------------
+// Una cuenta puede pagarse con más de un método/moneda a la vez (ej: parte en
+// dólares efectivo y el resto en Bs efectivo, o parte en pago móvil y el resto en
+// tarjeta). Cada línea se guarda en su moneda real; para validar el total y para
+// el desglose de Ventas/Reportes se convierte a su equivalente en US$.
+function splitLineUsdEquivalent(line) {
+  const amt = Number(line.amount) || 0;
+  if (line.currency === "Bs") return bcvRate ? amt / bcvRate : 0;
+  return amt;
+}
+function splitLinesTotalUSD(lines) {
+  return lines.reduce((s, l) => s + splitLineUsdEquivalent(l), 0);
+}
+function splitMethodSummary(lines) {
+  const methods = [...new Set(lines.map((l) => l.method))];
+  return methods.join(" + ") || "Mixto";
+}
+// Calcula cuánto se cobró por cada método (sumando el equivalente en US$ de cada
+// línea), para que el resumen de Ventas y el Corte Z sigan siendo exactos aunque
+// haya pagos mixtos. rows son documentos de la colección "payments".
+function paymentMethodBreakdown(rows) {
+  const byMethod = {};
+  rows.forEach((r) => {
+    if (Array.isArray(r.splitPayments) && r.splitPayments.length) {
+      r.splitPayments.forEach((sp) => {
+        const m = sp.method || "Otro";
+        byMethod[m] = (byMethod[m] || 0) + (Number(sp.usdEquivalent) || 0);
+      });
+    } else {
+      const m = r.method || "Otro";
+      byMethod[m] = (byMethod[m] || 0) + (r.amount || 0);
+    }
+  });
+  return byMethod;
+}
+
 // ---------------- Caja ----------------
 let cajaSelected = null;
 let cajaOrder = null;
 let cajaPaid = false;
 let cajaMethod = PAYMENT_METHODS[0];
+let cajaSplitMode = false;
+let cajaSplitLines = [];
+function cajaCurrentTotal() {
+  const items = (cajaOrder && cajaOrder.items) || [];
+  const subtotal = items.reduce((s, l) => s + l.qty * l.price, 0);
+  return subtotal + subtotal * TAX_RATE;
+}
 
 function renderCaja() {
   const cuentas = tables.filter((t) => t.status !== "libre");
@@ -3428,6 +3487,8 @@ async function selectCuenta(tableId) {
   cajaSelected = tableId;
   cajaPaid = false;
   cajaMethod = PAYMENT_METHODS[0];
+  cajaSplitMode = false;
+  cajaSplitLines = [];
   const snap = await getDoc(doc(db, "orders", tableId));
   cajaOrder = snap.exists() ? snap.data() : null;
   renderCaja();
@@ -3457,7 +3518,7 @@ function renderCajaDetalle() {
       <div class="placeholder-center">
         <div class="paid-box">
           <div class="big">Pago registrado</div>
-          <div>${money(total)} · ${cajaMethod}</div>
+          <div>${money(total)} · ${(lastInvoice && lastInvoice.method) || cajaMethod}</div>
           ${bcvRate ? `<div class="bs-sub" style="font-size:12px;">≈ Bs ${formatBs(total * bcvRate)}</div>` : ""}
           <div style="height:16px;"></div>
           ${canSeeFactura() && lastInvoice ? `<button class="btn secondary" id="ver-factura-btn" style="margin-bottom:10px;">📄 Ver factura</button>` : ""}
@@ -3491,30 +3552,115 @@ function renderCajaDetalle() {
     <div class="totals-row total"><span>Total</span><span>${money(total)}</span></div>
     ${bcvRate ? `<div class="totals-row" style="justify-content:flex-end;"><span class="bs-sub">≈ Bs ${formatBs(total * bcvRate)}</span></div>` : ""}
     <div style="height:8px;"></div>
-    <div style="font-size:12px; color:var(--muted);">Método de pago</div>
-    <div class="methods-grid">${methodsHtml}</div>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div style="font-size:12px; color:var(--muted);">Método de pago</div>
+      <button type="button" class="btn secondary" id="caja-split-toggle-btn" style="width:auto; padding:4px 10px; font-size:11px;">${cajaSplitMode ? "Un solo método" : "➗ Pago mixto"}</button>
+    </div>
+    <div class="methods-grid" id="caja-methods-grid" style="${cajaSplitMode ? "display:none;" : ""}">${methodsHtml}</div>
+    <div id="caja-split-section" style="${cajaSplitMode ? "" : "display:none;"}">
+      <div id="caja-split-rows"></div>
+      <button type="button" class="split-pay-add-btn" id="caja-split-add-btn">+ Agregar método</button>
+      <div class="split-pay-status" id="caja-split-status"></div>
+    </div>
     <button class="btn" id="cobrar-btn">Cobrar ${money(total)}</button>
   `;
   el.querySelectorAll(".method-chip").forEach((chip) => {
     chip.addEventListener("click", () => { cajaMethod = chip.dataset.method; renderCajaDetalle(); });
   });
+  document.getElementById("caja-split-toggle-btn").addEventListener("click", () => {
+    cajaSplitMode = !cajaSplitMode;
+    if (cajaSplitMode && !cajaSplitLines.length) {
+      cajaSplitLines = [{ method: PAYMENT_METHODS[0], currency: "USD", amount: "" }];
+    }
+    renderCajaDetalle();
+  });
+  if (cajaSplitMode) {
+    renderCajaSplitRows();
+    document.getElementById("caja-split-add-btn").addEventListener("click", () => {
+      cajaSplitLines.push({ method: PAYMENT_METHODS[0], currency: "USD", amount: "" });
+      renderCajaSplitRows();
+    });
+  }
+  updateCajaCobrarState();
   el.querySelector("#cobrar-btn").addEventListener("click", async () => {
     const tableId = cajaSelected;
     const paidAt = new Date();
-    const paymentRef = await addDoc(collection(db, "payments"), {
-      tableId, tableLabel, items, subtotal, tax, amount: total, method: cajaMethod,
-      bcvRate: bcvRate || null, createdAt: serverTimestamp()
-    });
+    const paymentData = { tableId, tableLabel, items, subtotal, tax, amount: total, bcvRate: bcvRate || null, createdAt: serverTimestamp() };
+    if (cajaSplitMode) {
+      const linesOk = cajaSplitLines.filter((l) => Number(l.amount) > 0);
+      paymentData.method = splitMethodSummary(linesOk);
+      paymentData.splitPayments = linesOk.map((l) => ({
+        method: l.method, currency: l.currency, amount: Number(l.amount),
+        usdEquivalent: splitLineUsdEquivalent(l)
+      }));
+    } else {
+      paymentData.method = cajaMethod;
+    }
+    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
     await setDoc(doc(db, "orders", tableId), { tableId, items: [], status: "cerrado" });
     await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
     lastInvoice = {
       invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
-      tableLabel, items, subtotal, tax, total, method: cajaMethod, bcvRate, paidAt,
+      tableLabel, items, subtotal, tax, total, method: paymentData.method, bcvRate, paidAt,
+      splitPayments: paymentData.splitPayments || null,
       cashier: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
     };
     cajaPaid = true;
     renderCajaDetalle();
   });
+}
+function renderCajaSplitRows() {
+  const wrap = document.getElementById("caja-split-rows");
+  wrap.innerHTML = cajaSplitLines.map((line, idx) => `
+    <div class="split-pay-row" data-idx="${idx}">
+      <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
+      ${bcvRate ? `<select class="split-pay-currency"><option value="USD"${line.currency === "USD" ? " selected" : ""}>US$</option><option value="Bs"${line.currency === "Bs" ? " selected" : ""}>Bs</option></select>` : ""}
+      <input type="number" class="split-pay-amount" min="0" step="0.01" placeholder="0.00" value="${line.amount || ""}" />
+      <button type="button" class="split-pay-remove" title="Quitar">✕</button>
+    </div>
+  `).join("");
+  wrap.querySelectorAll(".split-pay-row").forEach((row) => {
+    const idx = Number(row.dataset.idx);
+    row.querySelector(".split-pay-method").addEventListener("change", (ev) => {
+      cajaSplitLines[idx].method = ev.target.value;
+      updateCajaCobrarState();
+    });
+    const curSel = row.querySelector(".split-pay-currency");
+    if (curSel) curSel.addEventListener("change", (ev) => {
+      cajaSplitLines[idx].currency = ev.target.value;
+      updateCajaCobrarState();
+    });
+    row.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
+      cajaSplitLines[idx].amount = ev.target.value;
+      updateCajaCobrarState();
+    });
+    row.querySelector(".split-pay-remove").addEventListener("click", () => {
+      cajaSplitLines.splice(idx, 1);
+      if (!cajaSplitLines.length) cajaSplitLines.push({ method: PAYMENT_METHODS[0], currency: "USD", amount: "" });
+      renderCajaSplitRows();
+      updateCajaCobrarState();
+    });
+  });
+  updateCajaCobrarState();
+}
+function updateCajaCobrarState() {
+  const cobrarBtn = document.getElementById("cobrar-btn");
+  if (!cobrarBtn) return;
+  if (!cajaSplitMode) {
+    cobrarBtn.disabled = false;
+    return;
+  }
+  const total = cajaCurrentTotal();
+  const paid = splitLinesTotalUSD(cajaSplitLines);
+  const statusEl = document.getElementById("caja-split-status");
+  const matches = Math.abs(paid - total) < 0.01;
+  if (statusEl) {
+    statusEl.className = "split-pay-status " + (matches ? "ok" : "warn");
+    statusEl.textContent = matches
+      ? `Cobrado: ${money(paid)} de ${money(total)} ✓`
+      : `Cobrado: ${money(paid)} de ${money(total)} — falta ${money(Math.max(0, total - paid))}`;
+  }
+  cobrarBtn.disabled = !matches;
 }
 
 // ---------------- Venta directa (sin mesa) ----------------
@@ -3523,10 +3669,14 @@ function renderCajaDetalle() {
 let quickSaleItems = [];
 let quickSaleCategory = null;
 let quickSaleMethod = PAYMENT_METHODS[0];
+let qsSplitMode = false;
+let qsSplitLines = [];
 
 function openQuickSale() {
   quickSaleItems = [];
   quickSaleMethod = PAYMENT_METHODS[0];
+  qsSplitMode = false;
+  qsSplitLines = [];
   const categories = [...new Set(menu.map((m) => m.category))];
   quickSaleCategory = categories[0] || null;
   document.getElementById("qs-error").style.display = "none";
@@ -3621,28 +3771,102 @@ function renderQuickSale() {
   methodsEl.querySelectorAll(".method-chip").forEach((chip) => {
     chip.addEventListener("click", () => { quickSaleMethod = chip.dataset.method; renderQuickSale(); });
   });
+  document.getElementById("qs-method-chips").style.display = qsSplitMode ? "none" : "";
+  document.getElementById("qs-split-section").style.display = qsSplitMode ? "block" : "none";
+  if (qsSplitMode) renderQuickSaleSplitRows();
 
-  document.getElementById("qs-cobrar-btn").disabled = quickSaleItems.length === 0;
+  updateQuickSaleCobrarState();
+}
+function renderQuickSaleSplitRows() {
+  const wrap = document.getElementById("qs-split-rows");
+  wrap.innerHTML = qsSplitLines.map((line, idx) => `
+    <div class="split-pay-row" data-idx="${idx}">
+      <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
+      ${bcvRate ? `<select class="split-pay-currency"><option value="USD"${line.currency === "USD" ? " selected" : ""}>US$</option><option value="Bs"${line.currency === "Bs" ? " selected" : ""}>Bs</option></select>` : ""}
+      <input type="number" class="split-pay-amount" min="0" step="0.01" placeholder="0.00" value="${line.amount || ""}" />
+      <button type="button" class="split-pay-remove" title="Quitar">✕</button>
+    </div>
+  `).join("");
+  wrap.querySelectorAll(".split-pay-row").forEach((row) => {
+    const idx = Number(row.dataset.idx);
+    row.querySelector(".split-pay-method").addEventListener("change", (ev) => {
+      qsSplitLines[idx].method = ev.target.value;
+      updateQuickSaleCobrarState();
+    });
+    const curSel = row.querySelector(".split-pay-currency");
+    if (curSel) curSel.addEventListener("change", (ev) => {
+      qsSplitLines[idx].currency = ev.target.value;
+      updateQuickSaleCobrarState();
+    });
+    row.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
+      qsSplitLines[idx].amount = ev.target.value;
+      updateQuickSaleCobrarState();
+    });
+    row.querySelector(".split-pay-remove").addEventListener("click", () => {
+      qsSplitLines.splice(idx, 1);
+      if (!qsSplitLines.length) qsSplitLines.push({ method: PAYMENT_METHODS[0], currency: "USD", amount: "" });
+      renderQuickSaleSplitRows();
+      updateQuickSaleCobrarState();
+    });
+  });
+  updateQuickSaleCobrarState();
+}
+function updateQuickSaleCobrarState() {
+  const cobrarBtn = document.getElementById("qs-cobrar-btn");
+  if (!quickSaleItems.length) { cobrarBtn.disabled = true; return; }
+  if (!qsSplitMode) { cobrarBtn.disabled = false; return; }
+  const subtotal = quickSaleItems.reduce((s, l) => s + l.qty * l.price, 0);
+  const total = subtotal + subtotal * TAX_RATE;
+  const paid = splitLinesTotalUSD(qsSplitLines);
+  const statusEl = document.getElementById("qs-split-status");
+  const matches = Math.abs(paid - total) < 0.01;
+  if (statusEl) {
+    statusEl.className = "split-pay-status " + (matches ? "ok" : "warn");
+    statusEl.textContent = matches
+      ? `Cobrado: ${money(paid)} de ${money(total)} ✓`
+      : `Cobrado: ${money(paid)} de ${money(total)} — falta ${money(Math.max(0, total - paid))}`;
+  }
+  cobrarBtn.disabled = !matches;
 }
 document.getElementById("quick-sale-open-btn").addEventListener("click", openQuickSale);
 document.getElementById("qs-cancel-btn").addEventListener("click", closeQuickSale);
 document.getElementById("quick-sale-overlay").addEventListener("click", (ev) => {
   if (ev.target.id === "quick-sale-overlay") closeQuickSale();
 });
+document.getElementById("qs-split-toggle-btn").addEventListener("click", () => {
+  qsSplitMode = !qsSplitMode;
+  if (qsSplitMode && !qsSplitLines.length) {
+    qsSplitLines = [{ method: PAYMENT_METHODS[0], currency: "USD", amount: "" }];
+  }
+  document.getElementById("qs-split-toggle-btn").textContent = qsSplitMode ? "Un solo método" : "➗ Pago mixto";
+  renderQuickSale();
+});
 document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
   if (!quickSaleItems.length) return;
   const subtotal = quickSaleItems.reduce((s, l) => s + l.qty * l.price, 0);
   const tax = subtotal * TAX_RATE;
   const total = subtotal + tax;
+  const paymentData = {
+    tableId: null, tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, amount: total,
+    bcvRate: bcvRate || null, createdAt: serverTimestamp()
+  };
+  if (qsSplitMode) {
+    const linesOk = qsSplitLines.filter((l) => Number(l.amount) > 0);
+    paymentData.method = splitMethodSummary(linesOk);
+    paymentData.splitPayments = linesOk.map((l) => ({
+      method: l.method, currency: l.currency, amount: Number(l.amount),
+      usdEquivalent: splitLineUsdEquivalent(l)
+    }));
+  } else {
+    paymentData.method = quickSaleMethod;
+  }
   try {
-    const paymentRef = await addDoc(collection(db, "payments"), {
-      tableId: null, tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, amount: total,
-      method: quickSaleMethod, bcvRate: bcvRate || null, createdAt: serverTimestamp()
-    });
+    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
     lastInvoice = {
       invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
-      tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, total, method: quickSaleMethod, bcvRate,
+      tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, total, method: paymentData.method, bcvRate,
       paidAt: new Date(),
+      splitPayments: paymentData.splitPayments || null,
       cashier: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
     };
     closeQuickSale();
@@ -3700,6 +3924,9 @@ function openFacturaModal(inv) {
     ${bsTotal !== null ? `<div class="factura-total-bs"><span>Equivalente Bs.</span><span>Bs ${formatBs(bsTotal)}</span></div>` : ""}
     ${inv.bcvRate ? `<div class="factura-note">${bcvRateLabel()}. La tasa y su fecha quedaron guardadas con esta operación; un cambio posterior de la tasa no modifica este documento.</div>` : ""}
     <div class="factura-row"><span class="flbl">Forma de pago</span><span class="fval">${inv.method}</span></div>
+    ${Array.isArray(inv.splitPayments) && inv.splitPayments.length ? inv.splitPayments.map((sp) => `
+      <div class="factura-row" style="font-size:11px;"><span class="flbl">· ${sp.method}${sp.currency === "Bs" ? " (Bs)" : ""}</span><span class="fval">${sp.currency === "Bs" ? "Bs " + formatBs(sp.amount) : money(sp.amount)}</span></div>
+    `).join("") : ""}
     <div class="factura-thanks">¡Gracias por su visita!</div>
     <div class="factura-disclaimer">Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.</div>
   `;
@@ -3719,7 +3946,11 @@ function openFacturaModal(inv) {
   txt += `Subtotal: ${money(inv.subtotal)}\nIVA (16%): ${money(inv.tax)}\nTOTAL US$: ${money(inv.total)}\n`;
   if (bsTotal !== null) txt += `Equivalente Bs.: Bs ${formatBs(bsTotal)}\n`;
   if (inv.bcvRate) txt += `${bcvRateLabel()}\n`;
-  txt += `Forma de pago: ${inv.method}\n\n¡Gracias por su visita!`;
+  txt += `Forma de pago: ${inv.method}\n`;
+  if (Array.isArray(inv.splitPayments) && inv.splitPayments.length) {
+    txt += inv.splitPayments.map((sp) => `  · ${sp.method}: ${sp.currency === "Bs" ? "Bs " + formatBs(sp.amount) : money(sp.amount)}`).join("\n") + "\n";
+  }
+  txt += `\n¡Gracias por su visita!`;
   lastFacturaText = txt;
   renderFacturaPrinterChips();
 }
