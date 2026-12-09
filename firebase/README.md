@@ -15,7 +15,49 @@ firebase-tenant-setup/
 └── README.md               ← este archivo
 ```
 
-## 0. Una sola vez: preparar tu máquina
+## 0. Método actual: instalación manual desde el navegador (sin PC, sin terminal)
+
+El producto real hoy es **un solo archivo** (`docs/index.html`, el que corre en
+`ordinirapidi8-cpu.github.io/le-messe-app-erp/`) con un botón de auto-configuración
+ya integrado ("Primera vez — configuración inicial" en la pantalla de login), así que
+NO hace falta correr `seed.js` a mano ni tener una terminal — todo esto se hace desde
+el navegador del teléfono/tablet:
+
+**Paso 1 — Crear el proyecto de Firebase (~5 min, desde el navegador)**
+1. Entra a [console.firebase.google.com](https://console.firebase.google.com) → "Agregar proyecto"
+   → nómbralo (ej. `resto-sabor-criollo`).
+2. *Compilación → Authentication* → "Comenzar" → habilita el proveedor **Correo electrónico/contraseña**.
+3. *Compilación → Firestore Database* → "Crear base de datos" → modo producción → elige la región
+   más cercana al restaurante (`southamerica-east1`, São Paulo, es la más cercana a Venezuela).
+4. Dentro de Firestore, pestaña **"Reglas"** → borra lo que haya → pega el contenido completo
+   de `firestore.rules` (este mismo archivo, en esta carpeta) → **Publicar**.
+5. Ícono de engranaje ⚙️ → *Configuración del proyecto* → sección "Tus apps" → agrega una
+   **app Web** (ícono `</>`) → copia el bloque `firebaseConfig` que te muestra (apiKey,
+   authDomain, projectId, etc.) — ese bloque es lo único que cambia por cliente.
+
+**Paso 2 — Crear el sitio del cliente**
+Dale a Claude el nombre del restaurante y el `firebaseConfig` del paso 1, y pídele que cree
+el repositorio nuevo: copia `docs/index.html` de este repo, le reemplaza el bloque
+`firebaseConfig` por el del cliente, lo sube a un repo de GitHub propio del cliente y activa
+GitHub Pages (sirviendo desde `/docs`). Son unos minutos de trabajo repetible — no hace
+falta que lo hagas tú a mano cada vez.
+
+**Paso 3 — Primer admin y datos iniciales**
+Abre la URL de GitHub Pages del cliente nuevo → en el login, toca **"Primera vez —
+configuración inicial"** → llena nombre del restaurante, correo y contraseña del admin →
+**"Crear datos iniciales"**. Esto crea automáticamente: el usuario admin, las 12 mesas,
+el menú de ejemplo y el inventario base. El cliente ya puede entrar y personalizar desde
+*Configuración* (Empresa, Impresoras, categorías del menú).
+
+Aislamiento total: cada restaurante tiene su propio proyecto de Firebase y su propio
+repositorio/sitio — ninguno ve datos de otro, y dar de baja a uno nunca afecta a los demás.
+
+## 1. Alternativa: script automatizado (solo si en algún momento tienes PC con terminal)
+
+Lo de abajo (`new-restaurant.sh` + `seed/seed.js`) hace lo mismo que el Paso 1 de arriba
+pero por línea de comandos, y además te deja vincular una cuenta de facturación Blaze
+si algún día usas Cloud Functions. Es más rápido si ya tienes el hábito de terminal, pero
+no es necesario: el método manual de arriba es el flujo real que se está usando ahora.
 
 ```bash
 npm install -g firebase-tools        # CLI de Firebase
@@ -28,7 +70,7 @@ No necesitas una cuenta de Google nueva por cliente. Una sola cuenta tuya puede 
 de todos los proyectos. Si Google te bloquea por cuota de proyectos, se pide el aumento
 desde la consola — con unos pocos restaurantes no la vas a tocar.
 
-## 1. (opcional, una sola vez) Tener una cuenta de facturación Blaze lista
+### 1.1 (opcional, una sola vez) Tener una cuenta de facturación Blaze lista
 
 Solo hace falta si vas a usar Cloud Functions. Se crea **una vez** en
 https://console.cloud.google.com/billing y después se **reutiliza** para todos los
@@ -38,7 +80,7 @@ proyectos — no se crea una cuenta de facturación nueva por restaurante.
 gcloud billing accounts list     # copia el BILLING_ACCOUNT_ID (formato XXXXXX-XXXXXX-XXXXXX)
 ```
 
-## 2. Crear un restaurante nuevo
+### 1.2 Crear un restaurante nuevo por script
 
 ```bash
 ./new-restaurant.sh <slug> "<Nombre del restaurante>" [BILLING_ACCOUNT_ID] [correo-admin]
@@ -61,13 +103,15 @@ El script:
 5. Registra una app Web (para el Panel Admin) y te imprime su `firebaseConfig`.
 6. Corre `seed/seed.js`: crea la config del restaurante (IVA 16%, métodos de pago), las
    12 mesas en estado `libre`, el menú base y, si le diste un correo, el primer usuario admin.
+   Nota: esto duplica lo que ya hace el botón "Crear datos iniciales" dentro de la app —
+   úsalo solo si prefieres sembrar los datos antes de que el cliente abra la app por primera vez.
 
 Al final imprime un resumen con:
 - El `firebaseConfig` para pegar en la app web / Android.
 - El comando para registrar también una app Android (`firebase apps:create android`), que
-  descarga el `google-services.json` que necesita el proyecto de la tablet.
+  descarga el `google-services.json` que necesita el proyecto de la tablet (hoy en pausa).
 
-## 3. Qué queda manual (Firebase no lo deja scriptear)
+## 2. Qué queda manual (Firebase no lo deja scriptear)
 
 - **Primera vez que subes a Blaze un proyecto**: Google a veces pide aceptar los términos
   de facturación desde la consola web la primera vez. Después de esa vez, los siguientes
@@ -78,7 +122,7 @@ Al final imprime un resumen con:
   gracia de unos días antes del borrado definitivo, así que si el restaurante se va, no se
   pierde nada de inmediato.
 
-## 4. Desarrollo local gratis con el emulador
+## 3. Desarrollo local gratis con el emulador
 
 Para probar cambios de reglas o de la app sin tocar ningún proyecto real (y sin gastar cuota):
 

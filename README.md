@@ -1,30 +1,40 @@
 # Restaurant ERP
 
-Sistema de gestión para restaurantes: POS para tablet Android (mesas, cocina, caja),
-panel web de administración, e inventario — con una base de datos Firestore independiente
-por cada restaurante cliente (ver `firebase/README.md`).
+Sistema de gestión para restaurantes: Mesas, Pedidos/Cocina, Caja (POS), Ventas,
+Insumos/Compras y Reportes — todo en **una sola página web** (`docs/index.html`),
+pensado para operarse 100% desde el navegador de un teléfono/tablet (sin PC, sin
+Android Studio). Cada restaurante cliente tiene su propio proyecto de Firebase
+aislado y su propio repositorio/sitio de GitHub Pages — ver `firebase/README.md`
+para el proceso de instalación de un cliente nuevo.
 
 ## Estructura
 
 ```
-apps/
-  android/      App POS para tablet (mesas, pedidos, cocina, caja)
-  web-admin/    Panel web administrativo (ventas, inventario, reportes)
-firebase/        Aprovisionamiento multi-tenant: reglas, índices, seed y el script
-                  new-restaurant.sh que crea un proyecto Firebase nuevo por cliente
-demo/            Demo interactiva en HTML/CSS/JS (sin dependencias) para mostrar
-                  el flujo completo del producto sin necesidad de backend
-docs/            Notas de diagnóstico, decisiones de arquitectura, etc.
+docs/            La app real, en producción: docs/index.html (Mesas, Pedidos/Cocina,
+                  Caja, Configuración: Empresa, Impresoras, PIN, Ventas, Insumos y
+                  compras, Reportes). Se sirve tal cual vía GitHub Pages.
+firebase/        Reglas de seguridad (firestore.rules) e instrucciones de
+                  aprovisionamiento multi-tenant — ver firebase/README.md para el
+                  paso a paso (manual, desde el navegador) de instalar un cliente nuevo.
+apps/android/    App POS nativa para tablet — EN PAUSA (hasta ampliar RAM del equipo
+                  de desarrollo). No es necesaria para operar: docs/index.html ya
+                  cubre todo el flujo desde el navegador.
+apps/web-admin/  Carpeta reservada de un diseño anterior — sin uso actualmente,
+                  el panel admin vive dentro de docs/index.html (pestaña Configuración).
+demo/            Prototipo HTML/CSS/JS de una etapa anterior del proyecto — sin uso
+                  actualmente, superado por docs/index.html.
 ```
 
 ## Estado actual
 
-- [x] Demo interactiva navegable (Mesas, Cocina, Caja, Inventario, Admin)
-- [x] Esquema de aprovisionamiento Firebase por tenant (reglas, seed, script)
-- [x] App Android (POS de tablet) — Mesas, Cocina y Caja; código fuente listo,
-      falta compilar/probar en Android Studio (ver `apps/android/README.md`)
-- [ ] Panel web Admin
-- [ ] Integración con impresora (Print Bridge)
+- [x] App web completa y en producción (`docs/index.html`): Mesas, Pedidos/Cocina,
+      Caja (con factura imprimible por PDF y por tickera física vía RawBT), Ventas,
+      Insumos y compras, Reportes (Corte Z), y Configuración (Empresa, Impresoras, PIN)
+- [x] Impresión de comandas/factura/reportes por tickera física (red o Bluetooth) vía
+      app puente (RawBT) + Web Share API — sin bridge no es posible desde un navegador
+- [x] Aprovisionamiento multi-tenant: reglas de Firestore + instalación manual desde
+      el navegador (ver `firebase/README.md`) — cada cliente, proyecto y sitio aparte
+- [ ] App Android nativa (POS de tablet) — código fuente en `apps/android/`, EN PAUSA
 
 ## Desarrollo local
 
