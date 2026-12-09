@@ -1721,8 +1721,7 @@ onAuthStateChanged(auth, async (user) => {
       (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("printers-manage-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
-    document.getElementById("config-tab-btn").style.display =
-      (currentStaff.role === "admin") ? "flex" : "none";
+    applyRoleTabVisibility();
     document.getElementById("sales-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("inventory-btn").style.display =
@@ -1759,6 +1758,38 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => activateTab(btn.dataset.view));
 });
 
+// Cada rol solo ve las pestañas que le corresponden: cocina/bar no deben poder entrar a
+// Caja a cobrar, mesero no administra ni cobra, caja solo cobra. Antes todas las pestañas
+// estaban visibles para cualquier rol (solo Config. era admin-only), lo que dejaba que un
+// usuario con rol "cocina" entrara a Caja y cobrara facturas.
+function getAllowedTabViews() {
+  const role = currentStaff && currentStaff.role;
+  const barOn = isBarModuleEnabled();
+  if (role === "admin") return ["mesas", "cocina", "bar", "caja", "config"];
+  if (role === "mesero") return barOn ? ["mesas", "cocina", "bar"] : ["mesas", "cocina"];
+  if (role === "cocina") return ["cocina"];
+  // Con el módulo de Bar apagado sus pedidos caen en el tablero de Cocina (ver
+  // getKitchenStationList), así que ahí es donde el rol "bar" debe trabajar mientras tanto.
+  if (role === "bar") return barOn ? ["bar"] : ["cocina"];
+  if (role === "caja") return ["caja"];
+  return ["mesas"]; // rol desconocido/sin asignar: acceso mínimo, nada de Caja ni Config
+}
+function applyRoleTabVisibility() {
+  const allowed = new Set(getAllowedTabViews());
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    const view = btn.dataset.view;
+    let show = allowed.has(view);
+    if (view === "bar" && !isBarModuleEnabled()) show = false;
+    if (view === "config" && !(currentStaff && currentStaff.role === "admin")) show = false;
+    btn.style.display = show ? "flex" : "none";
+  });
+  const activeBtn = document.querySelector(".tab-btn.active");
+  if (!activeBtn || activeBtn.style.display === "none") {
+    const firstVisible = [...document.querySelectorAll(".tab-btn")].find((b) => b.style.display !== "none");
+    if (firstVisible) activateTab(firstVisible.dataset.view);
+  }
+}
+
 // ---------------- Realtime listeners ----------------
 function startListeners() {
   stopListeners();
@@ -1782,7 +1813,7 @@ function startListeners() {
     restaurantConfig = snap.exists() ? snap.data() : {};
     document.getElementById("restaurant-name").textContent = restaurantConfig.name || "Restaurant POS";
     applyEffectiveRate();
-    document.getElementById("bar-tab-btn").style.display = isBarModuleEnabled() ? "flex" : "none";
+    applyRoleTabVisibility();
     renderCocina();
     renderBar();
   }));
@@ -1883,6 +1914,12 @@ function openTableOrder(tableId) {
 // Mesa con cuenta abierta: pregunta si se sigue pidiendo o se va directo a cobrar en Caja,
 // para no obligar a pasar siempre por la pantalla de pedido cuando ya se quiere cobrar.
 let tableActionPending = null;
+// Solo quien tiene acceso a la pestaña Caja puede usar el atajo "Ir a cobrar" desde aquí;
+// de lo contrario (ej. mesero) este atajo sería una puerta trasera para entrar a Caja
+// aunque esa pestaña esté oculta para su rol.
+function canAccessCaja() {
+  return getAllowedTabViews().includes("caja");
+}
 function openTableActionModal(t) {
   tableActionPending = t;
   document.getElementById("table-action-title").textContent = `Mesa: ${t.label}`;
@@ -1890,6 +1927,7 @@ function openTableActionModal(t) {
     t.status === "cuenta"
       ? "Esta mesa pidió la cuenta. ¿Qué deseas hacer?"
       : "Esta mesa ya tiene un pedido abierto. ¿Qué deseas hacer?";
+  document.getElementById("table-action-caja-btn").style.display = canAccessCaja() ? "" : "none";
   document.getElementById("table-action-overlay").style.display = "flex";
 }
 function closeTableActionModal() {
@@ -1904,7 +1942,7 @@ document.getElementById("table-action-order-btn").addEventListener("click", () =
 document.getElementById("table-action-caja-btn").addEventListener("click", async () => {
   const t = tableActionPending;
   closeTableActionModal();
-  if (!t) return;
+  if (!t || !canAccessCaja()) return;
   activateTab("caja");
   await selectCuenta(t.id);
 });
