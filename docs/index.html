@@ -166,6 +166,10 @@
   }
   .split-pay-row .split-pay-method { flex: 1 1 120px; }
   .split-pay-row .split-pay-currency { width: 64px; }
+  .split-pay-row .split-pay-currency-fixed {
+    width: 64px; text-align: center; background: var(--surface2); color: var(--muted);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px;
+  }
   .split-pay-row .split-pay-amount { width: 90px; }
   .split-pay-row .split-pay-eq { font-size: 10px; color: var(--muted); width: 100%; margin: -4px 0 2px 2px; }
   .split-pay-row .split-pay-remove {
@@ -1282,7 +1286,39 @@ async function fetchBcvRate() {
   }
 }
 const BASE_STATIONS = ["Parrilla", "Fritos", "Bebidas", "Postres"];
-const PAYMENT_METHODS = ["Efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
+const PAYMENT_METHODS = ["Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
+// Moneda(s) en la que se puede cobrar cada método. "Efectivo" (Bs), "Pago móvil",
+// "Tarjeta débito" y "Transferencia" solo se cobran en bolívares; "Dólar efectivo" es
+// exclusivamente para cobros en dólares físicos; solo la tarjeta de crédito admite elegir
+// entre Bs y US$ según cómo pague el cliente.
+const PAYMENT_METHOD_CURRENCIES = {
+  "Efectivo": ["Bs"],
+  "Dólar efectivo": ["USD"],
+  "Tarjeta débito": ["Bs"],
+  "Tarjeta crédito": ["Bs", "USD"],
+  "Pago móvil": ["Bs"],
+  "Transferencia": ["Bs"],
+  "Otros": ["Bs", "USD"]
+};
+// Sin tasa BCV no hay forma de convertir Bs a US$, así que todo queda en dólares.
+function currenciesForMethod(method) {
+  if (!bcvRate) return ["USD"];
+  return PAYMENT_METHOD_CURRENCIES[method] || ["Bs", "USD"];
+}
+function newSplitLine(method) {
+  const m = method || PAYMENT_METHODS[0];
+  return { method: m, currency: currenciesForMethod(m)[0], amount: "" };
+}
+// HTML del control de moneda de una línea de pago mixto: si el método solo admite una
+// moneda (ej. Pago móvil → Bs, Dólar efectivo → US$) se muestra fija, sin selector, para
+// que no se pueda elegir la moneda equivocada; solo Tarjeta crédito (y Otros) deja elegir.
+function splitCurrencyControlHtml(line) {
+  const opts = currenciesForMethod(line.method);
+  if (opts.length <= 1) {
+    return bcvRate ? `<span class="split-pay-currency-fixed">${opts[0] === "Bs" ? "Bs" : "US$"}</span>` : "";
+  }
+  return `<select class="split-pay-currency">${opts.map((c) => `<option value="${c}"${line.currency === c ? " selected" : ""}>${c === "USD" ? "US$" : "Bs"}</option>`).join("")}</select>`;
+}
 const STATUS_LABEL = ["Pendiente", "En preparación", "Listo", "Entregado"];
 // Sugerencias de submenú para el admin al crear productos (además de las que ya existan en el menú)
 const SUGGESTED_CATEGORIES = [
@@ -1404,7 +1440,7 @@ const INVENTORY_SEED = [
   { name: "Detergente", category: "Limpieza", unit: "u", min: 5 },
   { name: "Guantes desechables", category: "Limpieza", unit: "cajas", min: 5 }
 ];
-const PAYMENT_METHODS_SEED = ["Efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
+const PAYMENT_METHODS_SEED = ["Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
 
 document.getElementById("setup-toggle-btn").addEventListener("click", () => {
   const box = document.getElementById("setup-box");
@@ -3631,14 +3667,14 @@ function renderCajaDetalle() {
   document.getElementById("caja-split-toggle-btn").addEventListener("click", () => {
     cajaSplitMode = !cajaSplitMode;
     if (cajaSplitMode && !cajaSplitLines.length) {
-      cajaSplitLines = [{ method: PAYMENT_METHODS[0], currency: "USD", amount: "" }];
+      cajaSplitLines = [newSplitLine()];
     }
     renderCajaDetalle();
   });
   if (cajaSplitMode) {
     renderCajaSplitRows();
     document.getElementById("caja-split-add-btn").addEventListener("click", () => {
-      cajaSplitLines.push({ method: PAYMENT_METHODS[0], currency: "USD", amount: "" });
+      cajaSplitLines.push(newSplitLine());
       renderCajaSplitRows();
     });
   }
@@ -3675,7 +3711,7 @@ function renderCajaSplitRows() {
   wrap.innerHTML = cajaSplitLines.map((line, idx) => `
     <div class="split-pay-row" data-idx="${idx}">
       <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
-      ${bcvRate ? `<select class="split-pay-currency"><option value="USD"${line.currency === "USD" ? " selected" : ""}>US$</option><option value="Bs"${line.currency === "Bs" ? " selected" : ""}>Bs</option></select>` : ""}
+      ${splitCurrencyControlHtml(line)}
       <input type="number" class="split-pay-amount" min="0" step="0.01" placeholder="0.00" value="${line.amount || ""}" />
       <button type="button" class="split-pay-remove" title="Quitar">✕</button>
     </div>
@@ -3683,8 +3719,11 @@ function renderCajaSplitRows() {
   wrap.querySelectorAll(".split-pay-row").forEach((row) => {
     const idx = Number(row.dataset.idx);
     row.querySelector(".split-pay-method").addEventListener("change", (ev) => {
-      cajaSplitLines[idx].method = ev.target.value;
-      updateCajaCobrarState();
+      const line = cajaSplitLines[idx];
+      line.method = ev.target.value;
+      const opts = currenciesForMethod(line.method);
+      if (!opts.includes(line.currency)) line.currency = opts[0];
+      renderCajaSplitRows();
     });
     const curSel = row.querySelector(".split-pay-currency");
     if (curSel) curSel.addEventListener("change", (ev) => {
@@ -3697,7 +3736,7 @@ function renderCajaSplitRows() {
     });
     row.querySelector(".split-pay-remove").addEventListener("click", () => {
       cajaSplitLines.splice(idx, 1);
-      if (!cajaSplitLines.length) cajaSplitLines.push({ method: PAYMENT_METHODS[0], currency: "USD", amount: "" });
+      if (!cajaSplitLines.length) cajaSplitLines.push(newSplitLine());
       renderCajaSplitRows();
       updateCajaCobrarState();
     });
@@ -3841,7 +3880,7 @@ function renderQuickSaleSplitRows() {
   wrap.innerHTML = qsSplitLines.map((line, idx) => `
     <div class="split-pay-row" data-idx="${idx}">
       <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
-      ${bcvRate ? `<select class="split-pay-currency"><option value="USD"${line.currency === "USD" ? " selected" : ""}>US$</option><option value="Bs"${line.currency === "Bs" ? " selected" : ""}>Bs</option></select>` : ""}
+      ${splitCurrencyControlHtml(line)}
       <input type="number" class="split-pay-amount" min="0" step="0.01" placeholder="0.00" value="${line.amount || ""}" />
       <button type="button" class="split-pay-remove" title="Quitar">✕</button>
     </div>
@@ -3849,8 +3888,11 @@ function renderQuickSaleSplitRows() {
   wrap.querySelectorAll(".split-pay-row").forEach((row) => {
     const idx = Number(row.dataset.idx);
     row.querySelector(".split-pay-method").addEventListener("change", (ev) => {
-      qsSplitLines[idx].method = ev.target.value;
-      updateQuickSaleCobrarState();
+      const line = qsSplitLines[idx];
+      line.method = ev.target.value;
+      const opts = currenciesForMethod(line.method);
+      if (!opts.includes(line.currency)) line.currency = opts[0];
+      renderQuickSaleSplitRows();
     });
     const curSel = row.querySelector(".split-pay-currency");
     if (curSel) curSel.addEventListener("change", (ev) => {
@@ -3863,7 +3905,7 @@ function renderQuickSaleSplitRows() {
     });
     row.querySelector(".split-pay-remove").addEventListener("click", () => {
       qsSplitLines.splice(idx, 1);
-      if (!qsSplitLines.length) qsSplitLines.push({ method: PAYMENT_METHODS[0], currency: "USD", amount: "" });
+      if (!qsSplitLines.length) qsSplitLines.push(newSplitLine());
       renderQuickSaleSplitRows();
       updateQuickSaleCobrarState();
     });
@@ -3893,7 +3935,7 @@ document.getElementById("quick-sale-overlay").addEventListener("click", (ev) => 
 document.getElementById("qs-split-toggle-btn").addEventListener("click", () => {
   qsSplitMode = !qsSplitMode;
   if (qsSplitMode && !qsSplitLines.length) {
-    qsSplitLines = [{ method: PAYMENT_METHODS[0], currency: "USD", amount: "" }];
+    qsSplitLines = [newSplitLine()];
   }
   document.getElementById("qs-split-toggle-btn").textContent = qsSplitMode ? "Un solo método" : "➗ Pago mixto";
   renderQuickSale();
