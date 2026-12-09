@@ -3480,6 +3480,24 @@ function splitMethodSummary(lines) {
   const methods = [...new Set(lines.map((l) => l.method))];
   return methods.join(" + ") || "Mixto";
 }
+// Texto/estado del indicador "Cobrado: ... de ... — falta ...", compartido entre Caja y
+// Venta directa. Si hay tasa BCV, agrega el equivalente en Bs de lo que falta por cobrar:
+// la cajera suele cobrar en Bs (pago móvil, tarjeta, efectivo Bs) y necesita saber cuántos
+// Bs le faltan por cobrar, no solo el monto en US$ (ej: total $34, pagan 20.000 Bs + el
+// resto en efectivo Bs — debe ver cuántos Bs son ese resto).
+function splitPayStatus(paid, total) {
+  const matches = Math.abs(paid - total) < 0.01;
+  if (matches) {
+    return { matches, className: "split-pay-status ok", text: `Cobrado: ${money(paid)} de ${money(total)} ✓` };
+  }
+  const remaining = Math.max(0, total - paid);
+  const remainingBs = bcvRate ? ` (≈ Bs ${formatBs(remaining * bcvRate)})` : "";
+  return {
+    matches,
+    className: "split-pay-status warn",
+    text: `Cobrado: ${money(paid)} de ${money(total)} — falta ${money(remaining)}${remainingBs}`
+  };
+}
 // Calcula cuánto se cobró por cada método (sumando el equivalente en US$ de cada
 // línea), para que el resumen de Ventas y el Corte Z sigan siendo exactos aunque
 // haya pagos mixtos. rows son documentos de la colección "payments".
@@ -3696,14 +3714,12 @@ function updateCajaCobrarState() {
   const total = cajaCurrentTotal();
   const paid = splitLinesTotalUSD(cajaSplitLines);
   const statusEl = document.getElementById("caja-split-status");
-  const matches = Math.abs(paid - total) < 0.01;
+  const st = splitPayStatus(paid, total);
   if (statusEl) {
-    statusEl.className = "split-pay-status " + (matches ? "ok" : "warn");
-    statusEl.textContent = matches
-      ? `Cobrado: ${money(paid)} de ${money(total)} ✓`
-      : `Cobrado: ${money(paid)} de ${money(total)} — falta ${money(Math.max(0, total - paid))}`;
+    statusEl.className = st.className;
+    statusEl.textContent = st.text;
   }
-  cobrarBtn.disabled = !matches;
+  cobrarBtn.disabled = !st.matches;
 }
 
 // ---------------- Venta directa (sin mesa) ----------------
@@ -3862,14 +3878,12 @@ function updateQuickSaleCobrarState() {
   const total = subtotal + subtotal * TAX_RATE;
   const paid = splitLinesTotalUSD(qsSplitLines);
   const statusEl = document.getElementById("qs-split-status");
-  const matches = Math.abs(paid - total) < 0.01;
+  const st = splitPayStatus(paid, total);
   if (statusEl) {
-    statusEl.className = "split-pay-status " + (matches ? "ok" : "warn");
-    statusEl.textContent = matches
-      ? `Cobrado: ${money(paid)} de ${money(total)} ✓`
-      : `Cobrado: ${money(paid)} de ${money(total)} — falta ${money(Math.max(0, total - paid))}`;
+    statusEl.className = st.className;
+    statusEl.textContent = st.text;
   }
-  cobrarBtn.disabled = !matches;
+  cobrarBtn.disabled = !st.matches;
 }
 document.getElementById("quick-sale-open-btn").addEventListener("click", openQuickSale);
 document.getElementById("qs-cancel-btn").addEventListener("click", closeQuickSale);
