@@ -1290,13 +1290,13 @@ async function shareOrPrintText(text, title) {
   return false;
 }
 const TAX_RATE = 0.16;
-// Los precios de los productos ya incluyen el IVA (16%): lo que se suma de cada línea
-// (qty*price) ES el total a pagar. El IVA no se suma encima; se desglosa a partir de ese
-// total (subtotal = total / 1.16, iva = total - subtotal) solo para mostrarlo en la factura.
+// El precio cargado en cada producto es el precio SIN IVA (como la "BI G" de una factura
+// fiscal venezolana). El IVA (16%) se calcula sobre la suma de esos precios y se suma
+// encima para llegar al total a cobrar: Subtotal + IVA = Total.
 function computeTotals(items) {
-  const total = (items || []).reduce((s, l) => s + l.qty * l.price, 0);
-  const subtotal = total / (1 + TAX_RATE);
-  const tax = total - subtotal;
+  const subtotal = (items || []).reduce((s, l) => s + l.qty * l.price, 0);
+  const tax = subtotal * TAX_RATE;
+  const total = subtotal + tax;
   return { subtotal, tax, total };
 }
 
