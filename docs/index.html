@@ -882,6 +882,10 @@
       <div style="display:flex; gap:8px; margin-top:14px;">
         <button type="button" class="btn" id="report-print-btn">🖨️ Guardar / Imprimir PDF</button>
       </div>
+      <div id="report-printer-chips" class="methods-grid" style="display:none; margin:8px 0 0;"></div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button type="button" class="btn secondary" id="report-tickera-btn">📠 Imprimir en tickera</button>
+      </div>
       <div style="display:flex; gap:8px; margin-top:10px;">
         <button type="button" class="btn secondary" id="reports-close-btn">Cerrar</button>
       </div>
@@ -2586,6 +2590,37 @@ function buildReportContentHtml(dateObj, rows) {
     <div class="factura-disclaimer">Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.</div>
   `;
 }
+// Versión en texto plano del mismo Corte Z, para mandarla a la tickera física
+// (vía la app puente instalada en la tablet, ej. RawBT) con "Imprimir en tickera".
+function buildReportTextVersion(dateObj, rows) {
+  const restaurantName = restaurantConfig.name || "Restaurant ERP";
+  const dateStr = dateObj.toLocaleDateString("es-VE", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const genAt = new Date().toLocaleString("es-VE");
+  const total = rows.reduce((s, r) => s + (r.amount || 0), 0);
+  const subtotal = rows.reduce((s, r) => s + (r.subtotal || 0), 0);
+  const tax = rows.reduce((s, r) => s + (r.tax || 0), 0);
+  const byMethod = {};
+  rows.forEach((r) => {
+    const m = r.method || "Otro";
+    byMethod[m] = (byMethod[m] || 0) + (r.amount || 0);
+  });
+  let txt = `${restaurantName}\n`;
+  if (restaurantConfig.rif) txt += `RIF: ${restaurantConfig.rif}\n`;
+  if (restaurantConfig.address) txt += `${restaurantConfig.address}\n`;
+  txt += `--------------------------------\n`;
+  txt += `CIERRE DE CAJA · CORTE Z\n`;
+  txt += `Día: ${dateStr}\nGenerado: ${genAt}\n`;
+  txt += `--------------------------------\n`;
+  txt += `Cantidad de ventas: ${rows.length}\n`;
+  txt += `Subtotal: ${money(subtotal)}\nIVA: ${money(tax)}\n`;
+  txt += `TOTAL DEL DÍA: ${money(total)}\n`;
+  txt += `--------------------------------\n`;
+  txt += `Por método de pago:\n`;
+  txt += Object.entries(byMethod).sort((a, b) => b[1] - a[1])
+    .map(([m, v]) => `${m}: ${money(v)}`).join("\n") || "Sin ventas registradas";
+  return txt;
+}
+let lastReportText = "";
 async function loadAndRenderReport() {
   const dateVal = document.getElementById("report-date").value;
   const dateObj = dateVal ? new Date(dateVal + "T00:00:00") : new Date();
@@ -2602,9 +2637,40 @@ async function loadAndRenderReport() {
     const snap = await getDocs(q);
     const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     contentEl.innerHTML = buildReportContentHtml(dateObj, rows);
+    lastReportText = buildReportTextVersion(dateObj, rows);
+    renderReportPrinterChips();
   } catch (e) {
     contentEl.innerHTML = `<div class="empty-note">No se pudo cargar: ${e.message || e.code}</div>`;
+    lastReportText = "";
   }
+}
+// Igual que en Factura: si hay 2+ tickeras tipo "factura" registradas, deja elegir
+// a cuál va el reporte (se recuerda en este dispositivo). Con 0 o 1 no hace falta elegir.
+let selectedReportPrinter = null;
+function renderReportPrinterChips() {
+  const facturaPrinters = printers.filter((p) => p.type === "factura");
+  const el = document.getElementById("report-printer-chips");
+  if (facturaPrinters.length < 2) {
+    el.style.display = "none";
+    el.innerHTML = "";
+    selectedReportPrinter = facturaPrinters[0] ? facturaPrinters[0].name : null;
+    return;
+  }
+  let saved = null;
+  try { saved = localStorage.getItem("reportPrinterName"); } catch (e) {}
+  if (!facturaPrinters.some((p) => p.name === saved)) saved = facturaPrinters[0].name;
+  selectedReportPrinter = saved;
+  el.innerHTML = facturaPrinters.map((p) =>
+    `<div class="method-chip${p.name === saved ? " active" : ""}" data-name="${p.name}">${p.name}</div>`
+  ).join("");
+  el.style.display = "grid";
+  el.querySelectorAll(".method-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      selectedReportPrinter = chip.dataset.name;
+      try { localStorage.setItem("reportPrinterName", selectedReportPrinter); } catch (e) {}
+      el.querySelectorAll(".method-chip").forEach((c) => c.classList.toggle("active", c === chip));
+    });
+  });
 }
 document.getElementById("reports-btn").addEventListener("click", () => {
   document.getElementById("reports-overlay").style.display = "flex";
@@ -2620,6 +2686,11 @@ document.getElementById("reports-overlay").addEventListener("click", (ev) => {
 });
 document.getElementById("report-print-btn").addEventListener("click", () => {
   window.print();
+});
+document.getElementById("report-tickera-btn").addEventListener("click", () => {
+  if (!lastReportText) return;
+  const text = selectedReportPrinter ? `(Imprimir en: ${selectedReportPrinter})\n${lastReportText}` : lastReportText;
+  shareOrPrintText(text, selectedReportPrinter ? `Corte Z — ${selectedReportPrinter}` : "Corte Z");
 });
 
 // ---------------- Admin: Insumos (inventario) y registro de compras ----------------
