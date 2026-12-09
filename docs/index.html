@@ -629,7 +629,10 @@
       <div class="view" id="view-caja">
         <div class="caja-layout">
           <div class="cuentas-col">
-            <h2>Cuentas por cobrar</h2>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <h2 style="margin:0;">Cuentas por cobrar</h2>
+              <button type="button" class="btn secondary" id="quick-sale-open-btn" style="width:auto; padding:8px 14px; font-size:13px;">🛍️ Venta directa</button>
+            </div>
             <div id="cuentas-list"></div>
           </div>
           <div class="detalle-col" id="caja-detalle">
@@ -1026,6 +1029,29 @@
         <button class="btn" type="button" id="close-pin-confirm-btn">Cerrar mesa</button>
       </div>
       <div class="err" id="close-pin-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="quick-sale-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:480px;">
+      <h3>🛍️ Venta directa</h3>
+      <div class="hint">Para un cliente que no va a ocupar mesa: cobra de una vez, sin pasar por cocina.</div>
+      <div class="cat-grid" id="qs-category-chips"></div>
+      <div class="menu-grid" id="qs-menu-list" style="max-height:220px; overflow-y:auto;"></div>
+      <hr class="div" style="margin:10px 0;" />
+      <div id="qs-order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
+      <div class="totals-row"><span>Subtotal</span><span id="qs-subtotal">$0.00</span></div>
+      <div class="totals-row"><span>IVA (16%)</span><span id="qs-tax">$0.00</span></div>
+      <div class="totals-row total"><span>Total</span><span id="qs-total">$0.00</span></div>
+      <div class="totals-row" id="qs-total-bs-row" style="display:none; justify-content:flex-end;">
+        <span id="qs-total-bs" class="bs-sub"></span>
+      </div>
+      <div style="height:8px;"></div>
+      <div style="font-size:12px; color:var(--muted);">Método de pago</div>
+      <div class="methods-grid" id="qs-method-chips"></div>
+      <button class="btn" type="button" id="qs-cobrar-btn" style="margin-top:10px;" disabled>Cobrar</button>
+      <button class="btn secondary" type="button" id="qs-cancel-btn" style="margin-top:8px;">Cancelar</button>
+      <div class="err" id="qs-error" style="display:none; margin-top:10px;"></div>
     </div>
   </div>
 
@@ -3490,6 +3516,143 @@ function renderCajaDetalle() {
     renderCajaDetalle();
   });
 }
+
+// ---------------- Venta directa (sin mesa) ----------------
+// Para un cliente que compra un producto y no se va a sentar: se cobra de una vez,
+// sin pasar por el flujo de mesa → cocina → caja.
+let quickSaleItems = [];
+let quickSaleCategory = null;
+let quickSaleMethod = PAYMENT_METHODS[0];
+
+function openQuickSale() {
+  quickSaleItems = [];
+  quickSaleMethod = PAYMENT_METHODS[0];
+  const categories = [...new Set(menu.map((m) => m.category))];
+  quickSaleCategory = categories[0] || null;
+  document.getElementById("qs-error").style.display = "none";
+  renderQuickSale();
+  document.getElementById("quick-sale-overlay").style.display = "flex";
+}
+function closeQuickSale() {
+  document.getElementById("quick-sale-overlay").style.display = "none";
+}
+function addQuickSaleItem(item) {
+  const idx = quickSaleItems.findIndex((l) => l.name === item.name);
+  if (idx >= 0) quickSaleItems[idx] = { ...quickSaleItems[idx], qty: quickSaleItems[idx].qty + 1 };
+  else quickSaleItems.push({ name: item.name, qty: 1, price: item.price, description: item.description || "" });
+  renderQuickSale();
+}
+function removeQuickSaleLine(idx) {
+  quickSaleItems.splice(idx, 1);
+  renderQuickSale();
+}
+function renderQuickSale() {
+  const categories = [...new Set(menu.map((m) => m.category))];
+  const chipsEl = document.getElementById("qs-category-chips");
+  chipsEl.innerHTML = "";
+  categories.forEach((cat) => {
+    const count = menu.filter((m) => m.category === cat).length;
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "cat-chip" + (cat === quickSaleCategory ? " active" : "");
+    chip.style.background = catColor(cat, categories);
+    chip.innerHTML = `<span class="ic">${catIcon(cat)}</span><span>${cat}</span><span class="ct">${count}</span>`;
+    chip.addEventListener("click", () => { quickSaleCategory = cat; renderQuickSale(); });
+    chipsEl.appendChild(chip);
+  });
+
+  const grid = document.getElementById("qs-menu-list");
+  grid.innerHTML = "";
+  menu.filter((m) => m.category === quickSaleCategory).forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "menu-card";
+    card.innerHTML = `
+      <div class="thumb${item.image ? "" : " noimg"}">
+        ${item.image ? `<img src="${item.image}" alt="" loading="lazy" />` : ""}
+        <div class="thumb-fallback">${catFallbackEmoji(item)}</div>
+        ${item.isCombo ? `<div class="combo-badge">COMBO</div>` : ""}
+      </div>
+      <div class="plus">+</div>
+      <div class="info">
+        <div class="nm">${item.name}</div>
+        <div class="pr">${money(item.price)}</div>
+      </div>
+    `;
+    card.addEventListener("click", () => addQuickSaleItem(item));
+    grid.appendChild(card);
+  });
+
+  const linesEl = document.getElementById("qs-order-lines");
+  if (!quickSaleItems.length) {
+    linesEl.innerHTML = '<div class="empty-note">Sin ítems todavía.</div>';
+  } else {
+    linesEl.innerHTML = "";
+    quickSaleItems.forEach((line, idx) => {
+      const row = document.createElement("div");
+      row.className = "order-line";
+      row.innerHTML = `
+        <div class="ol-main">
+          <span>${line.qty}× ${line.name}</span>
+          <span>${money(line.qty * line.price)} <span class="rm">✕</span></span>
+        </div>
+      `;
+      row.querySelector(".rm").addEventListener("click", () => removeQuickSaleLine(idx));
+      linesEl.appendChild(row);
+    });
+  }
+  const subtotal = quickSaleItems.reduce((s, l) => s + l.qty * l.price, 0);
+  const tax = subtotal * TAX_RATE;
+  const total = subtotal + tax;
+  document.getElementById("qs-subtotal").textContent = money(subtotal);
+  document.getElementById("qs-tax").textContent = money(tax);
+  document.getElementById("qs-total").textContent = money(total);
+  const bsRow = document.getElementById("qs-total-bs-row");
+  if (bcvRate) {
+    document.getElementById("qs-total-bs").textContent = "≈ Bs " + formatBs(total * bcvRate);
+    bsRow.style.display = "flex";
+  } else {
+    bsRow.style.display = "none";
+  }
+
+  const methodsEl = document.getElementById("qs-method-chips");
+  methodsEl.innerHTML = PAYMENT_METHODS.map((m) => `
+    <div class="method-chip${m === quickSaleMethod ? " active" : ""}" data-method="${m}">${m}</div>
+  `).join("");
+  methodsEl.querySelectorAll(".method-chip").forEach((chip) => {
+    chip.addEventListener("click", () => { quickSaleMethod = chip.dataset.method; renderQuickSale(); });
+  });
+
+  document.getElementById("qs-cobrar-btn").disabled = quickSaleItems.length === 0;
+}
+document.getElementById("quick-sale-open-btn").addEventListener("click", openQuickSale);
+document.getElementById("qs-cancel-btn").addEventListener("click", closeQuickSale);
+document.getElementById("quick-sale-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "quick-sale-overlay") closeQuickSale();
+});
+document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
+  if (!quickSaleItems.length) return;
+  const subtotal = quickSaleItems.reduce((s, l) => s + l.qty * l.price, 0);
+  const tax = subtotal * TAX_RATE;
+  const total = subtotal + tax;
+  try {
+    const paymentRef = await addDoc(collection(db, "payments"), {
+      tableId: null, tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, amount: total,
+      method: quickSaleMethod, bcvRate: bcvRate || null, createdAt: serverTimestamp()
+    });
+    lastInvoice = {
+      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, total, method: quickSaleMethod, bcvRate,
+      paidAt: new Date(),
+      cashier: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
+    };
+    closeQuickSale();
+    openFacturaModal(lastInvoice);
+  } catch (e) {
+    const errEl = document.getElementById("qs-error");
+    errEl.textContent = "No se pudo cobrar: " + (e.message || e.code);
+    errEl.style.display = "block";
+  }
+});
 
 // ---------------- Factura ----------------
 let lastFacturaText = "";
