@@ -379,8 +379,11 @@
   .tickets-wrap { display: flex; flex-wrap: wrap; gap: 10px; }
   .tickets-wrap .empty-note { padding: 6px 2px; }
   @media (min-width: 860px) {
-    .cocina-layout { flex-direction: row; align-items: flex-start; }
-    .station-col { flex: 1; min-width: 220px; }
+    /* flex-wrap: en PC/web, si hay muchas categorías (estaciones) no caben todas en una
+       sola fila de 220px mínimo cada una; que pasen a la fila de abajo en vez de salirse
+       de la pantalla y obligar a desplazar con la barra horizontal. */
+    .cocina-layout { flex-direction: row; align-items: flex-start; flex-wrap: wrap; }
+    .station-col { flex: 1 1 220px; min-width: 220px; }
   }
   .ticket {
     position: relative; overflow: hidden; border-radius: 14px; padding: 12px 14px 12px 16px;
