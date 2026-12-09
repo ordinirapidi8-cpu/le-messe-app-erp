@@ -158,6 +158,14 @@
   .move-table-row:active { transform: scale(.98); }
   .move-table-row .mtr-label { font-weight: 700; font-size: 13.5px; }
   .move-table-row .mtr-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  /* ---------- Dividir cuenta (cada comensal paga lo suyo) ---------- */
+  .split-bill-item-row {
+    display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--border); cursor: pointer;
+  }
+  .split-bill-item-row:last-child { border-bottom: none; }
+  .split-bill-item-row input[type="checkbox"] { width: 18px; height: 18px; flex: none; }
+  .split-bill-item-row .sbi-name { flex: 1; font-size: 13px; }
+  .split-bill-item-row .sbi-price { font-size: 13px; color: var(--muted); }
   /* ---------- Pago mixto (varios métodos/monedas en una sola cuenta) ---------- */
   .split-pay-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
   .split-pay-row select, .split-pay-row input {
@@ -1055,6 +1063,16 @@
         <button class="btn" type="button" id="close-pin-confirm-btn">Cerrar mesa</button>
       </div>
       <div class="err" id="close-pin-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="split-bill-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:420px;">
+      <h3>🧾 Dividir cuenta</h3>
+      <div class="hint" id="split-bill-table-label"></div>
+      <div class="hint" style="margin-top:-6px;">Marca lo que esta persona va a pagar; el resto queda pendiente en la mesa.</div>
+      <div id="split-bill-body"></div>
+      <button class="btn secondary" type="button" id="split-bill-cancel-btn" style="margin-top:8px;">Cerrar</button>
     </div>
   </div>
 
@@ -3576,6 +3594,13 @@ let cajaPaid = false;
 let cajaMethod = PAYMENT_METHODS[0];
 let cajaSplitMode = false;
 let cajaSplitLines = [];
+// Dividir cuenta: cuando varias personas en una misma mesa quieren pagar cada una lo suyo.
+// Se marcan los ítems que corresponden a esa persona y se cobra solo esa parte; el resto
+// de la cuenta sigue abierto en la mesa para cobrarlo después (a la misma persona o a otra).
+let splitBillSelected = new Set(); // lineId de los ítems marcados
+let splitBillMethod = PAYMENT_METHODS[0];
+let splitBillSplitMode = false;
+let splitBillSplitLines = [];
 function cajaCurrentTotal() {
   const items = (cajaOrder && cajaOrder.items) || [];
   const subtotal = items.reduce((s, l) => s + l.qty * l.price, 0);
@@ -3658,6 +3683,7 @@ function renderCajaDetalle() {
 
   el.innerHTML = `
     <h2>Cuenta: ${tableLabel}</h2>
+    ${items.length > 1 ? `<button type="button" class="btn secondary" id="split-bill-open-btn" style="margin-bottom:8px;">🧾 Dividir cuenta</button>` : ""}
     <div style="max-height:180px; overflow-y:auto; margin-bottom:8px;">${linesHtml}</div>
     <hr class="div" />
     <div class="totals-row"><span>Subtotal</span><span>${money(subtotal)}</span></div>
@@ -3677,6 +3703,8 @@ function renderCajaDetalle() {
     </div>
     <button class="btn" id="cobrar-btn">Cobrar ${money(total)}</button>
   `;
+  const splitBillBtn = document.getElementById("split-bill-open-btn");
+  if (splitBillBtn) splitBillBtn.addEventListener("click", openSplitBillModal);
   el.querySelectorAll(".method-chip").forEach((chip) => {
     chip.addEventListener("click", () => { cajaMethod = chip.dataset.method; renderCajaDetalle(); });
   });
@@ -3722,6 +3750,213 @@ function renderCajaDetalle() {
     renderCajaDetalle();
   });
 }
+
+// ---------------- Dividir cuenta (pago individual por comensal) ----------------
+function openSplitBillModal() {
+  if (!cajaOrder || !(cajaOrder.items || []).length) return;
+  splitBillSelected = new Set();
+  splitBillMethod = PAYMENT_METHODS[0];
+  splitBillSplitMode = false;
+  splitBillSplitLines = [];
+  const table = tables.find((t) => t.id === cajaSelected);
+  document.getElementById("split-bill-table-label").textContent = `Mesa: ${table ? table.label : cajaSelected}`;
+  document.getElementById("split-bill-overlay").style.display = "flex";
+  renderSplitBillModal();
+}
+function closeSplitBillModal() {
+  document.getElementById("split-bill-overlay").style.display = "none";
+}
+function splitBillSelectedTotal() {
+  const items = (cajaOrder && cajaOrder.items) || [];
+  const selItems = items.filter((l) => splitBillSelected.has(l.lineId));
+  const subtotal = selItems.reduce((s, l) => s + l.qty * l.price, 0);
+  const tax = subtotal * TAX_RATE;
+  return { selItems, subtotal, tax, total: subtotal + tax };
+}
+function renderSplitBillModal() {
+  const items = (cajaOrder && cajaOrder.items) || [];
+  const { subtotal, tax, total } = splitBillSelectedTotal();
+  const body = document.getElementById("split-bill-body");
+  const methodsHtml = PAYMENT_METHODS.map((m) => `
+    <div class="method-chip${m === splitBillMethod ? " active" : ""}" data-method="${m}">${m}</div>
+  `).join("");
+  body.innerHTML = `
+    <div style="max-height:220px; overflow-y:auto; margin:6px 0 10px;">
+      ${items.map((l) => `
+        <label class="split-bill-item-row">
+          <input type="checkbox" class="split-bill-item-check" data-lineid="${l.lineId}" ${splitBillSelected.has(l.lineId) ? "checked" : ""} />
+          <span class="sbi-name">${l.qty}× ${l.name}</span>
+          <span class="sbi-price">${money(l.qty * l.price)}</span>
+        </label>
+      `).join("")}
+    </div>
+    <hr class="div" />
+    <div class="totals-row"><span>Subtotal</span><span>${money(subtotal)}</span></div>
+    <div class="totals-row"><span>IVA (16%)</span><span>${money(tax)}</span></div>
+    <div class="totals-row total"><span>Total a cobrar</span><span>${money(total)}</span></div>
+    ${bcvRate ? `<div class="totals-row" style="justify-content:flex-end;"><span class="bs-sub">≈ Bs ${formatBs(total * bcvRate)}</span></div>` : ""}
+    <div style="height:8px;"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div style="font-size:12px; color:var(--muted);">Método de pago</div>
+      <button type="button" class="btn secondary" id="split-bill-split-toggle-btn" style="width:auto; padding:4px 10px; font-size:11px;">${splitBillSplitMode ? "Un solo método" : "➗ Pago mixto"}</button>
+    </div>
+    <div class="methods-grid" id="split-bill-methods-grid" style="${splitBillSplitMode ? "display:none;" : ""}">${methodsHtml}</div>
+    <div id="split-bill-split-section" style="${splitBillSplitMode ? "" : "display:none;"}">
+      <div id="split-bill-split-rows"></div>
+      <button type="button" class="split-pay-add-btn" id="split-bill-split-add-btn">+ Agregar método</button>
+      <div class="split-pay-status" id="split-bill-split-status"></div>
+    </div>
+    <div class="err" id="split-bill-error" style="display:none; margin-top:6px;"></div>
+    <button class="btn" id="split-bill-cobrar-btn" style="margin-top:8px;">Cobrar ${money(total)}</button>
+  `;
+  body.querySelectorAll(".split-bill-item-check").forEach((cb) => {
+    cb.addEventListener("change", (ev) => {
+      const id = ev.target.dataset.lineid;
+      if (ev.target.checked) splitBillSelected.add(id); else splitBillSelected.delete(id);
+      renderSplitBillModal();
+    });
+  });
+  body.querySelectorAll(".method-chip").forEach((chip) => {
+    chip.addEventListener("click", () => { splitBillMethod = chip.dataset.method; renderSplitBillModal(); });
+  });
+  document.getElementById("split-bill-split-toggle-btn").addEventListener("click", () => {
+    splitBillSplitMode = !splitBillSplitMode;
+    if (splitBillSplitMode && !splitBillSplitLines.length) {
+      splitBillSplitLines = [newSplitLine()];
+    }
+    renderSplitBillModal();
+  });
+  if (splitBillSplitMode) {
+    renderSplitBillSplitRows();
+    document.getElementById("split-bill-split-add-btn").addEventListener("click", () => {
+      splitBillSplitLines.push(newSplitLine());
+      renderSplitBillSplitRows();
+    });
+  }
+  updateSplitBillCobrarState();
+  document.getElementById("split-bill-cobrar-btn").addEventListener("click", confirmSplitBillPayment);
+}
+function renderSplitBillSplitRows() {
+  const wrap = document.getElementById("split-bill-split-rows");
+  wrap.innerHTML = splitBillSplitLines.map((line, idx) => `
+    <div class="split-pay-row" data-idx="${idx}">
+      <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
+      ${splitCurrencyControlHtml(line)}
+      <input type="text" inputmode="decimal" class="split-pay-amount" placeholder="0.00" value="${line.amount || ""}" />
+      <button type="button" class="split-pay-remove" title="Quitar">✕</button>
+    </div>
+  `).join("");
+  wrap.querySelectorAll(".split-pay-row").forEach((row) => {
+    const idx = Number(row.dataset.idx);
+    row.querySelector(".split-pay-method").addEventListener("change", (ev) => {
+      const line = splitBillSplitLines[idx];
+      line.method = ev.target.value;
+      const opts = currenciesForMethod(line.method);
+      if (!opts.includes(line.currency)) line.currency = opts[0];
+      renderSplitBillSplitRows();
+    });
+    const curSel = row.querySelector(".split-pay-currency");
+    if (curSel) curSel.addEventListener("change", (ev) => {
+      splitBillSplitLines[idx].currency = ev.target.value;
+      updateSplitBillCobrarState();
+    });
+    row.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
+      splitBillSplitLines[idx].amount = sanitizeAmountStr(ev.target.value);
+      updateSplitBillCobrarState();
+    });
+    row.querySelector(".split-pay-remove").addEventListener("click", () => {
+      splitBillSplitLines.splice(idx, 1);
+      if (!splitBillSplitLines.length) splitBillSplitLines.push(newSplitLine());
+      renderSplitBillSplitRows();
+      updateSplitBillCobrarState();
+    });
+  });
+  updateSplitBillCobrarState();
+}
+function updateSplitBillCobrarState() {
+  const cobrarBtn = document.getElementById("split-bill-cobrar-btn");
+  if (!cobrarBtn) return;
+  const { total } = splitBillSelectedTotal();
+  if (!splitBillSelected.size || !(total > 0)) {
+    cobrarBtn.disabled = true;
+    cobrarBtn.textContent = "Marca al menos un ítem";
+    return;
+  }
+  if (!splitBillSplitMode) {
+    cobrarBtn.disabled = false;
+    cobrarBtn.textContent = `Cobrar ${money(total)}`;
+    return;
+  }
+  const paid = splitLinesTotalUSD(splitBillSplitLines);
+  const statusEl = document.getElementById("split-bill-split-status");
+  const st = splitPayStatus(paid, total);
+  if (statusEl) {
+    statusEl.className = st.className;
+    statusEl.textContent = st.text;
+  }
+  cobrarBtn.textContent = `Cobrar ${money(total)}`;
+  cobrarBtn.disabled = !st.matches;
+}
+async function confirmSplitBillPayment() {
+  const tableId = cajaSelected;
+  const table = tables.find((t) => t.id === tableId);
+  const tableLabel = table ? table.label : tableId;
+  const { selItems, subtotal, tax, total } = splitBillSelectedTotal();
+  if (!selItems.length) return;
+  const errEl = document.getElementById("split-bill-error");
+  errEl.style.display = "none";
+  const paymentData = {
+    tableId, tableLabel, items: selItems, subtotal, tax, amount: total,
+    bcvRate: bcvRate || null, createdAt: serverTimestamp(), splitBill: true
+  };
+  if (splitBillSplitMode) {
+    const linesOk = splitBillSplitLines.filter((l) => Number(l.amount) > 0);
+    paymentData.method = splitMethodSummary(linesOk);
+    paymentData.splitPayments = linesOk.map((l) => ({
+      method: l.method, currency: l.currency, amount: Number(l.amount),
+      usdEquivalent: splitLineUsdEquivalent(l)
+    }));
+  } else {
+    paymentData.method = splitBillMethod;
+  }
+  try {
+    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
+    // Solo quitamos de la cuenta los ítems que se acaban de cobrar; el resto de la mesa
+    // sigue pendiente para la próxima persona (o para un cobro normal al final).
+    const selectedIds = new Set(selItems.map((l) => l.lineId));
+    const allItems = (cajaOrder && cajaOrder.items) || [];
+    const remainingItems = allItems.filter((l) => !selectedIds.has(l.lineId));
+    await setDoc(doc(db, "orders", tableId), {
+      tableId, items: remainingItems, status: remainingItems.length ? "enviado" : "cerrado"
+    });
+    if (!remainingItems.length) {
+      await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
+    }
+    const invoice = {
+      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      tableLabel: `${tableLabel} (parte)`, items: selItems, subtotal, tax, total,
+      method: paymentData.method, bcvRate, paidAt: new Date(),
+      splitPayments: paymentData.splitPayments || null,
+      cashier: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
+    };
+    closeSplitBillModal();
+    cajaOrder = { ...(cajaOrder || {}), items: remainingItems };
+    if (!remainingItems.length) {
+      lastInvoice = invoice;
+      cajaPaid = true;
+    }
+    renderCajaDetalle();
+    openFacturaModal(invoice);
+  } catch (e) {
+    errEl.textContent = "No se pudo cobrar: " + (e.message || e.code);
+    errEl.style.display = "block";
+  }
+}
+document.getElementById("split-bill-cancel-btn").addEventListener("click", closeSplitBillModal);
+document.getElementById("split-bill-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "split-bill-overlay") closeSplitBillModal();
+});
+
 function renderCajaSplitRows() {
   const wrap = document.getElementById("caja-split-rows");
   wrap.innerHTML = cajaSplitLines.map((line, idx) => `
