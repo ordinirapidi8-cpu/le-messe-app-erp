@@ -541,16 +541,7 @@
     .view { padding: 20px 24px; }
     .mesas-layout, .caja-layout { flex-wrap: nowrap; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
     .mesas-col { flex: 1 1 100%; min-width: 0; }
-    /* El plano de mesas usa posiciones en % del ancho del canvas: si el canvas se
-       estira a todo lo ancho de una pantalla de PC, las mesas (que no cambian de
-       tamaño) quedan pequeñas y muy separadas entre sí. Se limita su ancho máximo
-       para que se vea compacto, como en celular/tablet, en vez de estirado. */
-    .floor-canvas { height: 560px; max-width: 680px; margin: 0 auto; }
-    .table-cell {
-      width: 100px; height: 100px; margin-left: -50px; margin-top: -50px;
-    }
-    .table-cell .lbl { font-size: 14px; }
-    .table-cell .st { font-size: 11px; }
+    .floor-canvas { height: 560px; }
     .pedido-col { flex: 1 1 100%; min-width: 0; }
     .pedido-body { flex-direction: row; align-items: flex-start; }
     .pedido-menu-area { flex: 1.3 1 auto; min-width: 0; }
@@ -2073,8 +2064,24 @@ function startTableDrag(cell, t, ev) {
   cell.addEventListener("pointerup", up);
 }
 
+// El plano de mesas no tiene un tamaño fijo de cuadro: se calcula según el espacio
+// disponible del cajón (que nunca se achica) y cuántas mesas hay en la zona que se está
+// viendo. Con pocas mesas, cada cuadro crece para aprovechar el espacio; con muchas,
+// se achica lo necesario para que todas quepan cómodas.
+function computeTableCellSize(canvas, count) {
+  const n = Math.max(1, count || 1);
+  const w = canvas.clientWidth || 320;
+  const h = canvas.clientHeight || 320;
+  // Reparte el área del cajón en una cuadrícula aproximada de cols x filas según cuántas
+  // mesas hay, y usa la celda más chica (ancho o alto) como referencia de tamaño.
+  const cols = Math.max(1, Math.ceil(Math.sqrt((n * w) / h)));
+  const rows = Math.max(1, Math.ceil(n / cols));
+  const size = Math.min(w / cols, h / rows) * 0.8;
+  return Math.round(Math.max(56, Math.min(190, size)));
+}
 function renderMesas() {
   const grid = document.getElementById("tables-grid");
+  const canvas = document.getElementById("floor-canvas");
   grid.innerHTML = "";
   const isAdminNow = !!(currentStaff && currentStaff.role === "admin");
   document.getElementById("floor-edit-toggle").style.display = isAdminNow ? "inline-flex" : "none";
@@ -2092,13 +2099,21 @@ function renderMesas() {
     zoneTabsEl.appendChild(tab);
   });
 
-  tables.filter((t) => (t.zone || "Comedor") === selectedZone).forEach((t) => {
+  const zoneTables = tables.filter((t) => (t.zone || "Comedor") === selectedZone);
+  const cellSize = computeTableCellSize(canvas, zoneTables.length);
+  const lblSize = Math.round(Math.max(10.5, Math.min(18, cellSize * 0.145)));
+  const stSize = Math.round(Math.max(9, Math.min(13, cellSize * 0.11)));
+  zoneTables.forEach((t) => {
     const [px, py] = tablePos(t);
     const cell = document.createElement("div");
     cell.className = "table-cell " + tableColorClass(t) + (t.id === selectedTableId ? " selected" : "");
     cell.style.left = px + "%";
     cell.style.top = py + "%";
-    cell.innerHTML = `<div class="lbl">${t.label}</div><div class="st">${elapsedLabel(t)}</div>`;
+    cell.style.width = cellSize + "px";
+    cell.style.height = cellSize + "px";
+    cell.style.marginLeft = (-cellSize / 2) + "px";
+    cell.style.marginTop = (-cellSize / 2) + "px";
+    cell.innerHTML = `<div class="lbl" style="font-size:${lblSize}px;">${t.label}</div><div class="st" style="font-size:${stSize}px;">${elapsedLabel(t)}</div>`;
     if (isAdminNow && floorEditing) {
       cell.addEventListener("pointerdown", (ev) => startTableDrag(cell, t, ev));
       const pill = document.createElement("div");
@@ -4394,6 +4409,17 @@ document.getElementById("factura-tickera-btn").addEventListener("click", () => {
   if (!lastFacturaText) return;
   const text = selectedFacturaPrinter ? `(Imprimir en: ${selectedFacturaPrinter})\n${lastFacturaText}` : lastFacturaText;
   shareOrPrintText(text, selectedFacturaPrinter ? `Factura — ${selectedFacturaPrinter}` : "Factura");
+});
+
+// Si cambia el tamaño de la ventana (ej: PC redimensionada, tablet que rota), recalculamos
+// el tamaño de las mesas del plano para que siga aprovechando el espacio disponible.
+let mesasResizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(mesasResizeTimer);
+  mesasResizeTimer = setTimeout(() => {
+    const canvas = document.getElementById("floor-canvas");
+    if (canvas && canvas.clientWidth) renderMesas();
+  }, 200);
 });
 
 // Registrar el service worker: necesario para que el navegador permita
