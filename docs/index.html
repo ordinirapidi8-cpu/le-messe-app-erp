@@ -304,7 +304,10 @@
   .cat-chip.active { filter: brightness(1.15); box-shadow: 0 0 0 2px var(--light) inset; }
 
   .menu-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px;
+    /* auto-fit (no auto-fill): si hay menos productos que columnas caben, las tarjetas que
+       sí existen se estiran para ocupar todo el ancho en vez de dejar columnas vacías
+       invisibles a la derecha. */
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px;
     max-height: 320px; overflow-y: auto; margin-bottom: 12px; padding-bottom: 4px;
   }
   /* Alto fijo de tarjeta (no "auto" según el contenido): así cada celda de la grilla mide
@@ -570,7 +573,11 @@
     .pedido-col { flex: 1 1 100%; min-width: 0; }
     .pedido-body { flex-direction: row; align-items: flex-start; }
     .pedido-menu-area { flex: 1.3 1 auto; min-width: 0; }
-    .menu-grid { flex: 1 1 auto; max-height: none; }
+    /* En PC/tablet horizontal hay mucho más ancho (y alto) disponible: tarjetas más grandes
+       para que ocupen ese espacio, en vez de quedar angostas con mucho vacío alrededor. */
+    .menu-grid { flex: 1 1 auto; max-height: none; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; align-content: start; }
+    .menu-card { height: 300px; }
+    .thumb { height: 130px; }
     .cat-grid { grid-template-columns: repeat(3, 1fr); }
     .pedido-cart-area {
       flex: 0 0 380px; position: sticky; top: 0; align-self: flex-start;
