@@ -168,6 +168,35 @@
   .config-menu-item .cmi-title { font-weight: 700; }
   .config-menu-item .cmi-sub { font-size: 12px; color: var(--muted); }
   .config-menu-item .cmi-arrow { color: var(--muted); font-size: 18px; }
+  /* ---------- Ventas (reporte) ---------- */
+  .sales-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 10px; }
+  .sales-kpi {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px 6px; text-align: center;
+  }
+  .sales-kpi .skv { font-size: 15px; font-weight: 800; color: var(--light); }
+  .sales-kpi .skl { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .sales-method-row {
+    display: flex; justify-content: space-between; font-size: 12.5px; padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .sales-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 12.5px;
+  }
+  .sales-row .sr-table { font-weight: 700; }
+  .sales-row .sr-when { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .sales-row .sr-amt { font-weight: 800; white-space: nowrap; }
+  /* ---------- Insumos / inventario ---------- */
+  .inv-row {
+    display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  }
+  .inv-row-main { flex: 1 1 140px; min-width: 120px; }
+  .inv-row-name { font-weight: 700; font-size: 13px; }
+  .inv-row-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .inv-badge { font-size: 10.5px; font-weight: 700; border-radius: 8px; padding: 4px 8px; white-space: nowrap; }
+  .inv-badge-ok { background: rgba(60,200,120,.15); color: var(--ok); }
+  .inv-badge-low { background: rgba(255,90,70,.15); color: var(--crit); }
   .mesas-layout.mode-floor .pedido-col { display: none; }
   .mesas-layout.mode-order .mesas-col { display: none; }
   .floor-canvas {
@@ -606,6 +635,22 @@
             </span>
             <span class="cmi-arrow">›</span>
           </button>
+          <button type="button" id="sales-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">📊</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Ventas</span>
+              <span class="cmi-sub">Resumen de ventas por día, semana o mes</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
+          <button type="button" id="inventory-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">📦</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Insumos y compras</span>
+              <span class="cmi-sub">Inventario de ingredientes y registro de compras</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
         </div>
       </div>
     </div>
@@ -703,6 +748,110 @@
         <button class="btn secondary" type="button" id="printers-close-btn">Cerrar</button>
       </div>
       <div class="err" id="printers-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="sales-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:420px;">
+      <h3>📊 Ventas</h3>
+      <div class="hint">Total vendido, cantidad de ventas y desglose por método de pago.</div>
+      <div class="methods-grid" id="sales-range-chips" style="margin-bottom:6px;">
+        <div class="method-chip active" data-range="today">Hoy</div>
+        <div class="method-chip" data-range="yesterday">Ayer</div>
+        <div class="method-chip" data-range="week">Esta semana</div>
+        <div class="method-chip" data-range="month">Este mes</div>
+        <div class="method-chip" data-range="custom">Personalizado</div>
+      </div>
+      <div id="sales-custom-fields" style="display:none; gap:8px; margin-bottom:10px;">
+        <div class="field" style="flex:1; margin-bottom:0;">
+          <label>Desde</label>
+          <input type="date" id="sales-custom-from" />
+        </div>
+        <div class="field" style="flex:1; margin-bottom:0;">
+          <label>Hasta</label>
+          <input type="date" id="sales-custom-to" />
+        </div>
+        <button type="button" class="btn" id="sales-custom-apply-btn" style="flex-shrink:0; align-self:flex-end;">Ver</button>
+      </div>
+      <div id="sales-summary"></div>
+      <hr class="div" style="margin:14px 0 10px;" />
+      <div style="font-weight:700; margin-bottom:8px; font-size:13px;">Historial del período</div>
+      <div id="sales-list" style="max-height:260px; overflow-y:auto;"></div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button type="button" class="btn secondary" id="sales-close-btn">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="inventory-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:420px;">
+      <h3>📦 Insumos y compras</h3>
+      <div class="hint">Controla el stock de ingredientes y productos esenciales, y registra cada compra que hagas.</div>
+      <div class="module-switch" style="margin-bottom:12px;">
+        <button type="button" class="module-btn active" id="inv-switch-stock"><span class="ic">📋</span>Inventario</button>
+        <button type="button" class="module-btn" id="inv-switch-history"><span class="ic">🧾</span>Compras</button>
+      </div>
+      <div id="inv-stock-section">
+        <div id="inventory-list"></div>
+        <hr class="div" style="margin:14px 0 10px;" />
+        <h3 style="margin:0 0 8px; font-size:14px;">+ Agregar insumo</h3>
+        <div class="field">
+          <label>Nombre</label>
+          <input type="text" id="inv-new-name" placeholder="Ej: Carne de res" />
+        </div>
+        <div style="display:flex; gap:8px;">
+          <div class="field" style="flex:1;">
+            <label>Categoría</label>
+            <input type="text" id="inv-new-category" placeholder="Ej: Carnes" />
+          </div>
+          <div class="field" style="width:100px;">
+            <label>Unidad</label>
+            <input type="text" id="inv-new-unit" placeholder="kg, L, u" />
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <div class="field" style="flex:1;">
+            <label>Mínimo</label>
+            <input type="number" id="inv-new-min" placeholder="0" min="0" step="0.01" />
+          </div>
+          <div class="field" style="flex:1;">
+            <label>Stock inicial</label>
+            <input type="number" id="inv-new-stock" placeholder="0" min="0" step="0.01" />
+          </div>
+        </div>
+        <button type="button" class="btn" id="inv-new-save-btn" style="margin-top:6px;">➕ Agregar insumo</button>
+      </div>
+      <div id="inv-history-section" style="display:none;">
+        <div id="purchase-history-list" style="max-height:340px; overflow-y:auto;"></div>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button type="button" class="btn secondary" id="inventory-close-btn">Cerrar</button>
+      </div>
+      <div class="err" id="inventory-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="purchase-modal-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3>🛒 Registrar compra</h3>
+      <div class="hint" id="purchase-modal-item-name"></div>
+      <div class="field">
+        <label>Cantidad comprada</label>
+        <input type="number" id="purchase-qty-input" min="0" step="0.01" placeholder="0" />
+      </div>
+      <div class="field">
+        <label>Costo total (US$)</label>
+        <input type="number" id="purchase-cost-input" min="0" step="0.01" placeholder="0.00" />
+      </div>
+      <div class="field">
+        <label>Proveedor (opcional)</label>
+        <input type="text" id="purchase-supplier-input" placeholder="Ej: Distribuidora Caracas" />
+      </div>
+      <button type="button" class="btn" id="purchase-save-btn">Guardar compra</button>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button type="button" class="btn secondary" id="purchase-cancel-btn">Cancelar</button>
+      </div>
+      <div class="err" id="purchase-error" style="display:none; margin-top:10px;"></div>
     </div>
   </div>
 
@@ -805,7 +954,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc, deleteDoc,
-  addDoc, writeBatch, serverTimestamp, query, orderBy
+  addDoc, writeBatch, serverTimestamp, query, orderBy, where, getDocs, limit, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -1042,6 +1191,7 @@ let tables = [];
 let menu = [];
 let tickets = [];
 let printers = [];
+let inventory = [];
 let selectedTableId = null;
 let selectedCategory = null;
 let draftOrders = {}; // tableId -> [{name, qty, price}]
@@ -1186,6 +1336,10 @@ onAuthStateChanged(auth, async (user) => {
       (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("config-tab-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
+    document.getElementById("sales-btn").style.display =
+      (currentStaff.role === "admin") ? "flex" : "none";
+    document.getElementById("inventory-btn").style.display =
+      (currentStaff.role === "admin") ? "flex" : "none";
     loginScreen.style.display = "none";
     mainShell.style.display = "flex";
     startListeners();
@@ -1238,6 +1392,12 @@ function startListeners() {
     printers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (document.getElementById("printers-overlay").style.display === "flex") {
       renderPrintersManageList();
+    }
+  }));
+  unsubs.push(onSnapshot(collection(db, "inventory"), (snap) => {
+    inventory = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (document.getElementById("inventory-overlay").style.display === "flex") {
+      renderInventoryList();
     }
   }));
 }
@@ -2239,6 +2399,276 @@ document.getElementById("pr-new-save-btn").addEventListener("click", async () =>
     document.getElementById("pr-new-ip").value = "";
   } catch (e) {
     showPrintersError(e);
+  }
+});
+
+// ---------------- Admin: Ventas (reporte de /payments) ----------------
+function startOfLocalDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function endOfLocalDay(d) { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; }
+let salesRangeMode = "today";
+let salesCustomFrom = null, salesCustomTo = null;
+function salesRangeDates(mode) {
+  const now = new Date();
+  if (mode === "yesterday") {
+    const y = new Date(now); y.setDate(y.getDate() - 1);
+    return [startOfLocalDay(y), endOfLocalDay(y)];
+  }
+  if (mode === "week") {
+    const start = new Date(now);
+    const diff = (start.getDay() + 6) % 7; // lunes como inicio de semana
+    start.setDate(start.getDate() - diff);
+    return [startOfLocalDay(start), endOfLocalDay(now)];
+  }
+  if (mode === "month") {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    return [startOfLocalDay(start), endOfLocalDay(now)];
+  }
+  if (mode === "custom" && salesCustomFrom && salesCustomTo) {
+    return [startOfLocalDay(new Date(salesCustomFrom + "T00:00:00")), endOfLocalDay(new Date(salesCustomTo + "T00:00:00"))];
+  }
+  return [startOfLocalDay(now), endOfLocalDay(now)]; // "today" y cualquier otro caso
+}
+function renderSalesSummary(rows) {
+  const total = rows.reduce((s, r) => s + (r.amount || 0), 0);
+  const count = rows.length;
+  const avg = count ? total / count : 0;
+  const byMethod = {};
+  rows.forEach((r) => {
+    const m = r.method || "Otro";
+    byMethod[m] = (byMethod[m] || 0) + (r.amount || 0);
+  });
+  const methodRows = Object.entries(byMethod).sort((a, b) => b[1] - a[1])
+    .map(([m, v]) => `<div class="sales-method-row"><span>${m}</span><span>${money(v)}</span></div>`).join("");
+  document.getElementById("sales-summary").innerHTML = `
+    <div class="sales-kpis">
+      <div class="sales-kpi"><div class="skv">${money(total)}</div><div class="skl">Total vendido</div></div>
+      <div class="sales-kpi"><div class="skv">${count}</div><div class="skl">Ventas</div></div>
+      <div class="sales-kpi"><div class="skv">${money(avg)}</div><div class="skl">Ticket prom.</div></div>
+    </div>
+    ${methodRows ? `<div style="font-size:11.5px; color:var(--muted); margin-bottom:2px;">Por método de pago</div>${methodRows}` : ""}
+  `;
+}
+function renderSalesList(rows) {
+  const listEl = document.getElementById("sales-list");
+  if (!rows.length) {
+    listEl.innerHTML = '<div class="empty-note">No hay ventas en este período.</div>';
+    return;
+  }
+  listEl.innerHTML = rows.map((r) => {
+    const when = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate() : new Date();
+    const whenStr = when.toLocaleDateString("es-VE") + " " + when.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
+    return `
+      <div class="sales-row">
+        <div>
+          <div class="sr-table">${r.tableLabel || "-"}</div>
+          <div class="sr-when">${whenStr} · ${r.method || "-"}</div>
+        </div>
+        <div class="sr-amt">${money(r.amount || 0)}</div>
+      </div>
+    `;
+  }).join("");
+}
+async function loadAndRenderSales() {
+  const [from, to] = salesRangeDates(salesRangeMode);
+  const summaryEl = document.getElementById("sales-summary");
+  const listEl = document.getElementById("sales-list");
+  summaryEl.innerHTML = '<div class="empty-note">Cargando…</div>';
+  listEl.innerHTML = "";
+  try {
+    const q = query(
+      collection(db, "payments"),
+      where("createdAt", ">=", from), where("createdAt", "<=", to),
+      orderBy("createdAt", "desc")
+    );
+    const snap = await getDocs(q);
+    const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderSalesSummary(rows);
+    renderSalesList(rows);
+  } catch (e) {
+    summaryEl.innerHTML = `<div class="empty-note">No se pudo cargar: ${e.message || e.code}</div>`;
+  }
+}
+document.getElementById("sales-btn").addEventListener("click", () => {
+  document.getElementById("sales-overlay").style.display = "flex";
+  loadAndRenderSales();
+});
+document.getElementById("sales-close-btn").addEventListener("click", () => {
+  document.getElementById("sales-overlay").style.display = "none";
+});
+document.getElementById("sales-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "sales-overlay") document.getElementById("sales-overlay").style.display = "none";
+});
+document.querySelectorAll("#sales-range-chips .method-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll("#sales-range-chips .method-chip").forEach((c) => c.classList.toggle("active", c === chip));
+    salesRangeMode = chip.dataset.range;
+    document.getElementById("sales-custom-fields").style.display = salesRangeMode === "custom" ? "flex" : "none";
+    if (salesRangeMode !== "custom") loadAndRenderSales();
+  });
+});
+document.getElementById("sales-custom-apply-btn").addEventListener("click", () => {
+  salesCustomFrom = document.getElementById("sales-custom-from").value;
+  salesCustomTo = document.getElementById("sales-custom-to").value;
+  if (!salesCustomFrom || !salesCustomTo) return;
+  loadAndRenderSales();
+});
+
+// ---------------- Admin: Insumos (inventario) y registro de compras ----------------
+function showInventoryError(e) {
+  const errEl = document.getElementById("inventory-error");
+  errEl.textContent = "No se pudo guardar: " + (e.message || e.code);
+  errEl.style.display = "block";
+}
+function invStatusBadge(item) {
+  const low = Number(item.stock || 0) <= Number(item.min || 0);
+  return low
+    ? `<span class="inv-badge inv-badge-low">⚠️ Bajo mínimo</span>`
+    : `<span class="inv-badge inv-badge-ok">✓ OK</span>`;
+}
+function renderInventoryList() {
+  const listEl = document.getElementById("inventory-list");
+  if (!inventory.length) {
+    listEl.innerHTML = '<div class="empty-note">No hay insumos registrados todavía.</div>';
+    return;
+  }
+  const sorted = [...inventory].sort((a, b) =>
+    (a.category || "").localeCompare(b.category || "") || (a.name || "").localeCompare(b.name || "")
+  );
+  listEl.innerHTML = "";
+  sorted.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "inv-row";
+    row.innerHTML = `
+      <div class="inv-row-main">
+        <div class="inv-row-name">${catIcon(item.category)} ${item.name}</div>
+        <div class="inv-row-sub">${item.category || "-"} · Stock: ${item.stock ?? 0} ${item.unit || ""} · Mín: ${item.min ?? 0} ${item.unit || ""}</div>
+      </div>
+      ${invStatusBadge(item)}
+      <button type="button" class="cat-manage-icon-btn inv-buy-btn" title="Registrar compra">🛒</button>
+      <button type="button" class="cat-manage-icon-btn danger inv-delete-btn" title="Eliminar insumo">🗑️</button>
+    `;
+    row.querySelector(".inv-buy-btn").addEventListener("click", () => openPurchaseModal(item));
+    row.querySelector(".inv-delete-btn").addEventListener("click", async () => {
+      if (!confirm(`¿Eliminar "${item.name}" del inventario?`)) return;
+      try { await deleteDoc(doc(db, "inventory", item.id)); }
+      catch (e) { showInventoryError(e); }
+    });
+    listEl.appendChild(row);
+  });
+}
+async function loadAndRenderPurchaseHistory() {
+  const listEl = document.getElementById("purchase-history-list");
+  listEl.innerHTML = '<div class="empty-note">Cargando…</div>';
+  try {
+    const q = query(collection(db, "purchaseOrders"), orderBy("createdAt", "desc"), limit(100));
+    const snap = await getDocs(q);
+    const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (!rows.length) {
+      listEl.innerHTML = '<div class="empty-note">No hay compras registradas todavía.</div>';
+      return;
+    }
+    listEl.innerHTML = rows.map((r) => {
+      const when = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate() : new Date();
+      const whenStr = when.toLocaleDateString("es-VE") + " " + when.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
+      return `
+        <div class="sales-row">
+          <div>
+            <div class="sr-table">${r.itemName || "-"} · ${r.quantity}${r.unit ? " " + r.unit : ""}</div>
+            <div class="sr-when">${whenStr}${r.supplier ? " · " + r.supplier : ""}</div>
+          </div>
+          <div class="sr-amt">${money(r.totalCost || 0)}</div>
+        </div>
+      `;
+    }).join("");
+  } catch (e) {
+    listEl.innerHTML = `<div class="empty-note">No se pudo cargar: ${e.message || e.code}</div>`;
+  }
+}
+function switchInvSection(which) {
+  document.getElementById("inv-switch-stock").classList.toggle("active", which === "stock");
+  document.getElementById("inv-switch-history").classList.toggle("active", which === "history");
+  document.getElementById("inv-stock-section").style.display = which === "stock" ? "block" : "none";
+  document.getElementById("inv-history-section").style.display = which === "history" ? "block" : "none";
+  if (which === "history") loadAndRenderPurchaseHistory();
+}
+document.getElementById("inventory-btn").addEventListener("click", () => {
+  document.getElementById("inventory-overlay").style.display = "flex";
+  document.getElementById("inventory-error").style.display = "none";
+  switchInvSection("stock");
+  renderInventoryList();
+});
+document.getElementById("inventory-close-btn").addEventListener("click", () => {
+  document.getElementById("inventory-overlay").style.display = "none";
+});
+document.getElementById("inventory-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "inventory-overlay") document.getElementById("inventory-overlay").style.display = "none";
+});
+document.getElementById("inv-switch-stock").addEventListener("click", () => switchInvSection("stock"));
+document.getElementById("inv-switch-history").addEventListener("click", () => switchInvSection("history"));
+document.getElementById("inv-new-save-btn").addEventListener("click", async () => {
+  const name = document.getElementById("inv-new-name").value.trim();
+  const category = document.getElementById("inv-new-category").value.trim();
+  const unit = document.getElementById("inv-new-unit").value.trim();
+  const min = Number(document.getElementById("inv-new-min").value) || 0;
+  const stock = Number(document.getElementById("inv-new-stock").value) || 0;
+  const errEl = document.getElementById("inventory-error");
+  errEl.style.display = "none";
+  if (!name) {
+    errEl.textContent = "Ponle un nombre al insumo.";
+    errEl.style.display = "block";
+    return;
+  }
+  try {
+    await addDoc(collection(db, "inventory"), { name, category, unit, min, stock, createdAt: serverTimestamp() });
+    document.getElementById("inv-new-name").value = "";
+    document.getElementById("inv-new-category").value = "";
+    document.getElementById("inv-new-unit").value = "";
+    document.getElementById("inv-new-min").value = "";
+    document.getElementById("inv-new-stock").value = "";
+  } catch (e) {
+    showInventoryError(e);
+  }
+});
+let purchaseTargetItem = null;
+function openPurchaseModal(item) {
+  purchaseTargetItem = item;
+  document.getElementById("purchase-modal-item-name").textContent =
+    `${item.name} (stock actual: ${item.stock ?? 0} ${item.unit || ""})`;
+  document.getElementById("purchase-qty-input").value = "";
+  document.getElementById("purchase-cost-input").value = "";
+  document.getElementById("purchase-supplier-input").value = "";
+  document.getElementById("purchase-error").style.display = "none";
+  document.getElementById("purchase-modal-overlay").style.display = "flex";
+}
+document.getElementById("purchase-cancel-btn").addEventListener("click", () => {
+  document.getElementById("purchase-modal-overlay").style.display = "none";
+});
+document.getElementById("purchase-modal-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "purchase-modal-overlay") document.getElementById("purchase-modal-overlay").style.display = "none";
+});
+document.getElementById("purchase-save-btn").addEventListener("click", async () => {
+  const errEl = document.getElementById("purchase-error");
+  errEl.style.display = "none";
+  const qty = Number(document.getElementById("purchase-qty-input").value);
+  const cost = Number(document.getElementById("purchase-cost-input").value);
+  const supplier = document.getElementById("purchase-supplier-input").value.trim();
+  if (!purchaseTargetItem || !(qty > 0) || isNaN(cost) || cost < 0) {
+    errEl.textContent = "Ingresa una cantidad válida y un costo.";
+    errEl.style.display = "block";
+    return;
+  }
+  try {
+    await addDoc(collection(db, "purchaseOrders"), {
+      itemId: purchaseTargetItem.id, itemName: purchaseTargetItem.name,
+      quantity: qty, unit: purchaseTargetItem.unit || "", totalCost: cost,
+      supplier: supplier || null, createdAt: serverTimestamp(),
+      createdBy: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
+    });
+    await updateDoc(doc(db, "inventory", purchaseTargetItem.id), { stock: increment(qty) });
+    document.getElementById("purchase-modal-overlay").style.display = "none";
+  } catch (e) {
+    errEl.textContent = "No se pudo guardar la compra: " + (e.message || e.code);
+    errEl.style.display = "block";
   }
 });
 
