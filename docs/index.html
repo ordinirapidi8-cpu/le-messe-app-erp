@@ -351,6 +351,12 @@
   .order-line { padding: 5px 0; }
   .order-line .ol-main { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
   .order-line .rm { color: #FF8A73; cursor: pointer; margin-left: 10px; font-weight: 700; }
+  .order-line .dec {
+    color: var(--muted); cursor: pointer; margin-left: 10px; font-weight: 700;
+    border: 1.5px solid var(--border); border-radius: 50%; width: 20px; height: 20px;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1;
+  }
+  .order-line .dec:active { transform: scale(.92); }
   .order-line .ol-desc { font-size: 11.5px; color: var(--muted); margin: 2px 0 0; line-height: 1.3; }
   .totals-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; color: var(--muted); }
   .totals-row.total { font-weight: 800; font-size: 16px; color: var(--light); }
@@ -2241,10 +2247,11 @@ function renderMesas() {
       row.innerHTML = `
         <div class="ol-main">
           <span>${line.qty}× ${line.name}</span>
-          <span>${money(line.qty * line.price)} <span class="rm">✕</span></span>
+          <span>${money(line.qty * line.price)} <span class="dec" title="Quitar uno">−</span><span class="rm" title="Quitar todo">✕</span></span>
         </div>
         ${line.description ? `<div class="ol-desc">${line.description}</div>` : ""}
       `;
+      row.querySelector(".dec").addEventListener("click", () => decrementLine(idx));
       row.querySelector(".rm").addEventListener("click", () => removeLine(idx));
       linesEl.appendChild(row);
     });
@@ -2276,6 +2283,19 @@ function addItem(item) {
 function removeLine(idx) {
   const lines = (draftOrders[selectedTableId] || []).slice();
   lines.splice(idx, 1);
+  draftOrders[selectedTableId] = lines;
+  renderMesas();
+}
+// Resta una unidad de la línea (si queda en 0, se quita la línea entera), para corregir
+// una cantidad sin tener que borrar todo el producto y volver a agregarlo.
+function decrementLine(idx) {
+  const lines = (draftOrders[selectedTableId] || []).slice();
+  if (!lines[idx]) return;
+  if (lines[idx].qty > 1) {
+    lines[idx] = { ...lines[idx], qty: lines[idx].qty - 1 };
+  } else {
+    lines.splice(idx, 1);
+  }
   draftOrders[selectedTableId] = lines;
   renderMesas();
 }
@@ -4045,6 +4065,17 @@ function removeQuickSaleLine(idx) {
   quickSaleItems.splice(idx, 1);
   renderQuickSale();
 }
+// Resta una unidad de la línea (si queda en 0, se quita la línea entera), para corregir
+// una cantidad sin tener que borrar todo el producto y volver a agregarlo.
+function decrementQuickSaleLine(idx) {
+  if (!quickSaleItems[idx]) return;
+  if (quickSaleItems[idx].qty > 1) {
+    quickSaleItems[idx] = { ...quickSaleItems[idx], qty: quickSaleItems[idx].qty - 1 };
+  } else {
+    quickSaleItems.splice(idx, 1);
+  }
+  renderQuickSale();
+}
 function renderQuickSale() {
   const categories = [...new Set(menu.map((m) => m.category))];
   const chipsEl = document.getElementById("qs-category-chips");
@@ -4092,9 +4123,10 @@ function renderQuickSale() {
       row.innerHTML = `
         <div class="ol-main">
           <span>${line.qty}× ${line.name}</span>
-          <span>${money(line.qty * line.price)} <span class="rm">✕</span></span>
+          <span>${money(line.qty * line.price)} <span class="dec" title="Quitar uno">−</span><span class="rm" title="Quitar todo">✕</span></span>
         </div>
       `;
+      row.querySelector(".dec").addEventListener("click", () => decrementQuickSaleLine(idx));
       row.querySelector(".rm").addEventListener("click", () => removeQuickSaleLine(idx));
       linesEl.appendChild(row);
     });
