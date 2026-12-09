@@ -1030,9 +1030,11 @@
     <div class="modal-box">
       <h3>🔀 Mover / fusionar mesa</h3>
       <div class="hint" id="move-table-from-label"></div>
-      <div id="move-table-list" style="max-height:320px; overflow-y:auto; margin-top:10px;"></div>
+      <div class="hint" style="margin-top:-6px;">Marca una o varias. Si marcas más de una (familia grande), la cuenta final queda en la primera que marques.</div>
+      <div id="move-table-list" style="max-height:300px; overflow-y:auto; margin-top:10px;"></div>
       <div class="err" id="move-table-error" style="display:none; margin-top:10px;"></div>
-      <button class="btn secondary" type="button" id="move-table-cancel-btn" style="margin-top:10px;">Cancelar</button>
+      <button class="btn" type="button" id="move-table-confirm-btn" style="margin-top:10px;" disabled>Selecciona al menos una mesa</button>
+      <button class="btn secondary" type="button" id="move-table-cancel-btn" style="margin-top:8px;">Cancelar</button>
     </div>
   </div>
 
@@ -1836,13 +1838,17 @@ document.getElementById("close-pin-confirm-btn").addEventListener("click", async
 });
 
 // ---------------- Mover / fusionar mesa ----------------
-// Cambiar de mesa a un cliente (o unir dos mesas en una sola cuenta cuando llega
-// más gente) sin perder lo que ya se mandó a cocina/bar.
+// Cambiar de mesa a un cliente (o unir varias mesas en una sola cuenta cuando llega
+// una familia grande) sin perder lo que ya se mandó a cocina/bar. Se puede marcar
+// más de una mesa a la vez: la primera marcada es la que queda con la cuenta final,
+// y la mesa de origen más el resto de las marcadas quedan libres.
 let pendingMoveFromTable = null;
+let moveTableSelection = []; // ids de mesas marcadas, en el orden en que se marcaron
 function openMoveTableModal(t) {
   pendingMoveFromTable = t;
+  moveTableSelection = [];
   document.getElementById("move-table-from-label").textContent =
-    `Elige a cuál mesa se muda lo que hay en ${t.label}:`;
+    `¿Con cuál mesa se junta/muda lo que hay en ${t.label}?`;
   document.getElementById("move-table-error").style.display = "none";
   renderMoveTableList();
   document.getElementById("move-table-overlay").style.display = "flex";
@@ -1850,6 +1856,7 @@ function openMoveTableModal(t) {
 function closeMoveTableModal() {
   document.getElementById("move-table-overlay").style.display = "none";
   pendingMoveFromTable = null;
+  moveTableSelection = [];
 }
 function renderMoveTableList() {
   const listEl = document.getElementById("move-table-list");
@@ -1858,58 +1865,94 @@ function renderMoveTableList() {
     listEl.innerHTML = '<div class="empty-note">No hay otra mesa a la cual mover.</div>';
     return;
   }
-  listEl.innerHTML = "";
-  others.forEach((t) => {
-    const row = document.createElement("div");
-    row.className = "move-table-row";
-    row.innerHTML = `
-      <div>
-        <div class="mtr-label">${t.label}</div>
-        <div class="mtr-sub">${t.status === "libre" ? "Libre — se traslada el pedido" : "Ocupada — se fusiona con su cuenta actual"}</div>
-      </div>
-      <span class="cmi-arrow">›</span>
+  listEl.innerHTML = others.map((t) => {
+    const checked = moveTableSelection.includes(t.id);
+    const order = moveTableSelection.indexOf(t.id);
+    return `
+      <label class="move-table-row" style="cursor:pointer;">
+        <input type="checkbox" class="move-table-check" data-id="${t.id}" ${checked ? "checked" : ""} style="width:18px; height:18px; flex:0 0 auto;" />
+        <div style="flex:1;">
+          <div class="mtr-label">${t.label}${checked ? ` <span style="color:var(--accent);">(${order + 1})</span>` : ""}</div>
+          <div class="mtr-sub">${t.status === "libre" ? "Libre" : "Ocupada"}</div>
+        </div>
+      </label>
     `;
-    row.addEventListener("click", () => confirmMoveTable(t));
-    listEl.appendChild(row);
+  }).join("");
+  listEl.querySelectorAll(".move-table-check").forEach((cb) => {
+    cb.addEventListener("change", (ev) => {
+      const id = ev.target.dataset.id;
+      if (ev.target.checked) {
+        if (!moveTableSelection.includes(id)) moveTableSelection.push(id);
+      } else {
+        moveTableSelection = moveTableSelection.filter((x) => x !== id);
+      }
+      renderMoveTableList();
+    });
   });
+  updateMoveTableConfirmState();
 }
-async function confirmMoveTable(toTable) {
+function updateMoveTableConfirmState() {
+  const btn = document.getElementById("move-table-confirm-btn");
+  const n = moveTableSelection.length;
+  btn.disabled = n === 0;
+  if (n === 0) {
+    btn.textContent = "Selecciona al menos una mesa";
+  } else if (n === 1) {
+    const t = tables.find((x) => x.id === moveTableSelection[0]);
+    btn.textContent = (t && t.status === "libre") ? `Mover a ${t.label}` : `Fusionar con ${t ? t.label : ""}`;
+  } else {
+    btn.textContent = `Fusionar ${n + 1} mesas`;
+  }
+}
+async function confirmMoveTableSelection() {
   const fromTable = pendingMoveFromTable;
-  if (!fromTable) return;
-  const verb = toTable.status === "libre" ? "mover" : "fusionar con";
-  const ok = confirm(`¿Seguro que quieres ${verb} ${toTable.label}? Esto mueve el pedido/cuenta de ${fromTable.label} y no se puede deshacer.`);
+  if (!fromTable || !moveTableSelection.length) return;
+  const targets = moveTableSelection.map((id) => tables.find((t) => t.id === id)).filter(Boolean);
+  if (!targets.length) return;
+  const primary = targets[0];
+  const extras = targets.slice(1);
+  const sourceTables = [fromTable, ...extras];
+  const sourceLabels = sourceTables.map((t) => t.label).join(", ");
+  const verb = (extras.length || primary.status !== "libre") ? "fusionar" : "mover";
+  const ok = confirm(`¿Seguro que quieres ${verb}? La cuenta final quedará en ${primary.label}, y ${sourceLabels} quedará(n) libre(s). Esto no se puede deshacer.`);
   if (!ok) return;
   try {
-    const [fromSnap, toSnap] = await Promise.all([
-      getDoc(doc(db, "orders", fromTable.id)),
-      getDoc(doc(db, "orders", toTable.id))
-    ]);
-    const fromItems = (fromSnap.exists() && Array.isArray(fromSnap.data().items)) ? fromSnap.data().items : [];
-    const toItems = (toSnap.exists() && Array.isArray(toSnap.data().items)) ? toSnap.data().items : [];
-    const mergedItems = [...toItems, ...fromItems];
+    const [primarySnap, ...sourceSnaps] = await Promise.all(
+      [primary, ...sourceTables].map((t) => getDoc(doc(db, "orders", t.id)))
+    );
+    const primaryItems = (primarySnap.exists() && Array.isArray(primarySnap.data().items)) ? primarySnap.data().items : [];
+    const mergedItems = [...primaryItems];
+    sourceSnaps.forEach((snap) => {
+      const items = (snap.exists() && Array.isArray(snap.data().items)) ? snap.data().items : [];
+      mergedItems.push(...items);
+    });
 
     const batch = writeBatch(db);
-    batch.set(doc(db, "orders", toTable.id), { tableId: toTable.id, items: mergedItems, status: mergedItems.length ? "enviado" : "sin_pedido" });
-    batch.set(doc(db, "orders", fromTable.id), { tableId: fromTable.id, items: [], status: "trasladado" });
-    batch.update(doc(db, "tables", fromTable.id), { status: "libre", openedAt: null });
-    if (toTable.status === "libre") {
-      batch.update(doc(db, "tables", toTable.id), { status: "ocupada", openedAt: serverTimestamp() });
+    batch.set(doc(db, "orders", primary.id), { tableId: primary.id, items: mergedItems, status: mergedItems.length ? "enviado" : "sin_pedido" });
+    sourceTables.forEach((t) => {
+      batch.set(doc(db, "orders", t.id), { tableId: t.id, items: [], status: "trasladado" });
+      batch.update(doc(db, "tables", t.id), { status: "libre", openedAt: null });
+    });
+    if (primary.status === "libre") {
+      batch.update(doc(db, "tables", primary.id), { status: "ocupada", openedAt: serverTimestamp() });
     }
     // Los tickets de cocina/bar que ya están en curso deben "mudarse" también,
     // para que el tablero de Cocina muestre la mesa correcta.
-    tickets.filter((tk) => tk.tableId === fromTable.id).forEach((tk) => {
-      batch.update(doc(db, "kitchenTickets", tk.id), { tableId: toTable.id, tableLabel: toTable.label });
+    const sourceIds = new Set(sourceTables.map((t) => t.id));
+    tickets.filter((tk) => sourceIds.has(tk.tableId)).forEach((tk) => {
+      batch.update(doc(db, "kitchenTickets", tk.id), { tableId: primary.id, tableLabel: primary.label });
     });
     await batch.commit();
-    if (selectedTableId === fromTable.id) selectedTableId = toTable.id;
+    if (sourceIds.has(selectedTableId)) selectedTableId = primary.id;
     closeMoveTableModal();
     renderMesas();
   } catch (e) {
     const errEl = document.getElementById("move-table-error");
-    errEl.textContent = "No se pudo mover la mesa: " + (e.message || e.code);
+    errEl.textContent = "No se pudo mover/fusionar: " + (e.message || e.code);
     errEl.style.display = "block";
   }
 }
+document.getElementById("move-table-confirm-btn").addEventListener("click", confirmMoveTableSelection);
 document.getElementById("move-table-cancel-btn").addEventListener("click", closeMoveTableModal);
 document.getElementById("move-table-overlay").addEventListener("click", (ev) => {
   if (ev.target.id === "move-table-overlay") closeMoveTableModal();
