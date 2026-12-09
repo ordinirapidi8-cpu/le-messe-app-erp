@@ -563,8 +563,8 @@
       max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px);
       display: flex; flex-direction: column;
     }
-    .cuentas-col { flex: 0 0 320px; }
-    .detalle-col { flex: 1 1 auto; position: sticky; top: 0; align-self: flex-start; }
+    .cuentas-col { flex: 0 0 320px; order: 2; }
+    .detalle-col { flex: 1 1 auto; position: sticky; top: 0; align-self: flex-start; order: 1; }
   }
 </style>
 </head>
@@ -3714,8 +3714,14 @@ function canSeeFactura() {
   return !!(currentStaff && (currentStaff.role === "admin" || currentStaff.role === "caja"));
 }
 
+function updateQuickSaleFabVisibility() {
+  const fab = document.getElementById("quick-sale-open-btn");
+  if (fab) fab.style.display = cajaSelected ? "none" : "";
+}
+
 function renderCajaDetalle() {
   const el = document.getElementById("caja-detalle");
+  updateQuickSaleFabVisibility();
   if (!cajaSelected) {
     el.innerHTML = '<div class="placeholder-center">Selecciona una cuenta</div>';
     return;
