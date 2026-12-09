@@ -463,6 +463,12 @@
     #factura-content .factura-disclaimer, #factura-content .factura-row .flbl,
     #factura-content .factura-line .fl-desc, #factura-content .factura-total-bs { color: #333; }
     #factura-content .factura-total-bs { background: #f0f0f0; }
+    #report-content, #report-content * { visibility: visible; }
+    #report-content {
+      position: absolute; left: 0; top: 0; width: 100%; color: #000; background: #fff; padding: 16px;
+    }
+    #report-content .factura-meta, #report-content .factura-kicker, #report-content .factura-address,
+    #report-content .factura-disclaimer, #report-content .factura-row .flbl { color: #333; }
   }
 
   /* ---------- Pantallas anchas: PC y tablet horizontal ---------- */
@@ -648,6 +654,14 @@
             <span class="cmi-text">
               <span class="cmi-title">Insumos y compras</span>
               <span class="cmi-sub">Inventario de ingredientes y registro de compras</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
+          <button type="button" id="reports-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">🧾</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Reportes</span>
+              <span class="cmi-sub">Cierre de caja diario (Corte Z) para imprimir</span>
             </span>
             <span class="cmi-arrow">›</span>
           </button>
@@ -852,6 +866,25 @@
         <button type="button" class="btn secondary" id="purchase-cancel-btn">Cancelar</button>
       </div>
       <div class="err" id="purchase-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="reports-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:420px;">
+      <h3>🧾 Reportes</h3>
+      <div class="hint">Cierre de caja diario (Corte Z): resumen de un día específico, listo para imprimir o guardar como PDF.</div>
+      <div class="field">
+        <label>Día a reportar</label>
+        <input type="date" id="report-date" />
+      </div>
+      <hr class="div" style="margin:10px 0;" />
+      <div id="report-content"></div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button type="button" class="btn" id="report-print-btn">🖨️ Guardar / Imprimir PDF</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button type="button" class="btn secondary" id="reports-close-btn">Cerrar</button>
+      </div>
     </div>
   </div>
 
@@ -1339,6 +1372,8 @@ onAuthStateChanged(auth, async (user) => {
     document.getElementById("sales-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("inventory-btn").style.display =
+      (currentStaff.role === "admin") ? "flex" : "none";
+    document.getElementById("reports-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
     loginScreen.style.display = "none";
     mainShell.style.display = "flex";
@@ -2511,6 +2546,80 @@ document.getElementById("sales-custom-apply-btn").addEventListener("click", () =
   salesCustomTo = document.getElementById("sales-custom-to").value;
   if (!salesCustomFrom || !salesCustomTo) return;
   loadAndRenderSales();
+});
+
+// ---------------- Admin: Reportes — Cierre de caja diario (Corte Z) ----------------
+function buildReportContentHtml(dateObj, rows) {
+  const restaurantName = restaurantConfig.name || "Restaurant ERP";
+  const dateStr = dateObj.toLocaleDateString("es-VE", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const genAt = new Date().toLocaleString("es-VE");
+  const total = rows.reduce((s, r) => s + (r.amount || 0), 0);
+  const subtotal = rows.reduce((s, r) => s + (r.subtotal || 0), 0);
+  const tax = rows.reduce((s, r) => s + (r.tax || 0), 0);
+  const count = rows.length;
+  const byMethod = {};
+  rows.forEach((r) => {
+    const m = r.method || "Otro";
+    byMethod[m] = (byMethod[m] || 0) + (r.amount || 0);
+  });
+  const methodRowsHtml = Object.entries(byMethod).sort((a, b) => b[1] - a[1])
+    .map(([m, v]) => `<div class="factura-row"><span class="flbl">${m}</span><span class="fval">${money(v)}</span></div>`).join("")
+    || `<div class="factura-row"><span class="flbl">Sin ventas registradas</span></div>`;
+  return `
+    <div class="factura-kicker">Cierre de caja diario · Corte Z</div>
+    <div class="factura-head">
+      <div class="factura-rname">${restaurantName}</div>
+      ${restaurantConfig.rif ? `<div class="factura-address">RIF: ${restaurantConfig.rif}</div>` : ""}
+      ${restaurantConfig.address ? `<div class="factura-address">${restaurantConfig.address}</div>` : ""}
+    </div>
+    <hr class="factura-section-divider" />
+    <div class="factura-row"><span class="flbl">Día reportado</span><span class="fval" style="text-transform:capitalize;">${dateStr}</span></div>
+    <div class="factura-row"><span class="flbl">Generado</span><span class="fval">${genAt}</span></div>
+    <hr class="factura-section-divider" />
+    <div class="factura-row"><span class="flbl">Cantidad de ventas</span><span class="fval">${count}</span></div>
+    <div class="factura-row"><span class="flbl">Subtotal</span><span class="fval">${money(subtotal)}</span></div>
+    <div class="factura-row"><span class="flbl">IVA</span><span class="fval">${money(tax)}</span></div>
+    <div class="factura-row" style="font-weight:800; font-size:14px; margin-top:4px;"><span class="flbl" style="color:inherit;">TOTAL DEL DÍA</span><span class="fval">${money(total)}</span></div>
+    <hr class="factura-section-divider" />
+    <div class="factura-meta" style="margin-bottom:4px;">Desglose por método de pago</div>
+    ${methodRowsHtml}
+    <div class="factura-disclaimer">Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.</div>
+  `;
+}
+async function loadAndRenderReport() {
+  const dateVal = document.getElementById("report-date").value;
+  const dateObj = dateVal ? new Date(dateVal + "T00:00:00") : new Date();
+  const from = startOfLocalDay(dateObj);
+  const to = endOfLocalDay(dateObj);
+  const contentEl = document.getElementById("report-content");
+  contentEl.innerHTML = '<div class="empty-note">Cargando…</div>';
+  try {
+    const q = query(
+      collection(db, "payments"),
+      where("createdAt", ">=", from), where("createdAt", "<=", to),
+      orderBy("createdAt", "desc")
+    );
+    const snap = await getDocs(q);
+    const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    contentEl.innerHTML = buildReportContentHtml(dateObj, rows);
+  } catch (e) {
+    contentEl.innerHTML = `<div class="empty-note">No se pudo cargar: ${e.message || e.code}</div>`;
+  }
+}
+document.getElementById("reports-btn").addEventListener("click", () => {
+  document.getElementById("reports-overlay").style.display = "flex";
+  document.getElementById("report-date").value = new Date().toISOString().slice(0, 10);
+  loadAndRenderReport();
+});
+document.getElementById("report-date").addEventListener("change", loadAndRenderReport);
+document.getElementById("reports-close-btn").addEventListener("click", () => {
+  document.getElementById("reports-overlay").style.display = "none";
+});
+document.getElementById("reports-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "reports-overlay") document.getElementById("reports-overlay").style.display = "none";
+});
+document.getElementById("report-print-btn").addEventListener("click", () => {
+  window.print();
 });
 
 // ---------------- Admin: Insumos (inventario) y registro de compras ----------------
