@@ -415,7 +415,8 @@
   }
   .ticket:active { transform: scale(.96); }
   .ticket::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; }
-  .ticket .tl { color: var(--light); font-size: 13px; font-weight: 800; }
+  .ticket .tl { color: var(--light); font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ticket .tt { color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
   .ticket .it { color: var(--muted); font-size: 12.5px; margin-top: 6px; line-height: 1.4; }
   .ticket .stline {
     display: inline-block; margin-top: 10px; font-size: 10.5px; font-weight: 800;
@@ -691,6 +692,11 @@
         <div class="cocina-layout" id="cocina-layout"></div>
       </div>
 
+      <div class="view" id="view-bar">
+        <h2 style="margin:0 0 14px;">🍸 Bar — Pedidos en curso</h2>
+        <div class="cocina-layout" id="bar-layout"></div>
+      </div>
+
       <div class="view" id="view-caja">
         <div class="caja-layout">
           <div class="cuentas-col">
@@ -741,6 +747,14 @@
             </span>
             <span class="cmi-arrow">›</span>
           </button>
+          <button type="button" id="bar-module-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">🍸</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Módulo de Bar</span>
+              <span class="cmi-sub">Pestaña y tablero separados de Cocina para el bar</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
           <button type="button" id="inventory-btn" class="config-menu-item" style="display:none;">
             <span class="cmi-ic">📦</span>
             <span class="cmi-text">
@@ -764,6 +778,7 @@
     <div id="tabbar">
       <button class="tab-btn active" data-view="mesas"><span class="ico">🍽️</span>Mesas</button>
       <button class="tab-btn" data-view="cocina"><span class="ico">🍳</span>Pedidos</button>
+      <button class="tab-btn" id="bar-tab-btn" data-view="bar" style="display:none;"><span class="ico">🍸</span>Bar</button>
       <button class="tab-btn" data-view="caja"><span class="ico">💳</span>Caja</button>
       <button class="tab-btn" id="config-tab-btn" data-view="config" style="display:none;"><span class="ico">⚙️</span>Config.</button>
     </div>
@@ -1102,6 +1117,23 @@
         <button class="btn" type="button" id="close-pin-confirm-btn">Cerrar mesa</button>
       </div>
       <div class="err" id="close-pin-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="bar-module-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3>🍸 Módulo de Bar</h3>
+      <div class="hint">Cuando el restaurante tiene un bar que prepara sus propios pedidos
+        (aparte de la cocina), actívalo para que tenga su propia pestaña y tablero.</div>
+      <div class="field checkbox-field">
+        <label><input type="checkbox" id="bar-enabled-toggle" /> Habilitar módulo de Bar</label>
+      </div>
+      <div id="bar-stations-field" class="field" style="display:none;">
+        <label>Estaciones que son del Bar (el resto queda en Cocina)</label>
+        <div id="bar-stations-list"></div>
+      </div>
+      <button class="btn secondary" type="button" id="bar-module-close-btn" style="margin-top:4px;">Cerrar</button>
+      <div class="err" id="bar-module-error" style="display:none; margin-top:10px;"></div>
     </div>
   </div>
 
@@ -1642,6 +1674,8 @@ onAuthStateChanged(auth, async (user) => {
       (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("reports-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
+    document.getElementById("bar-module-btn").style.display =
+      (currentStaff.role === "admin") ? "flex" : "none";
     loginScreen.style.display = "none";
     mainShell.style.display = "flex";
     startListeners();
@@ -1684,11 +1718,15 @@ function startListeners() {
   unsubs.push(onSnapshot(query(collection(db, "kitchenTickets"), orderBy("createdAt")), (snap) => {
     tickets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderCocina();
+    renderBar();
   }));
   unsubs.push(onSnapshot(doc(db, "config", "restaurant"), (snap) => {
     restaurantConfig = snap.exists() ? snap.data() : {};
     document.getElementById("restaurant-name").textContent = restaurantConfig.name || "Restaurant POS";
     applyEffectiveRate();
+    document.getElementById("bar-tab-btn").style.display = isBarModuleEnabled() ? "flex" : "none";
+    renderCocina();
+    renderBar();
   }));
   unsubs.push(onSnapshot(collection(db, "printers"), (snap) => {
     printers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -2924,6 +2962,61 @@ document.getElementById("printers-close-btn").addEventListener("click", () => {
 document.getElementById("printers-overlay").addEventListener("click", (ev) => {
   if (ev.target.id === "printers-overlay") document.getElementById("printers-overlay").style.display = "none";
 });
+
+// ---------------- Configuración: Módulo de Bar ----------------
+function showBarModuleError(e) {
+  const el = document.getElementById("bar-module-error");
+  el.textContent = "No se pudo guardar: " + (e.message || e.code);
+  el.style.display = "block";
+}
+function renderBarStationsList() {
+  const listEl = document.getElementById("bar-stations-list");
+  const selected = new Set(getBarStations());
+  listEl.innerHTML = getStationList().map((station) => `
+    <label class="checkbox-field" style="display:flex; margin-top:4px;">
+      <input type="checkbox" class="bar-station-check" value="${station}" ${selected.has(station) ? "checked" : ""} />
+      ${STATION_ICONS[station] || "🍽️"} ${station}
+    </label>
+  `).join("");
+  listEl.querySelectorAll(".bar-station-check").forEach((cb) => {
+    cb.addEventListener("change", async () => {
+      const stations = [...listEl.querySelectorAll(".bar-station-check:checked")].map((c) => c.value);
+      try { await setDoc(doc(db, "config", "restaurant"), { barStations: stations }, { merge: true }); }
+      catch (e) { showBarModuleError(e); }
+    });
+  });
+}
+document.getElementById("bar-module-btn").addEventListener("click", () => {
+  document.getElementById("bar-module-error").style.display = "none";
+  const enabled = isBarModuleEnabled();
+  document.getElementById("bar-enabled-toggle").checked = enabled;
+  document.getElementById("bar-stations-field").style.display = enabled ? "block" : "none";
+  renderBarStationsList();
+  document.getElementById("bar-module-overlay").style.display = "flex";
+});
+document.getElementById("bar-enabled-toggle").addEventListener("change", async (ev) => {
+  const enabled = ev.target.checked;
+  document.getElementById("bar-stations-field").style.display = enabled ? "block" : "none";
+  try {
+    const payload = { barEnabled: enabled };
+    // Al habilitarlo por primera vez sin estaciones elegidas, se sugiere "Bebidas" por
+    // defecto (igual que la impresora de bar ya existente), para que no quede vacío.
+    if (enabled && !(restaurantConfig && Array.isArray(restaurantConfig.barStations) && restaurantConfig.barStations.length)) {
+      payload.barStations = ["Bebidas"];
+    }
+    await setDoc(doc(db, "config", "restaurant"), payload, { merge: true });
+    renderBarStationsList();
+  } catch (e) {
+    showBarModuleError(e);
+    ev.target.checked = !enabled;
+  }
+});
+document.getElementById("bar-module-close-btn").addEventListener("click", () => {
+  document.getElementById("bar-module-overlay").style.display = "none";
+});
+document.getElementById("bar-module-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "bar-module-overlay") document.getElementById("bar-module-overlay").style.display = "none";
+});
 document.getElementById("pr-new-save-btn").addEventListener("click", async () => {
   const name = document.getElementById("pr-new-name").value.trim();
   const ip = document.getElementById("pr-new-ip").value.trim();
@@ -3564,6 +3657,28 @@ function getStationList() {
   const extra = used.filter((s) => !BASE_STATIONS.includes(s));
   return [...BASE_STATIONS, ...extra];
 }
+// Módulo de Bar (opcional, para cuando el bar prepara sus pedidos aparte de la cocina):
+// se habilita en Configuración y ahí mismo se elige qué estaciones son del bar (por
+// defecto "Bebidas", igual que la impresora de bar ya existente). Mientras está
+// habilitado, esas estaciones desaparecen del tablero de Cocina y pasan a su propio tablero.
+function isBarModuleEnabled() {
+  return !!(restaurantConfig && restaurantConfig.barEnabled);
+}
+function getBarStations() {
+  const list = restaurantConfig && Array.isArray(restaurantConfig.barStations) ? restaurantConfig.barStations : null;
+  return (list && list.length) ? list : ["Bebidas"];
+}
+function getKitchenStationList() {
+  const all = getStationList();
+  if (!isBarModuleEnabled()) return all;
+  const bar = getBarStations();
+  return all.filter((s) => !bar.includes(s));
+}
+function getBarStationList() {
+  if (!isBarModuleEnabled()) return [];
+  const bar = getBarStations();
+  return getStationList().filter((s) => bar.includes(s));
+}
 // Solo Admin y Caja pueden anular un pedido ya enviado a cocina/bar (y quitarlo de la
 // cuenta); un mesero o cocina no debería poder borrar algo que ya se mandó a preparar.
 function canCancelOrder() {
@@ -3619,15 +3734,25 @@ async function cancelOrderLine(ticket) {
   }
 }
 
-function renderCocina() {
-  const layout = document.getElementById("cocina-layout");
+// Tablero de estaciones compartido entre Cocina y Bar: cada uno llama a esto con su
+// propio contenedor y su propia lista de estaciones a mostrar (las demás funciones
+// deciden cuáles son de cocina y cuáles de bar).
+function renderStationBoard(layoutElId, stationList, emptyBoardMsg) {
+  const layout = document.getElementById(layoutElId);
+  if (!layout) return;
   layout.innerHTML = "";
+  if (!stationList.length) {
+    layout.innerHTML = `<div class="empty-note">${emptyBoardMsg}</div>`;
+    return;
+  }
   const role = currentStaff && currentStaff.role;
-  getStationList().forEach((station) => {
+  stationList.forEach((station) => {
     const col = document.createElement("div");
     col.className = "station-col";
     // Un pedido "Entregado" ya cumplió su función, y uno "Anulado" ya no aplica:
-    // ambos salen del tablero para no estorbar.
+    // ambos salen del tablero para no estorbar. El orden ya viene de más viejo a más
+    // nuevo (la consulta pide orderBy("createdAt")), así que el más viejo queda arriba
+    // y, al irse completando, los siguientes van subiendo solos.
     const stationTickets = tickets.filter((t) => t.station === station && (Number(t.status) || 0) < 3 && !t.cancelled);
     const header = document.createElement("div");
     header.className = "station-header";
@@ -3644,15 +3769,18 @@ function renderCocina() {
       const card = document.createElement("div");
       const status = Number(ticket.status) || 0;
       card.className = `ticket status-${status}`;
+      const timeStr = (ticket.createdAt && ticket.createdAt.toDate)
+        ? ticket.createdAt.toDate().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })
+        : "";
       card.innerHTML = `
-        <div class="tl">${ticket.tableLabel}</div>
+        <div class="tl">${ticket.tableLabel}${timeStr ? `<span class="tt">🕒 ${timeStr}</span>` : ""}</div>
         <div class="it">${ticket.items}</div>
         ${ticket.note ? `<div class="nt">${ticket.note}</div>` : ""}
         <div class="stline">${STATUS_LABEL[Math.min(Math.max(status,0),2)]}</div>
       `;
-      // Cocina solo avanza Pendiente → En preparación → Listo; no marca la entrega.
+      // Cocina/Bar solo avanzan Pendiente → En preparación → Listo; no marcan la entrega.
       // El mesero (o el admin) es quien confirma que el plato ya llegó a la mesa.
-      if (role === "cocina") {
+      if (role === "cocina" || role === "bar") {
         if (status < 2) {
           card.addEventListener("click", async () => {
             await updateDoc(doc(db, "kitchenTickets", ticket.id), { status: status + 1 });
@@ -3710,6 +3838,14 @@ function renderCocina() {
     });
     layout.appendChild(col);
   });
+}
+function renderCocina() {
+  renderStationBoard("cocina-layout", getKitchenStationList(), "Sin estaciones de cocina.");
+}
+function renderBar() {
+  if (!isBarModuleEnabled()) return;
+  renderStationBoard("bar-layout", getBarStationList(),
+    "No hay estaciones asignadas al Bar todavía. Configúralas en Configuración → Módulo de Bar.");
 }
 
 // ---------------- Pago mixto: helpers compartidos (Caja y Venta directa) ----------------
