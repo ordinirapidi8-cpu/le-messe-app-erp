@@ -541,7 +541,16 @@
     .view { padding: 20px 24px; }
     .mesas-layout, .caja-layout { flex-wrap: nowrap; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
     .mesas-col { flex: 1 1 100%; min-width: 0; }
-    .floor-canvas { height: 560px; }
+    /* El plano de mesas usa posiciones en % del ancho del canvas: si el canvas se
+       estira a todo lo ancho de una pantalla de PC, las mesas (que no cambian de
+       tamaño) quedan pequeñas y muy separadas entre sí. Se limita su ancho máximo
+       para que se vea compacto, como en celular/tablet, en vez de estirado. */
+    .floor-canvas { height: 560px; max-width: 680px; margin: 0 auto; }
+    .table-cell {
+      width: 100px; height: 100px; margin-left: -50px; margin-top: -50px;
+    }
+    .table-cell .lbl { font-size: 14px; }
+    .table-cell .st { font-size: 11px; }
     .pedido-col { flex: 1 1 100%; min-width: 0; }
     .pedido-body { flex-direction: row; align-items: flex-start; }
     .pedido-menu-area { flex: 1.3 1 auto; min-width: 0; }
