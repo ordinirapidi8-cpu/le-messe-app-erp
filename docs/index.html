@@ -87,6 +87,17 @@
   .btn.secondary { background: var(--surface); color: var(--light); border: 1.5px solid var(--border); }
   .err { color: #FF8A73; font-size: 13px; margin-top: 10px; }
 
+  /* ---------- Botón flotante: Venta directa (Caja) ---------- */
+  .fab-quick-sale {
+    position: fixed; left: 18px; bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    z-index: 20; display: inline-flex; align-items: center; gap: 9px;
+    border: none; border-radius: 999px; padding: 16px 22px;
+    background: var(--accent); color: white; font-weight: 800; font-size: 15px;
+    box-shadow: 0 8px 20px rgba(0,0,0,.4); cursor: pointer; transition: transform .1s;
+  }
+  .fab-quick-sale .ic { font-size: 21px; line-height: 1; }
+  .fab-quick-sale:active { transform: scale(.95); }
+
   /* ---------- Shell ---------- */
   #main-shell { display: none; flex: 1; flex-direction: column; min-height: 0; }
   #topbar {
@@ -670,12 +681,12 @@
       <div class="view" id="view-caja">
         <div class="caja-layout">
           <div class="cuentas-col">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <h2 style="margin:0;">Cuentas por cobrar</h2>
-              <button type="button" class="btn secondary" id="quick-sale-open-btn" style="width:auto; padding:8px 14px; font-size:13px;">🛍️ Venta directa</button>
-            </div>
+            <h2 style="margin:0 0 10px;">Cuentas por cobrar</h2>
             <div id="cuentas-list"></div>
           </div>
+          <button type="button" class="fab-quick-sale" id="quick-sale-open-btn">
+            <span class="ic">🛍️</span><span>Venta directa</span>
+          </button>
           <div class="detalle-col" id="caja-detalle">
             <div class="placeholder-center">Selecciona una cuenta</div>
           </div>
