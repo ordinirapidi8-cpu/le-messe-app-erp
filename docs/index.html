@@ -813,6 +813,10 @@
         <button type="button" class="module-btn" id="inv-switch-history"><span class="ic">🧾</span>Compras</button>
       </div>
       <div id="inv-stock-section">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h3 style="margin:0; font-size:14px;">Stock actual</h3>
+          <button type="button" class="btn secondary" id="inv-export-stock-btn" style="width:auto; padding:6px 12px; font-size:12px;">📤 Excel</button>
+        </div>
         <div id="inventory-list"></div>
         <hr class="div" style="margin:14px 0 10px;" />
         <h3 style="margin:0 0 8px; font-size:14px;">+ Agregar insumo</h3>
@@ -843,6 +847,10 @@
         <button type="button" class="btn" id="inv-new-save-btn" style="margin-top:6px;">➕ Agregar insumo</button>
       </div>
       <div id="inv-history-section" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h3 style="margin:0; font-size:14px;">Historial de compras</h3>
+          <button type="button" class="btn secondary" id="inv-export-history-btn" style="width:auto; padding:6px 12px; font-size:12px;">📤 Excel</button>
+        </div>
         <div id="purchase-history-list" style="max-height:340px; overflow-y:auto;"></div>
       </div>
       <div style="display:flex; gap:8px; margin-top:14px;">
@@ -991,6 +999,7 @@
 
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -1236,6 +1245,7 @@ let menu = [];
 let tickets = [];
 let printers = [];
 let inventory = [];
+let lastPurchaseRows = []; // última página de compras cargada, para poder exportarla a Excel
 let selectedTableId = null;
 let selectedCategory = null;
 let draftOrders = {}; // tableId -> [{name, qty, price}]
@@ -2712,6 +2722,25 @@ document.getElementById("report-tickera-btn").addEventListener("click", () => {
   shareOrPrintText(text, selectedReportPrinter ? `Corte Z — ${selectedReportPrinter}` : "Corte Z");
 });
 
+// ---------------- Exportar tablas a Excel (.xlsx) ----------------
+// Genera el archivo directamente en el teléfono/tablet, sin pasar por la consola
+// de Firebase: toma los datos ya cargados, arma una hoja con columnas limpias y
+// dispara la descarga con SheetJS (cargado como script clásico más arriba).
+function exportRowsToExcel(filename, sheetName, rows) {
+  if (!window.XLSX) {
+    alert("No se pudo cargar el componente de Excel. Revisa tu conexión a internet e intenta de nuevo.");
+    return;
+  }
+  if (!rows || !rows.length) {
+    alert("No hay datos para exportar.");
+    return;
+  }
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  XLSX.writeFile(wb, filename);
+}
+
 // ---------------- Admin: Insumos (inventario) y registro de compras ----------------
 function showInventoryError(e) {
   const errEl = document.getElementById("inventory-error");
@@ -2762,6 +2791,7 @@ async function loadAndRenderPurchaseHistory() {
     const q = query(collection(db, "purchaseOrders"), orderBy("createdAt", "desc"), limit(100));
     const snap = await getDocs(q);
     const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    lastPurchaseRows = rows;
     if (!rows.length) {
       listEl.innerHTML = '<div class="empty-note">No hay compras registradas todavía.</div>';
       return;
@@ -2804,6 +2834,39 @@ document.getElementById("inventory-overlay").addEventListener("click", (ev) => {
 });
 document.getElementById("inv-switch-stock").addEventListener("click", () => switchInvSection("stock"));
 document.getElementById("inv-switch-history").addEventListener("click", () => switchInvSection("history"));
+
+document.getElementById("inv-export-stock-btn").addEventListener("click", () => {
+  const sorted = [...inventory].sort((a, b) =>
+    (a.category || "").localeCompare(b.category || "") || (a.name || "").localeCompare(b.name || "")
+  );
+  const rows = sorted.map((item) => ({
+    "Nombre": item.name || "",
+    "Categoría": item.category || "",
+    "Unidad": item.unit || "",
+    "Stock actual": Number(item.stock || 0),
+    "Mínimo": Number(item.min || 0),
+    "Estado": Number(item.stock || 0) <= Number(item.min || 0) ? "Bajo mínimo" : "OK"
+  }));
+  const dateStr = new Date().toISOString().slice(0, 10);
+  exportRowsToExcel(`inventario_${dateStr}.xlsx`, "Inventario", rows);
+});
+
+document.getElementById("inv-export-history-btn").addEventListener("click", () => {
+  const rows = lastPurchaseRows.map((r) => {
+    const when = r.createdAt && r.createdAt.toDate ? r.createdAt.toDate() : null;
+    return {
+      "Fecha": when ? when.toLocaleDateString("es-VE") + " " + when.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" }) : "",
+      "Insumo": r.itemName || "",
+      "Cantidad": Number(r.quantity || 0),
+      "Unidad": r.unit || "",
+      "Costo total (US$)": Number(r.totalCost || 0),
+      "Proveedor": r.supplier || "",
+      "Registrado por": r.createdBy || ""
+    };
+  });
+  const dateStr = new Date().toISOString().slice(0, 10);
+  exportRowsToExcel(`compras_${dateStr}.xlsx`, "Compras", rows);
+});
 document.getElementById("inv-new-save-btn").addEventListener("click", async () => {
   const name = document.getElementById("inv-new-name").value.trim();
   const category = document.getElementById("inv-new-category").value.trim();
