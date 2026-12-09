@@ -1290,13 +1290,14 @@ async function shareOrPrintText(text, title) {
   return false;
 }
 const TAX_RATE = 0.16;
-// El precio cargado en cada producto es el precio SIN IVA (como la "BI G" de una factura
-// fiscal venezolana). El IVA (16%) se calcula sobre la suma de esos precios y se suma
-// encima para llegar al total a cobrar: Subtotal + IVA = Total.
+// El precio cargado en cada producto del menú (ej: Arroz Chino $7) es el precio FINAL que
+// paga el cliente, con el IVA (16%) ya incluido — no se suma nada encima de eso. El total
+// a cobrar es la suma de los precios tal cual; "Subtotal" e "IVA" en la cuenta/factura son
+// solo el desglose informativo de ese total (subtotal = total / 1.16, iva = total - subtotal).
 function computeTotals(items) {
-  const subtotal = (items || []).reduce((s, l) => s + l.qty * l.price, 0);
-  const tax = subtotal * TAX_RATE;
-  const total = subtotal + tax;
+  const total = (items || []).reduce((s, l) => s + l.qty * l.price, 0);
+  const subtotal = total / (1 + TAX_RATE);
+  const tax = total - subtotal;
   return { subtotal, tax, total };
 }
 
