@@ -84,6 +84,14 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Registro de auditoría de pedidos anulados (quién anuló qué y cuándo).
+    // Solo Admin y Caja pueden anular, y el registro no se puede editar ni borrar.
+    match /cancellations/{cancellationId} {
+      allow read: if isStaff();
+      allow create: if isStaff() && (role() == 'admin' || role() == 'caja');
+      allow update, delete: if false;
+    }
+
     // Todo lo demás, cerrado por defecto
     match /{document=**} {
       allow read, write: if false;

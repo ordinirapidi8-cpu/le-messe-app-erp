@@ -356,6 +356,13 @@
     background: var(--ok); color: white; font-weight: 800; font-size: 11px; padding: 8px 6px; cursor: pointer;
   }
   .deliver-btn:active { transform: scale(.96); }
+  .cancel-ticket-btn {
+    display: block; margin-top: 6px; width: 100%; border: none; border-radius: 10px;
+    background: transparent; color: var(--crit); font-weight: 800; font-size: 10.5px; padding: 6px;
+    border: 1px solid var(--crit); cursor: pointer;
+  }
+  .cancel-ticket-btn:active { transform: scale(.96); }
+  .ticket.cancelling { opacity: .45; pointer-events: none; }
   .ticket-waiting-note { font-size: 10.5px; color: var(--muted); margin-top: 8px; font-style: italic; }
 
   /* ---------- Caja ---------- */
@@ -2023,8 +2030,15 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
   const tableLabel = table ? table.label : tableId;
   const menuByName = Object.fromEntries(menu.map((m) => [m.name, m]));
 
+  // Cada línea recibe un lineId único: conecta sus tickets de cocina/bar con la línea
+  // correspondiente de la cuenta, para poder anular ambos a la vez si hace falta.
+  const newLineId = () => (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : (Date.now() + "_" + Math.random().toString(36).slice(2));
+  const linesWithId = lines.map((line) => ({ ...line, lineId: newLineId() }));
+
   const batch = writeBatch(db);
-  lines.forEach((line) => {
+  linesWithId.forEach((line) => {
     const menuItem = menuByName[line.name];
     if (menuItem && menuItem.isCombo && menuItem.comboItems && menuItem.comboItems.length) {
       // Un combo se reparte: cada producto que lo compone va a su propia estación,
@@ -2032,7 +2046,7 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
       menuItem.comboItems.forEach((ci) => {
         const ref = doc(collection(db, "kitchenTickets"));
         batch.set(ref, {
-          tableLabel,
+          tableId, tableLabel, lineId: line.lineId,
           station: ci.station || "Parrilla",
           items: `${line.qty * (ci.qty || 1)}× ${ci.name}`,
           note: `Parte del combo: ${line.name}`,
@@ -2043,7 +2057,7 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
     } else {
       const ref = doc(collection(db, "kitchenTickets"));
       batch.set(ref, {
-        tableLabel,
+        tableId, tableLabel, lineId: line.lineId,
         station: (menuItem && menuItem.station) || "Parrilla",
         items: `${line.qty}× ${line.name}`,
         note: (menuItem && menuItem.description) || "",
@@ -2052,7 +2066,12 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
       });
     }
   });
-  batch.set(doc(db, "orders", tableId), { tableId, items: lines, status: "enviado" });
+  // No reemplazamos la cuenta: si ya se había enviado algo antes para esta mesa
+  // (otra ronda de pedido) lo sumamos, para que la cuenta final incluya todo.
+  const existingOrderSnap = await getDoc(doc(db, "orders", tableId));
+  const existingItems = (existingOrderSnap.exists() && Array.isArray(existingOrderSnap.data().items))
+    ? existingOrderSnap.data().items : [];
+  batch.set(doc(db, "orders", tableId), { tableId, items: [...existingItems, ...linesWithId], status: "enviado" });
   const tableWasFree = (table && table.status === "libre");
   batch.update(doc(db, "tables", tableId), tableWasFree
     ? { status: "ocupada", openedAt: serverTimestamp() }
@@ -2061,7 +2080,7 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
 
   // Un botón "Imprimir comanda" por cada tickera que le corresponda recibir algo de
   // este pedido (si no hay impresoras configuradas, sale un solo botón con todo).
-  const groups = groupOrderForPrinters(lines, menuByName);
+  const groups = groupOrderForPrinters(linesWithId, menuByName);
   const btnsEl = document.getElementById("print-comanda-buttons");
   btnsEl.innerHTML = "";
   groups.forEach((g) => {
@@ -2868,6 +2887,53 @@ function getStationList() {
   const extra = used.filter((s) => !BASE_STATIONS.includes(s));
   return [...BASE_STATIONS, ...extra];
 }
+// Solo Admin y Caja pueden anular un pedido ya enviado a cocina/bar (y quitarlo de la
+// cuenta); un mesero o cocina no debería poder borrar algo que ya se mandó a preparar.
+function canCancelOrder() {
+  return !!(currentStaff && (currentStaff.role === "admin" || currentStaff.role === "caja"));
+}
+
+async function cancelOrderLine(ticket) {
+  if (!ticket.lineId) {
+    alert("Este pedido es anterior a la función de anular y no se puede cancelar desde aquí.");
+    return;
+  }
+  const ok = confirm(`¿Anular "${ticket.items}" de ${ticket.tableLabel}?\nSe quitará de cocina/bar y de la cuenta.`);
+  if (!ok) return;
+  try {
+    // Un combo genera varios tickets (uno por componente) que comparten lineId:
+    // hay que anularlos todos juntos, no solo el que se tocó.
+    const siblings = tickets.filter((t) => t.lineId === ticket.lineId);
+    const batch = writeBatch(db);
+    siblings.forEach((t) => {
+      batch.update(doc(db, "kitchenTickets", t.id), {
+        cancelled: true,
+        cancelledAt: serverTimestamp(),
+        cancelledBy: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
+      });
+    });
+    if (ticket.tableId) {
+      const orderSnap = await getDoc(doc(db, "orders", ticket.tableId));
+      if (orderSnap.exists()) {
+        const items = (orderSnap.data().items || []).filter((l) => l.lineId !== ticket.lineId);
+        batch.update(doc(db, "orders", ticket.tableId), { items });
+      }
+    }
+    await batch.commit();
+    // Registro para auditoría (quién anuló qué y cuándo); no tiene vista propia todavía.
+    await addDoc(collection(db, "cancellations"), {
+      tableId: ticket.tableId || null,
+      tableLabel: ticket.tableLabel,
+      lineId: ticket.lineId,
+      items: ticket.items,
+      cancelledAt: serverTimestamp(),
+      cancelledBy: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
+    });
+  } catch (e) {
+    alert("No se pudo anular el pedido: " + (e.message || e.code));
+  }
+}
+
 function renderCocina() {
   const layout = document.getElementById("cocina-layout");
   layout.innerHTML = "";
@@ -2875,8 +2941,9 @@ function renderCocina() {
   getStationList().forEach((station) => {
     const col = document.createElement("div");
     col.className = "station-col";
-    // Un pedido "Entregado" ya cumplió su función: sale del tablero para no estorbar.
-    const stationTickets = tickets.filter((t) => t.station === station && (Number(t.status) || 0) < 3);
+    // Un pedido "Entregado" ya cumplió su función, y uno "Anulado" ya no aplica:
+    // ambos salen del tablero para no estorbar.
+    const stationTickets = tickets.filter((t) => t.station === station && (Number(t.status) || 0) < 3 && !t.cancelled);
     const header = document.createElement("div");
     header.className = "station-header";
     header.style.background = STATION_COLORS[station] || "var(--surface2)";
@@ -2941,6 +3008,18 @@ function renderCocina() {
           });
           card.appendChild(btn);
         }
+      }
+      // Anular: solo Admin/Caja, y solo mientras no esté "Listo" (ya cocinado no tiene caso).
+      if (canCancelOrder() && status < 2) {
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "cancel-ticket-btn";
+        cancelBtn.textContent = "✕ Anular pedido";
+        cancelBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          await cancelOrderLine(ticket);
+        });
+        card.appendChild(cancelBtn);
       }
       wrap.appendChild(card);
     });
