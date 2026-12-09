@@ -77,6 +77,13 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Impresoras registradas (comanda/factura): cualquier empleado puede leer
+    // (para saber qué botones de impresión mostrar), solo admin puede agregarlas/editarlas
+    match /printers/{printerId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
     // Todo lo demás, cerrado por defecto
     match /{document=**} {
       allow read, write: if false;
