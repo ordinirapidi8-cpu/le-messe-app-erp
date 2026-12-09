@@ -449,16 +449,45 @@
   .ticket-waiting-note { font-size: 10.5px; color: var(--muted); margin-top: 8px; font-style: italic; }
 
   /* ---------- Caja ---------- */
-  .caja-layout { display: flex; gap: 16px; height: 100%; flex-wrap: wrap; }
-  .cuentas-col { flex: 1 1 260px; min-width: 240px; }
-  .cuenta-row {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 8px; cursor: pointer;
+  /* Dos paneles bien delimitados (fondo + borde propios) en vez de texto suelto sobre el
+     fondo de la app: a la izquierda la factura/cuenta seleccionada, a la derecha la lista
+     de cuentas por cobrar. El gap entre ambos ya actúa como línea divisoria visual. */
+  .caja-layout { display: flex; gap: 16px; height: 100%; flex-wrap: wrap; align-items: stretch; }
+  .cuentas-col {
+    flex: 1 1 260px; min-width: 240px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 16px;
   }
+  .caja-panel-title {
+    display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 15px;
+    padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .caja-panel-title .cnt {
+    margin-left: auto; font-size: 11px; font-weight: 700; color: var(--muted);
+    background: var(--surface2); padding: 2px 9px; border-radius: 20px;
+  }
+  .cuenta-row {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 8px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; transition: transform .1s;
+  }
+  .cuenta-row:active { transform: scale(.98); }
   .cuenta-row.selected { background: var(--accent-soft); border-color: var(--accent); }
   .cuenta-row .lbl { font-weight: 700; font-size: 14px; }
-  .cuenta-row .st { font-size: 12px; color: var(--muted); }
-  .detalle-col { flex: 1.5 1 300px; min-width: 280px; }
-  .placeholder-center { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .cuenta-row .st {
+    font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em;
+    color: var(--muted); background: var(--surface); border: 1px solid var(--border);
+    padding: 3px 9px; border-radius: 20px;
+  }
+  .cuenta-row.selected .st { color: var(--accent); border-color: var(--accent); background: transparent; }
+  .detalle-col {
+    flex: 1.5 1 300px; min-width: 280px; min-height: 360px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+  }
+  .placeholder-center {
+    height: 100%; min-height: 320px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; color: var(--muted); gap: 10px; text-align: center;
+  }
+  .placeholder-center .pc-ic { font-size: 40px; opacity: .6; }
+  .placeholder-center .pc-sub { font-size: 12px; max-width: 220px; }
   .paid-box { text-align: center; }
   .paid-box .big { font-size: 20px; font-weight: 700; color: var(--ok); margin-bottom: 8px; }
   .methods-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px,1fr)); gap: 8px; margin: 10px 0 16px; }
@@ -707,14 +736,18 @@
       <div class="view" id="view-caja">
         <div class="caja-layout">
           <div class="cuentas-col">
-            <h2 style="margin:0 0 10px;">Cuentas por cobrar</h2>
+            <h2 class="caja-panel-title">💳 Cuentas por cobrar <span class="cnt" id="cuentas-count">0</span></h2>
             <div id="cuentas-list"></div>
           </div>
           <button type="button" class="fab-quick-sale" id="quick-sale-open-btn">
             <span class="ic">🛍️</span><span>Venta directa</span>
           </button>
           <div class="detalle-col" id="caja-detalle">
-            <div class="placeholder-center">Selecciona una cuenta</div>
+            <div class="placeholder-center">
+              <div class="pc-ic">🧾</div>
+              <div>Selecciona una cuenta</div>
+              <div class="pc-sub">Elige una mesa de la lista para ver su factura y registrar el cobro.</div>
+            </div>
           </div>
         </div>
       </div>
@@ -3984,7 +4017,12 @@ function cajaCurrentTotal() {
 function renderCaja() {
   const cuentas = tables.filter((t) => t.status !== "libre");
   const listEl = document.getElementById("cuentas-list");
+  const countEl = document.getElementById("cuentas-count");
+  if (countEl) countEl.textContent = cuentas.length;
   listEl.innerHTML = "";
+  if (cuentas.length === 0) {
+    listEl.innerHTML = '<div class="empty-note">Ninguna mesa tiene cuenta abierta todavía.</div>';
+  }
   cuentas.forEach((t) => {
     const row = document.createElement("div");
     row.className = "cuenta-row" + (t.id === cajaSelected ? " selected" : "");
@@ -4021,7 +4059,13 @@ function renderCajaDetalle() {
   const el = document.getElementById("caja-detalle");
   updateQuickSaleFabVisibility();
   if (!cajaSelected) {
-    el.innerHTML = '<div class="placeholder-center">Selecciona una cuenta</div>';
+    el.innerHTML = `
+      <div class="placeholder-center">
+        <div class="pc-ic">🧾</div>
+        <div>Selecciona una cuenta</div>
+        <div class="pc-sub">Elige una mesa de la lista para ver su factura y registrar el cobro.</div>
+      </div>
+    `;
     return;
   }
   const table = tables.find((t) => t.id === cajaSelected);
@@ -4060,8 +4104,8 @@ function renderCajaDetalle() {
   `).join("");
 
   el.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-      <h2 style="margin:0;">Cuenta: ${tableLabel}</h2>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; margin-bottom:12px; border-bottom:1px solid var(--border);">
+      <h2 style="margin:0;">🧾 Cuenta: ${tableLabel}</h2>
       <button type="button" class="btn secondary" id="caja-close-btn" style="width:auto; padding:6px 12px; font-size:12px;">✕ Salir</button>
     </div>
     ${items.length > 1 ? `<button type="button" class="btn secondary" id="split-bill-open-btn" style="margin-bottom:8px;">🧾 Dividir cuenta</button>` : ""}
