@@ -306,18 +306,18 @@
   .menu-grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px;
     max-height: 320px; overflow-y: auto; margin-bottom: 12px; padding-bottom: 4px;
-    align-items: start;
   }
+  /* Alto fijo de tarjeta (no "auto" según el contenido): así cada celda de la grilla mide
+     exactamente lo mismo sin que el navegador tenga que calcular alturas de fila a partir
+     del contenido, que es justamente lo que causaba que una tarjeta quedara encimada con
+     la de la fila siguiente (el cálculo fallaba distinto según el zoom/tamaño de fuente
+     del dispositivo). Con un número fijo no hay nada que calcular mal. */
   .menu-card {
     background: var(--surface); border-radius: 14px; overflow: hidden; cursor: pointer;
     border: 1px solid var(--border); position: relative; transition: transform .1s;
-    display: flex; flex-direction: column;
+    display: flex; flex-direction: column; height: 300px;
   }
   .menu-card:active { transform: scale(.96); }
-  /* Altura fija (no un % o aspect-ratio dependiente del ancho de la columna): dentro de
-     una grilla con filas "auto" eso generaba una dependencia circular ancho→alto que a
-     veces calculaba mal el alto de la fila y hacía que una tarjeta se encimara con la
-     siguiente. Con alto fijo no hay ambigüedad posible. */
   .thumb {
     width: 100%; height: 100px; flex: none;
     background: var(--surface2); position: relative; overflow: hidden;
@@ -333,8 +333,11 @@
     background: var(--accent); color: white; display: flex; align-items: center; justify-content: center;
     font-size: 16px; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,.4);
   }
-  .menu-card .info { padding: 8px 9px 10px; }
-  .menu-card .nm { font-size: 12.5px; font-weight: 700; line-height: 1.25; margin-bottom: 2px; }
+  .menu-card .info { padding: 8px 9px 10px; min-height: 0; overflow: hidden; }
+  .menu-card .nm {
+    font-size: 12.5px; font-weight: 700; line-height: 1.25; margin-bottom: 2px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
   .menu-card .pr { font-size: 12px; color: var(--accent); font-weight: 700; }
   .bs-sub { font-size: 10px; color: var(--muted); margin-top: 1px; }
   .img-edit-btn, .img-remove-btn {
