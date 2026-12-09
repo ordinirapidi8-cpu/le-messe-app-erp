@@ -748,7 +748,7 @@
       </div>
       <div class="field">
         <label>Precio</label>
-        <input type="number" step="0.01" min="0" id="np-price" placeholder="0.00" />
+        <input type="text" inputmode="decimal" id="np-price" placeholder="0.00" />
       </div>
       <div class="field">
         <label>Descripción (qué trae)</label>
@@ -885,11 +885,11 @@
         <div style="display:flex; gap:8px;">
           <div class="field" style="flex:1;">
             <label>Mínimo</label>
-            <input type="number" id="inv-new-min" placeholder="0" min="0" step="0.01" />
+            <input type="text" inputmode="decimal" id="inv-new-min" placeholder="0" />
           </div>
           <div class="field" style="flex:1;">
             <label>Stock inicial</label>
-            <input type="number" id="inv-new-stock" placeholder="0" min="0" step="0.01" />
+            <input type="text" inputmode="decimal" id="inv-new-stock" placeholder="0" />
           </div>
         </div>
         <button type="button" class="btn" id="inv-new-save-btn" style="margin-top:6px;">➕ Agregar insumo</button>
@@ -927,11 +927,11 @@
       <div class="hint" id="purchase-modal-item-name"></div>
       <div class="field">
         <label>Cantidad comprada</label>
-        <input type="number" id="purchase-qty-input" min="0" step="0.01" placeholder="0" />
+        <input type="text" inputmode="decimal" id="purchase-qty-input" placeholder="0" />
       </div>
       <div class="field">
         <label>Costo total (US$)</label>
-        <input type="number" id="purchase-cost-input" min="0" step="0.01" placeholder="0.00" />
+        <input type="text" inputmode="decimal" id="purchase-cost-input" placeholder="0.00" />
       </div>
       <div class="field">
         <label>Proveedor (opcional)</label>
@@ -1000,7 +1000,7 @@
       </div>
       <div class="field" id="manual-rate-field" style="display:none; margin-top:4px;">
         <label>Tasa manual (Bs por US$)</label>
-        <input type="number" step="0.0001" min="0" id="company-manual-rate-input" placeholder="Ej: 190.5000" />
+        <input type="text" inputmode="decimal" id="company-manual-rate-input" placeholder="Ej: 190.5000" />
       </div>
       <div class="hint" id="rate-current-hint" style="margin:-6px 0 12px;"></div>
 
@@ -1243,6 +1243,22 @@ let bcvApiRateDate = null;
 let bcvRateTimer = null;
 function formatBs(n) {
   return new Intl.NumberFormat("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
+}
+// En Venezuela los montos se muestran con punto de miles y coma decimal (ej: "1.508,50"),
+// pero el teclado numérico puede escribir coma como separador decimal al tipear un monto.
+// Estas funciones normalizan lo tipeado a un string con punto decimal, válido para
+// Number()/parseFloat, para que los campos de monto acepten coma además de punto.
+function sanitizeAmountStr(raw) {
+  let s = String(raw == null ? "" : raw).trim();
+  if (s.includes(",") && s.includes(".")) {
+    s = s.replace(/\./g, "").replace(",", ".");
+  } else {
+    s = s.replace(",", ".");
+  }
+  return s;
+}
+function toDecimal(raw) {
+  return Number(sanitizeAmountStr(raw));
 }
 // Línea pequeña en Bs para mostrar debajo de un monto en USD (vacía si no hay tasa aún).
 function bsLine(usd) {
@@ -1758,7 +1774,7 @@ document.getElementById("company-settings-save-btn").addEventListener("click", a
   const rif = document.getElementById("company-rif-input").value.trim();
   const address = document.getElementById("company-address-input").value.trim();
   const phone = document.getElementById("company-phone-input").value.trim();
-  const manualRateRaw = document.getElementById("company-manual-rate-input").value.trim();
+  const manualRateRaw = sanitizeAmountStr(document.getElementById("company-manual-rate-input").value);
   const errEl = document.getElementById("company-settings-error");
   const okEl = document.getElementById("company-settings-ok");
   errEl.style.display = "none";
@@ -2454,7 +2470,7 @@ document.getElementById("np-save-btn").addEventListener("click", async () => {
   const name = document.getElementById("np-name").value.trim();
   const category = document.getElementById("np-category").value.trim();
   const station = document.getElementById("np-station").value.trim() || category;
-  const price = parseFloat(document.getElementById("np-price").value);
+  const price = toDecimal(document.getElementById("np-price").value);
   let description = document.getElementById("np-description").value.trim();
   const isCombo = document.getElementById("np-is-combo").checked;
   const errEl = document.getElementById("np-error");
@@ -3280,8 +3296,8 @@ document.getElementById("inv-new-save-btn").addEventListener("click", async () =
   const name = document.getElementById("inv-new-name").value.trim();
   const category = document.getElementById("inv-new-category").value.trim();
   const unit = document.getElementById("inv-new-unit").value.trim();
-  const min = Number(document.getElementById("inv-new-min").value) || 0;
-  const stock = Number(document.getElementById("inv-new-stock").value) || 0;
+  const min = toDecimal(document.getElementById("inv-new-min").value) || 0;
+  const stock = toDecimal(document.getElementById("inv-new-stock").value) || 0;
   const errEl = document.getElementById("inventory-error");
   errEl.style.display = "none";
   if (!name) {
@@ -3320,8 +3336,8 @@ document.getElementById("purchase-modal-overlay").addEventListener("click", (ev)
 document.getElementById("purchase-save-btn").addEventListener("click", async () => {
   const errEl = document.getElementById("purchase-error");
   errEl.style.display = "none";
-  const qty = Number(document.getElementById("purchase-qty-input").value);
-  const cost = Number(document.getElementById("purchase-cost-input").value);
+  const qty = toDecimal(document.getElementById("purchase-qty-input").value);
+  const cost = toDecimal(document.getElementById("purchase-cost-input").value);
   const supplier = document.getElementById("purchase-supplier-input").value.trim();
   if (!purchaseTargetItem || !(qty > 0) || isNaN(cost) || cost < 0) {
     errEl.textContent = "Ingresa una cantidad válida y un costo.";
@@ -3712,7 +3728,7 @@ function renderCajaSplitRows() {
     <div class="split-pay-row" data-idx="${idx}">
       <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
       ${splitCurrencyControlHtml(line)}
-      <input type="number" class="split-pay-amount" min="0" step="0.01" placeholder="0.00" value="${line.amount || ""}" />
+      <input type="text" inputmode="decimal" class="split-pay-amount" placeholder="0.00" value="${line.amount || ""}" />
       <button type="button" class="split-pay-remove" title="Quitar">✕</button>
     </div>
   `).join("");
@@ -3731,7 +3747,7 @@ function renderCajaSplitRows() {
       updateCajaCobrarState();
     });
     row.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
-      cajaSplitLines[idx].amount = ev.target.value;
+      cajaSplitLines[idx].amount = sanitizeAmountStr(ev.target.value);
       updateCajaCobrarState();
     });
     row.querySelector(".split-pay-remove").addEventListener("click", () => {
@@ -3881,7 +3897,7 @@ function renderQuickSaleSplitRows() {
     <div class="split-pay-row" data-idx="${idx}">
       <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
       ${splitCurrencyControlHtml(line)}
-      <input type="number" class="split-pay-amount" min="0" step="0.01" placeholder="0.00" value="${line.amount || ""}" />
+      <input type="text" inputmode="decimal" class="split-pay-amount" placeholder="0.00" value="${line.amount || ""}" />
       <button type="button" class="split-pay-remove" title="Quitar">✕</button>
     </div>
   `).join("");
@@ -3900,7 +3916,7 @@ function renderQuickSaleSplitRows() {
       updateQuickSaleCobrarState();
     });
     row.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
-      qsSplitLines[idx].amount = ev.target.value;
+      qsSplitLines[idx].amount = sanitizeAmountStr(ev.target.value);
       updateQuickSaleCobrarState();
     });
     row.querySelector(".split-pay-remove").addEventListener("click", () => {
