@@ -72,6 +72,11 @@
     width: 50px; padding: 7px 6px; border-radius: 8px; border: 1.5px solid var(--border);
     background: var(--surface2); color: var(--light); font-size: 12.5px;
   }
+  .combo-row input[type="text"] {
+    width: 70px; padding: 7px 6px; border-radius: 8px; border: 1.5px solid var(--border);
+    background: var(--surface2); color: var(--light); font-size: 12.5px;
+  }
+  .combo-row .recipe-row-unit { font-size: 11px; color: var(--muted); width: 28px; flex-shrink: 0; }
   .combo-row-remove {
     border: none; background: var(--crit); color: white; border-radius: 8px; width: 30px; height: 30px;
     font-size: 13px; cursor: pointer; flex-shrink: 0;
@@ -784,6 +789,12 @@
         <label>Descripción (qué trae)</label>
         <textarea id="np-description" rows="2" placeholder="Ej: parchita con mango / pollo, arroz, ensalada"></textarea>
       </div>
+      <div class="field">
+        <label>Receta (insumos que descuenta del inventario al vender 1 unidad)</label>
+        <div id="recipe-rows"></div>
+        <button type="button" class="floor-edit-btn" id="recipe-add-row-btn">➕ Agregar insumo a la receta</button>
+        <div class="hint" style="margin-top:8px;">Opcional. Ej: 1 Arroz chino = 0.25 kg de pollo + 0.2 kg de carne + 0.3 kg de arroz. Se descuenta al enviar el pedido a cocina (o al cobrar en Venta directa).</div>
+      </div>
       <div class="field checkbox-field">
         <label><input type="checkbox" id="np-is-combo" /> Es un combo (incluye varios productos)</label>
         <div id="combo-builder" style="display:none; margin-top:10px;">
@@ -1446,6 +1457,29 @@ let selectedTableId = null;
 let selectedCategory = null;
 let draftOrders = {}; // tableId -> [{name, qty, price}]
 let unsubs = [];
+
+// ---------------- Descuento de inventario por receta ----------------
+// Cada producto del menú puede tener una receta (insumos + cantidad que usa 1 unidad).
+// Al enviar un pedido a cocina (o cobrar una Venta directa, que no pasa por cocina) se
+// descuenta del stock la suma de lo que consumieron todas las líneas vendidas.
+function aggregateIngredientUsage(lines, menuByName) {
+  const usage = {}; // inventoryId -> cantidad total a descontar
+  (lines || []).forEach((line) => {
+    const item = menuByName[line.name];
+    const recipe = (item && Array.isArray(item.recipe)) ? item.recipe : [];
+    recipe.forEach((r) => {
+      if (!r.inventoryId || !(Number(r.qty) > 0)) return;
+      usage[r.inventoryId] = (usage[r.inventoryId] || 0) + Number(r.qty) * (line.qty || 1);
+    });
+  });
+  return usage;
+}
+function applyInventoryUsageToBatch(batch, usage, sign) {
+  Object.entries(usage).forEach(([invId, qty]) => {
+    if (!qty) return;
+    batch.update(doc(db, "inventory", invId), { stock: increment(sign * qty) });
+  });
+}
 
 // ---------------- Auth ----------------
 const loginScreen = document.getElementById("login-screen");
@@ -2461,6 +2495,8 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
       });
     }
   });
+  // Descuenta del inventario los insumos que usa cada plato/bebida enviado, según su receta.
+  applyInventoryUsageToBatch(batch, aggregateIngredientUsage(lines, menuByName), -1);
   // No reemplazamos la cuenta: si ya se había enviado algo antes para esta mesa
   // (otra ronda de pedido) lo sumamos, para que la cuenta final incluya todo.
   const existingOrderSnap = await getDoc(doc(db, "orders", tableId));
@@ -2517,6 +2553,34 @@ function addComboRow(selectedName, qty) {
   document.getElementById("combo-rows").appendChild(buildComboRow(selectedName, qty));
 }
 document.getElementById("combo-add-row-btn").addEventListener("click", () => addComboRow());
+
+function buildRecipeRow(inventoryId, qty) {
+  const sorted = [...inventory].sort((a, b) => a.name.localeCompare(b.name));
+  const options = sorted.map((it) =>
+    `<option value="${it.id}"${it.id === inventoryId ? " selected" : ""}>${it.name}</option>`
+  ).join("");
+  const selectedItem = sorted.find((it) => it.id === inventoryId);
+  const row = document.createElement("div");
+  row.className = "combo-row";
+  row.innerHTML = `
+    <select class="recipe-row-select">${options || "<option value=\"\">— sin insumos cargados —</option>"}</select>
+    <input type="text" inputmode="decimal" class="recipe-row-qty" placeholder="Cant." value="${qty != null ? qty : ""}" />
+    <span class="recipe-row-unit">${(selectedItem && selectedItem.unit) || ""}</span>
+    <button type="button" class="combo-row-remove">✕</button>
+  `;
+  const selectEl = row.querySelector(".recipe-row-select");
+  const unitEl = row.querySelector(".recipe-row-unit");
+  selectEl.addEventListener("change", () => {
+    const it = inventory.find((i) => i.id === selectEl.value);
+    unitEl.textContent = (it && it.unit) || "";
+  });
+  row.querySelector(".combo-row-remove").addEventListener("click", () => row.remove());
+  return row;
+}
+function addRecipeRow(inventoryId, qty) {
+  document.getElementById("recipe-rows").appendChild(buildRecipeRow(inventoryId, qty));
+}
+document.getElementById("recipe-add-row-btn").addEventListener("click", () => addRecipeRow());
 document.getElementById("np-is-combo").addEventListener("change", (ev) => {
   document.getElementById("combo-builder").style.display = ev.target.checked ? "block" : "none";
   if (ev.target.checked && document.getElementById("combo-rows").children.length === 0) {
@@ -2549,6 +2613,11 @@ function openProductModal(item) {
   document.getElementById("combo-builder").style.display = isCombo ? "block" : "none";
   if (isCombo && item.comboItems && item.comboItems.length) {
     item.comboItems.forEach((ci) => addComboRow(ci.name, ci.qty));
+  }
+
+  document.getElementById("recipe-rows").innerHTML = "";
+  if (item && Array.isArray(item.recipe) && item.recipe.length) {
+    item.recipe.forEach((r) => addRecipeRow(r.inventoryId, r.qty));
   }
 
   document.getElementById("product-modal-overlay").style.display = "flex";
@@ -2596,9 +2665,19 @@ document.getElementById("np-save-btn").addEventListener("click", async () => {
     if (!description) description = comboItems.map((c) => c.name).join(", ");
   }
 
+  const invById = Object.fromEntries(inventory.map((i) => [i.id, i]));
+  const recipeRows = [...document.getElementById("recipe-rows").querySelectorAll(".combo-row")];
+  const recipe = recipeRows.map((row) => {
+    const invId = row.querySelector(".recipe-row-select").value;
+    const qty = toDecimal(row.querySelector(".recipe-row-qty").value);
+    const invItem = invById[invId];
+    if (!invItem || !(qty > 0)) return null;
+    return { inventoryId: invId, name: invItem.name, unit: invItem.unit || "", qty };
+  }).filter(Boolean);
+
   const payload = {
     name, category, station, price, description: description || "",
-    isCombo: !!isCombo, comboItems: isCombo ? comboItems : []
+    isCombo: !!isCombo, comboItems: isCombo ? comboItems : [], recipe
   };
 
   const saveBtn = document.getElementById("np-save-btn");
@@ -3499,8 +3578,16 @@ async function cancelOrderLine(ticket) {
     if (ticket.tableId) {
       const orderSnap = await getDoc(doc(db, "orders", ticket.tableId));
       if (orderSnap.exists()) {
-        const items = (orderSnap.data().items || []).filter((l) => l.lineId !== ticket.lineId);
+        const allItems = orderSnap.data().items || [];
+        const removedLine = allItems.find((l) => l.lineId === ticket.lineId);
+        const items = allItems.filter((l) => l.lineId !== ticket.lineId);
         batch.update(doc(db, "orders", ticket.tableId), { items });
+        // Ya que se descontó el inventario al enviarlo a cocina, al anularlo hay que
+        // devolver esos mismos insumos (no se llegó a preparar/servir).
+        if (removedLine) {
+          const menuByName = Object.fromEntries(menu.map((m) => [m.name, m]));
+          applyInventoryUsageToBatch(batch, aggregateIngredientUsage([removedLine], menuByName), 1);
+        }
       }
     }
     await batch.commit();
@@ -4319,6 +4406,15 @@ document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
   }
   try {
     const paymentRef = await addDoc(collection(db, "payments"), paymentData);
+    // La Venta directa no pasa por cocina, así que el descuento de inventario por receta
+    // se hace aquí mismo, al cobrar (es el único momento en que se "consume" lo vendido).
+    const menuByName = Object.fromEntries(menu.map((m) => [m.name, m]));
+    const usage = aggregateIngredientUsage(quickSaleItems, menuByName);
+    if (Object.keys(usage).length) {
+      const invBatch = writeBatch(db);
+      applyInventoryUsageToBatch(invBatch, usage, -1);
+      await invBatch.commit();
+    }
     lastInvoice = {
       invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
       tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, total, method: paymentData.method, bcvRate,
