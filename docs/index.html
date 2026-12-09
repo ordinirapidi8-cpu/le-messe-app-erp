@@ -3764,7 +3764,10 @@ function renderCajaDetalle() {
   `).join("");
 
   el.innerHTML = `
-    <h2>Cuenta: ${tableLabel}</h2>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <h2 style="margin:0;">Cuenta: ${tableLabel}</h2>
+      <button type="button" class="btn secondary" id="caja-close-btn" style="width:auto; padding:6px 12px; font-size:12px;">✕ Salir</button>
+    </div>
     ${items.length > 1 ? `<button type="button" class="btn secondary" id="split-bill-open-btn" style="margin-bottom:8px;">🧾 Dividir cuenta</button>` : ""}
     <div style="max-height:180px; overflow-y:auto; margin-bottom:8px;">${linesHtml}</div>
     <hr class="div" />
@@ -3785,6 +3788,10 @@ function renderCajaDetalle() {
     </div>
     <button class="btn" id="cobrar-btn">Cobrar ${money(total)}</button>
   `;
+  document.getElementById("caja-close-btn").addEventListener("click", () => {
+    cajaSelected = null; cajaOrder = null;
+    renderCaja();
+  });
   const splitBillBtn = document.getElementById("split-bill-open-btn");
   if (splitBillBtn) splitBillBtn.addEventListener("click", openSplitBillModal);
   el.querySelectorAll(".method-chip").forEach((chip) => {
