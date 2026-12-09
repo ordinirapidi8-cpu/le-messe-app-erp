@@ -1290,6 +1290,15 @@ async function shareOrPrintText(text, title) {
   return false;
 }
 const TAX_RATE = 0.16;
+// Los precios de los productos ya incluyen el IVA (16%): lo que se suma de cada línea
+// (qty*price) ES el total a pagar. El IVA no se suma encima; se desglosa a partir de ese
+// total (subtotal = total / 1.16, iva = total - subtotal) solo para mostrarlo en la factura.
+function computeTotals(items) {
+  const total = (items || []).reduce((s, l) => s + l.qty * l.price, 0);
+  const subtotal = total / (1 + TAX_RATE);
+  const tax = total - subtotal;
+  return { subtotal, tax, total };
+}
 
 // ---------------- Tasa BCV (Bs/USD) ----------------
 let bcvRate = null;       // tasa efectiva en uso (según el modo elegido por el admin)
@@ -2354,9 +2363,7 @@ function renderMesas() {
       linesEl.appendChild(row);
     });
   }
-  const subtotal = order.reduce((s, l) => s + l.qty * l.price, 0);
-  const tax = subtotal * TAX_RATE;
-  const total = subtotal + tax;
+  const { subtotal, tax, total } = computeTotals(order);
   document.getElementById("mesas-subtotal").textContent = money(subtotal);
   document.getElementById("mesas-tax").textContent = money(tax);
   document.getElementById("mesas-total").textContent = money(total);
@@ -3774,8 +3781,7 @@ let splitBillSplitMode = false;
 let splitBillSplitLines = [];
 function cajaCurrentTotal() {
   const items = (cajaOrder && cajaOrder.items) || [];
-  const subtotal = items.reduce((s, l) => s + l.qty * l.price, 0);
-  return subtotal + subtotal * TAX_RATE;
+  return computeTotals(items).total;
 }
 
 function renderCaja() {
@@ -3824,9 +3830,7 @@ function renderCajaDetalle() {
   const table = tables.find((t) => t.id === cajaSelected);
   const tableLabel = table ? table.label : cajaSelected;
   const items = (cajaOrder && cajaOrder.items) || [];
-  const subtotal = items.reduce((s, l) => s + l.qty * l.price, 0);
-  const tax = subtotal * TAX_RATE;
-  const total = subtotal + tax;
+  const { subtotal, tax, total } = computeTotals(items);
 
   if (cajaPaid) {
     el.innerHTML = `
@@ -3953,9 +3957,8 @@ function closeSplitBillModal() {
 function splitBillSelectedTotal() {
   const items = (cajaOrder && cajaOrder.items) || [];
   const selItems = items.filter((l) => splitBillSelected.has(l.lineId));
-  const subtotal = selItems.reduce((s, l) => s + l.qty * l.price, 0);
-  const tax = subtotal * TAX_RATE;
-  return { selItems, subtotal, tax, total: subtotal + tax };
+  const { subtotal, tax, total } = computeTotals(selItems);
+  return { selItems, subtotal, tax, total };
 }
 function renderSplitBillModal() {
   const items = (cajaOrder && cajaOrder.items) || [];
@@ -4295,9 +4298,7 @@ function renderQuickSale() {
       linesEl.appendChild(row);
     });
   }
-  const subtotal = quickSaleItems.reduce((s, l) => s + l.qty * l.price, 0);
-  const tax = subtotal * TAX_RATE;
-  const total = subtotal + tax;
+  const { subtotal, tax, total } = computeTotals(quickSaleItems);
   document.getElementById("qs-subtotal").textContent = money(subtotal);
   document.getElementById("qs-tax").textContent = money(tax);
   document.getElementById("qs-total").textContent = money(total);
@@ -4363,8 +4364,7 @@ function updateQuickSaleCobrarState() {
   const cobrarBtn = document.getElementById("qs-cobrar-btn");
   if (!quickSaleItems.length) { cobrarBtn.disabled = true; return; }
   if (!qsSplitMode) { cobrarBtn.disabled = false; return; }
-  const subtotal = quickSaleItems.reduce((s, l) => s + l.qty * l.price, 0);
-  const total = subtotal + subtotal * TAX_RATE;
+  const total = computeTotals(quickSaleItems).total;
   const paid = splitLinesTotalUSD(qsSplitLines);
   const statusEl = document.getElementById("qs-split-status");
   const st = splitPayStatus(paid, total);
@@ -4393,9 +4393,7 @@ document.getElementById("qs-split-add-btn").addEventListener("click", () => {
 });
 document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
   if (!quickSaleItems.length) return;
-  const subtotal = quickSaleItems.reduce((s, l) => s + l.qty * l.price, 0);
-  const tax = subtotal * TAX_RATE;
-  const total = subtotal + tax;
+  const { subtotal, tax, total } = computeTotals(quickSaleItems);
   const paymentData = {
     tableId: null, tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, amount: total,
     bcvRate: bcvRate || null, createdAt: serverTimestamp()
