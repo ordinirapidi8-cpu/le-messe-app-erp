@@ -1120,6 +1120,16 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="table-action-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3 id="table-action-title">Mesa</h3>
+      <div class="hint" id="table-action-sub">Esta mesa ya tiene una cuenta abierta. ¿Qué deseas hacer?</div>
+      <button class="btn" type="button" id="table-action-order-btn" style="margin-top:10px;">➕ Seguir pidiendo</button>
+      <button class="btn" type="button" id="table-action-caja-btn" style="margin-top:8px;">💳 Ir a cobrar (Caja)</button>
+      <button class="btn secondary" type="button" id="table-action-cancel-btn" style="margin-top:8px;">Cancelar</button>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="bar-module-overlay" style="display:none;">
     <div class="modal-box">
       <h3>🍸 Módulo de Bar</h3>
@@ -1692,13 +1702,16 @@ onAuthStateChanged(auth, async (user) => {
 let restaurantConfig = {};
 
 // ---------------- Tabs ----------------
+function activateTab(viewName) {
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+  const btn = document.querySelector(`.tab-btn[data-view="${viewName}"]`);
+  if (btn) btn.classList.add("active");
+  const view = document.getElementById("view-" + viewName);
+  if (view) view.classList.add("active");
+}
 document.querySelectorAll(".tab-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById("view-" + btn.dataset.view).classList.add("active");
-  });
+  btn.addEventListener("click", () => activateTab(btn.dataset.view));
 });
 
 // ---------------- Realtime listeners ----------------
@@ -1814,6 +1827,46 @@ function goToOrder() {
   document.getElementById("switch-order-btn").classList.add("active");
   document.getElementById("switch-floor-btn").classList.remove("active");
 }
+// Abre el pedido de una mesa (nueva orden o seguir agregando a una ya abierta).
+function openTableOrder(tableId) {
+  selectedTableId = tableId;
+  document.getElementById("sent-note").style.display = "none";
+  document.getElementById("print-comanda-buttons").style.display = "none";
+  goToOrder();
+  renderMesas();
+}
+// Mesa con cuenta abierta: pregunta si se sigue pidiendo o se va directo a cobrar en Caja,
+// para no obligar a pasar siempre por la pantalla de pedido cuando ya se quiere cobrar.
+let tableActionPending = null;
+function openTableActionModal(t) {
+  tableActionPending = t;
+  document.getElementById("table-action-title").textContent = `Mesa: ${t.label}`;
+  document.getElementById("table-action-sub").textContent =
+    t.status === "cuenta"
+      ? "Esta mesa pidió la cuenta. ¿Qué deseas hacer?"
+      : "Esta mesa ya tiene un pedido abierto. ¿Qué deseas hacer?";
+  document.getElementById("table-action-overlay").style.display = "flex";
+}
+function closeTableActionModal() {
+  tableActionPending = null;
+  document.getElementById("table-action-overlay").style.display = "none";
+}
+document.getElementById("table-action-order-btn").addEventListener("click", () => {
+  const t = tableActionPending;
+  closeTableActionModal();
+  if (t) openTableOrder(t.id);
+});
+document.getElementById("table-action-caja-btn").addEventListener("click", async () => {
+  const t = tableActionPending;
+  closeTableActionModal();
+  if (!t) return;
+  activateTab("caja");
+  await selectCuenta(t.id);
+});
+document.getElementById("table-action-cancel-btn").addEventListener("click", closeTableActionModal);
+document.getElementById("table-action-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "table-action-overlay") closeTableActionModal();
+});
 document.getElementById("back-to-floor-btn").addEventListener("click", goToFloor);
 document.getElementById("switch-floor-btn").addEventListener("click", goToFloor);
 document.getElementById("switch-order-btn").addEventListener("click", () => {
@@ -2251,11 +2304,11 @@ function renderMesas() {
       cell.appendChild(delPill);
     } else {
       cell.addEventListener("click", () => {
-        selectedTableId = t.id;
-        document.getElementById("sent-note").style.display = "none";
-        document.getElementById("print-comanda-buttons").style.display = "none";
-        goToOrder();
-        renderMesas();
+        if (t.status !== "libre") {
+          openTableActionModal(t);
+        } else {
+          openTableOrder(t.id);
+        }
       });
       if (t.status !== "libre") {
         const movePill = document.createElement("div");
