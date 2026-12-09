@@ -3956,6 +3956,10 @@ document.getElementById("qs-split-toggle-btn").addEventListener("click", () => {
   document.getElementById("qs-split-toggle-btn").textContent = qsSplitMode ? "Un solo método" : "➗ Pago mixto";
   renderQuickSale();
 });
+document.getElementById("qs-split-add-btn").addEventListener("click", () => {
+  qsSplitLines.push(newSplitLine());
+  renderQuickSaleSplitRows();
+});
 document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
   if (!quickSaleItems.length) return;
   const subtotal = quickSaleItems.reduce((s, l) => s + l.qty * l.price, 0);
