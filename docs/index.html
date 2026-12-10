@@ -607,7 +607,15 @@
     }
     #report-content .factura-meta, #report-content .factura-kicker, #report-content .factura-address,
     #report-content .factura-disclaimer, #report-content .factura-row .flbl { color: #333; }
+    #comanda-print-content, #comanda-print-content * { visibility: visible; }
+    #comanda-print-content {
+      position: absolute; left: 0; top: 0; width: 100%; color: #000; background: #fff; padding: 16px;
+    }
   }
+  /* El contenido imprimible de la comanda vive siempre en el documento (hace falta que no
+     tenga display:none para que @media print lo pueda mostrar), pero fuera de la pantalla
+     para que nadie lo vea mientras se usa la app normalmente. */
+  #comanda-print-content { position: absolute; left: -9999px; top: -9999px; width: 302px; }
 
   /* ---------- Pantallas anchas: PC y tablet horizontal ---------- */
   @media (min-width: 860px) {
@@ -759,6 +767,8 @@
                 <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
                 <div class="sent-note" id="sent-note" style="display:none;"></div>
                 <div id="print-comanda-buttons" style="display:none; flex-direction:column; gap:6px; margin-top:8px;"></div>
+                <div class="hint" id="print-comanda-hint" style="display:none; margin-top:6px;">"Guardar / Imprimir PDF" es para PC con impresora USB o de red instalada en Windows. "Imprimir en tickera" solo funciona en celular/tablet con la app RawBT — en PC solo abre el panel de Compartir de Windows.</div>
+                <div id="comanda-print-content"></div>
               </div>
             </div>
           </div>
@@ -2128,6 +2138,7 @@ function openTableOrder(tableId) {
   selectedTableId = tableId;
   document.getElementById("sent-note").style.display = "none";
   document.getElementById("print-comanda-buttons").style.display = "none";
+  document.getElementById("print-comanda-hint").style.display = "none";
   goToOrder();
   renderMesas();
 }
@@ -2176,6 +2187,7 @@ document.getElementById("switch-order-btn").addEventListener("click", () => {
   if (!selectedTableId && tables.length) selectedTableId = tables[0].id;
   document.getElementById("sent-note").style.display = "none";
   document.getElementById("print-comanda-buttons").style.display = "none";
+  document.getElementById("print-comanda-hint").style.display = "none";
   goToOrder();
   renderMesas();
 });
@@ -2861,6 +2873,29 @@ function buildComandaText(tableLabel, items) {
   }).join("\n");
   return text;
 }
+// Versión en HTML de la comanda, para la impresión por PDF/impresora de Windows
+// (window.print()) — misma info que buildComandaText(), con el mismo look de la Factura.
+function buildComandaPrintHtml(tableLabel, items, groupName) {
+  const timeStr = new Date().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
+  const dateStr = new Date().toLocaleDateString("es-VE");
+  const itemsHtml = items.map((it) => `
+    <div style="padding:6px 0; border-bottom:1px dashed var(--border);">
+      <div style="font-weight:700; font-size:14px;">${it.qty}× ${it.name}</div>
+      <div style="font-size:11px; color:var(--muted);">${it.station}</div>
+      ${it.note ? `<div style="font-size:11px; font-style:italic; margin-top:2px;">(${it.note})</div>` : ""}
+    </div>
+  `).join("");
+  return `
+    <div class="factura-kicker">Comanda cocina</div>
+    <div class="factura-head" style="margin-bottom:10px;">
+      <div class="factura-rname">${tableLabel}</div>
+      ${groupName ? `<div class="factura-address">${groupName}</div>` : ""}
+      <div class="factura-meta">${dateStr} · ${timeStr}</div>
+    </div>
+    <hr class="factura-section-divider" />
+    ${itemsHtml}
+  `;
+}
 
 document.getElementById("send-kitchen-btn").addEventListener("click", async () => {
   const tableId = selectedTableId;
@@ -2920,21 +2955,34 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
     : { status: "ocupada" });
   await batch.commit();
 
-  // Un botón "Imprimir comanda" por cada tickera que le corresponda recibir algo de
-  // este pedido (si no hay impresoras configuradas, sale un solo botón con todo).
+  // Dos botones por cada tickera que le corresponda recibir algo de este pedido (si no hay
+  // impresoras configuradas, sale un solo par con todo): uno para PC con impresora USB/de
+  // red instalada en Windows (PDF + window.print()), otro para celular/tablet con RawBT.
   const groups = groupOrderForPrinters(linesWithId, menuByName);
   const btnsEl = document.getElementById("print-comanda-buttons");
   btnsEl.innerHTML = "";
   groups.forEach((g) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn secondary";
-    btn.textContent = g.name ? `🖨️ Imprimir comanda — ${g.name}` : "🖨️ Imprimir comanda";
-    btn.addEventListener("click", () => {
+    const pdfBtn = document.createElement("button");
+    pdfBtn.type = "button";
+    pdfBtn.className = "btn";
+    pdfBtn.textContent = g.name ? `🖨️ Guardar / Imprimir PDF — ${g.name}` : "🖨️ Guardar / Imprimir PDF";
+    pdfBtn.addEventListener("click", () => {
+      document.getElementById("comanda-print-content").innerHTML =
+        buildComandaPrintHtml(tableLabel, g.items, g.name);
+      window.print();
+    });
+    btnsEl.appendChild(pdfBtn);
+
+    const tickeraBtn = document.createElement("button");
+    tickeraBtn.type = "button";
+    tickeraBtn.className = "btn secondary";
+    tickeraBtn.textContent = g.name ? `📠 Imprimir en tickera — ${g.name}` : "📠 Imprimir en tickera";
+    tickeraBtn.addEventListener("click", () => {
       shareOrPrintText(buildComandaText(tableLabel, g.items), g.name ? `Comanda ${g.name}` : "Comanda");
     });
-    btnsEl.appendChild(btn);
+    btnsEl.appendChild(tickeraBtn);
   });
+  document.getElementById("print-comanda-hint").style.display = groups.length ? "block" : "none";
   btnsEl.style.display = "flex";
 
   draftOrders[tableId] = [];
