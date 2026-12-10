@@ -62,6 +62,11 @@
     font-size: 14px; background: var(--surface); color: var(--light); font-family: inherit; resize: vertical;
   }
   .field textarea:focus { outline: none; border-color: var(--accent); }
+  .field select {
+    width: 100%; padding: 12px 14px; border-radius: 10px; border: 1.5px solid var(--border);
+    font-size: 15px; background: var(--surface); color: var(--light);
+  }
+  .field select:focus { outline: none; border-color: var(--accent); }
   .field.checkbox-field label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .field.checkbox-field input[type="checkbox"] { width: auto; }
   .combo-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
@@ -762,6 +767,14 @@
       <div class="view" id="view-config">
         <h2 style="margin:0 0 14px;">⚙️ Configuración</h2>
         <div class="config-menu">
+          <button type="button" id="roles-manage-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">👥</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Roles de usuario</span>
+              <span class="cmi-sub">Crear cuentas del equipo y asignar su rol</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
           <button type="button" id="company-settings-btn" class="config-menu-item" style="display:none;">
             <span class="cmi-ic">🏢</span>
             <span class="cmi-text">
@@ -922,6 +935,44 @@
         <button class="btn secondary" type="button" id="printers-close-btn">Cerrar</button>
       </div>
       <div class="err" id="printers-error" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="roles-overlay" style="display:none;">
+    <div class="modal-box">
+      <h3>👥 Roles de usuario</h3>
+      <div class="hint">Crea una cuenta para cada persona del equipo y asígnale un rol. Cada rol solo ve y puede usar su propio módulo: mesero (Mesas y Pedidos), cocina (solo Pedidos), bar (solo Bar), caja (solo Caja) y administrador (todo).</div>
+      <div id="roles-list"></div>
+      <hr class="div" style="margin:14px 0 10px;" />
+      <h3 style="margin:0 0 8px; font-size:14px;">+ Nuevo usuario</h3>
+      <div class="field">
+        <label>Nombre</label>
+        <input type="text" id="role-new-name" placeholder="Ej: Juan Pérez" />
+      </div>
+      <div class="field">
+        <label>Correo</label>
+        <input type="email" id="role-new-email" placeholder="Ej: juan@mirestaurante.com" />
+      </div>
+      <div class="field">
+        <label>Contraseña (mínimo 6 caracteres)</label>
+        <input type="password" id="role-new-password" placeholder="••••••" />
+      </div>
+      <div class="field">
+        <label>Rol</label>
+        <select id="role-new-role">
+          <option value="mesero">🧑‍🍳 Mesero — Mesas y Pedidos</option>
+          <option value="cocina">🍳 Cocina — solo Pedidos</option>
+          <option value="bar">🍸 Bar — solo Bar</option>
+          <option value="caja">💳 Caja — solo Caja</option>
+          <option value="admin">🛠️ Administrador — todo</option>
+        </select>
+      </div>
+      <button class="btn" type="button" id="role-new-save-btn">➕ Crear usuario</button>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button class="btn secondary" type="button" id="roles-close-btn">Cerrar</button>
+      </div>
+      <div class="err" id="roles-error" style="display:none; margin-top:10px;"></div>
+      <div class="sent-note" id="roles-ok" style="display:none; margin-top:10px;"></div>
     </div>
   </div>
 
@@ -1255,7 +1306,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -1557,6 +1608,7 @@ let menu = [];
 let tickets = [];
 let printers = [];
 let inventory = [];
+let staffList = [];
 let lastPurchaseRows = []; // última página de compras cargada, para poder exportarla a Excel
 let selectedTableId = null;
 let selectedCategory = null;
@@ -1723,6 +1775,8 @@ onAuthStateChanged(auth, async (user) => {
       (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("printers-manage-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
+    document.getElementById("roles-manage-btn").style.display =
+      (currentStaff.role === "admin") ? "flex" : "none";
     applyRoleTabVisibility();
     document.getElementById("sales-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
@@ -1823,6 +1877,12 @@ function startListeners() {
     printers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (document.getElementById("printers-overlay").style.display === "flex") {
       renderPrintersManageList();
+    }
+  }));
+  unsubs.push(onSnapshot(collection(db, "staff"), (snap) => {
+    staffList = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (document.getElementById("roles-overlay").style.display === "flex") {
+      renderRolesList();
     }
   }));
   unsubs.push(onSnapshot(collection(db, "inventory"), (snap) => {
@@ -3102,6 +3162,137 @@ document.getElementById("printers-close-btn").addEventListener("click", () => {
 });
 document.getElementById("printers-overlay").addEventListener("click", (ev) => {
   if (ev.target.id === "printers-overlay") document.getElementById("printers-overlay").style.display = "none";
+});
+
+// ---------------- Configuración: Roles de usuario ----------------
+const ROLE_LABELS = {
+  admin: "🛠️ Administrador",
+  mesero: "🧑‍🍳 Mesero",
+  cocina: "🍳 Cocina",
+  bar: "🍸 Bar",
+  caja: "💳 Caja"
+};
+function roleOptionsHtml(selected) {
+  return Object.entries(ROLE_LABELS).map(([val, label]) =>
+    `<option value="${val}"${val === selected ? " selected" : ""}>${label}</option>`
+  ).join("");
+}
+function showRolesError(e) {
+  const el = document.getElementById("roles-error");
+  el.textContent = "No se pudo guardar: " + (e.message || e.code || e);
+  el.style.display = "block";
+}
+function renderRolesList() {
+  const listEl = document.getElementById("roles-list");
+  if (!staffList.length) {
+    listEl.innerHTML = '<div class="empty-note">No hay usuarios registrados todavía.</div>';
+    return;
+  }
+  listEl.innerHTML = "";
+  staffList.forEach((s) => {
+    // El propio admin que está dentro no puede quitarse su acceso ni cambiarse el rol
+    // desde aquí, para no quedar bloqueado afuera por accidente.
+    const isSelf = !!(currentStaff && s.id === currentStaff.uid);
+    const row = document.createElement("div");
+    row.className = "cat-manage-row";
+    row.style.flexDirection = "column";
+    row.style.alignItems = "stretch";
+    row.innerHTML = `
+      <div style="display:flex; align-items:center; gap:6px; width:100%; flex-wrap:wrap;">
+        <input type="text" class="role-name" value="${s.name || ""}" placeholder="Nombre"
+          style="flex:1 1 110px; min-width:90px; padding:7px 8px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface2); color:var(--light); font-size:13px;" />
+        <button type="button" class="cat-manage-icon-btn role-save-name" title="Guardar nombre">💾</button>
+        <select class="role-select" style="flex:1 1 150px;" ${isSelf ? "disabled" : ""}>${roleOptionsHtml(s.role)}</select>
+        <button type="button" class="cat-manage-icon-btn danger role-delete-btn" title="Quitar acceso"
+          ${isSelf ? 'disabled style="opacity:.35; cursor:not-allowed;"' : ""}>🗑️</button>
+      </div>
+      <div style="font-size:11px; color:var(--muted); margin-top:4px;">${s.email || ""}${isSelf ? " · (tú)" : ""}</div>
+    `;
+    const nameInput = row.querySelector(".role-name");
+    nameInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") row.querySelector(".role-save-name").click(); });
+    row.querySelector(".role-save-name").addEventListener("click", async () => {
+      const newName = nameInput.value.trim();
+      if (!newName) return;
+      try { await updateDoc(doc(db, "staff", s.id), { name: newName }); }
+      catch (e) { showRolesError(e); }
+    });
+    if (!isSelf) {
+      row.querySelector(".role-select").addEventListener("change", async (ev) => {
+        try { await updateDoc(doc(db, "staff", s.id), { role: ev.target.value }); }
+        catch (e) { showRolesError(e); }
+      });
+      row.querySelector(".role-delete-btn").addEventListener("click", async () => {
+        if (!confirm(`¿Quitar el acceso de "${s.name || s.email}"? Ya no podrá iniciar sesión en la app (la cuenta de correo/contraseña no se borra, solo pierde el acceso).`)) return;
+        try { await deleteDoc(doc(db, "staff", s.id)); }
+        catch (e) { showRolesError(e); }
+      });
+    }
+    listEl.appendChild(row);
+  });
+}
+// Crea la cuenta de inicio de sesión (correo/contraseña) de un nuevo miembro del equipo sin
+// cerrar la sesión del admin que está creándola: Firebase cambia automáticamente la sesión
+// activa al usuario recién creado si se usa la instancia principal de auth, así que se usa
+// una instancia secundaria desechable solo para este alta.
+async function createStaffAuthUser(email, password) {
+  const secondaryApp = initializeApp(firebaseConfig, "staff-create-" + Date.now());
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+    return cred.user.uid;
+  } finally {
+    try { await signOut(secondaryAuth); } catch (e) { /* no-op */ }
+    try { await deleteApp(secondaryApp); } catch (e) { /* no-op */ }
+  }
+}
+document.getElementById("roles-manage-btn").addEventListener("click", () => {
+  document.getElementById("roles-error").style.display = "none";
+  document.getElementById("roles-ok").style.display = "none";
+  document.getElementById("role-new-name").value = "";
+  document.getElementById("role-new-email").value = "";
+  document.getElementById("role-new-password").value = "";
+  document.getElementById("role-new-role").value = "mesero";
+  renderRolesList();
+  document.getElementById("roles-overlay").style.display = "flex";
+});
+document.getElementById("roles-close-btn").addEventListener("click", () => {
+  document.getElementById("roles-overlay").style.display = "none";
+});
+document.getElementById("roles-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "roles-overlay") document.getElementById("roles-overlay").style.display = "none";
+});
+document.getElementById("role-new-save-btn").addEventListener("click", async () => {
+  const name = document.getElementById("role-new-name").value.trim();
+  const email = document.getElementById("role-new-email").value.trim();
+  const password = document.getElementById("role-new-password").value;
+  const role = document.getElementById("role-new-role").value;
+  const errEl = document.getElementById("roles-error");
+  const okEl = document.getElementById("roles-ok");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+  if (!name || !email || password.length < 6) {
+    errEl.textContent = "Completa nombre, correo y una contraseña de al menos 6 caracteres.";
+    errEl.style.display = "block";
+    return;
+  }
+  const btn = document.getElementById("role-new-save-btn");
+  btn.disabled = true;
+  btn.textContent = "Creando…";
+  try {
+    const uid = await createStaffAuthUser(email, password);
+    await setDoc(doc(db, "staff", uid), { email, name, role });
+    okEl.textContent = `✅ Usuario "${name}" creado con rol ${ROLE_LABELS[role]}.`;
+    okEl.style.display = "block";
+    document.getElementById("role-new-name").value = "";
+    document.getElementById("role-new-email").value = "";
+    document.getElementById("role-new-password").value = "";
+    document.getElementById("role-new-role").value = "mesero";
+  } catch (e) {
+    showRolesError(e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "➕ Crear usuario";
+  }
 });
 
 // ---------------- Configuración: Módulo de Bar ----------------
