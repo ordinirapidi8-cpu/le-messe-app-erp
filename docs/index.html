@@ -638,6 +638,12 @@
       max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px);
       display: flex; flex-direction: column;
     }
+    /* El carrito tiene una altura máxima (arriba) para no salirse de la pantalla, pero sin
+       esto el contenido de #order-lines simplemente se desbordaba cuando el pedido tenía
+       muchos ítems, tapando el Subtotal/Total/botón de "Enviar a cocina" de abajo. Que
+       solo la lista de ítems haga scroll interno (y no toda la columna) deja el total y
+       el botón de cobrar siempre visibles, sin importar cuántos productos tenga el pedido. */
+    #order-lines { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
     .cuentas-col { flex: 0 0 320px; order: 2; }
     .detalle-col { flex: 1 1 auto; position: sticky; top: 0; align-self: flex-start; order: 1; }
 
