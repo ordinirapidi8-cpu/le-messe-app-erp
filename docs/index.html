@@ -521,6 +521,12 @@
   }
   .modal-box h3 { margin: 0 0 14px; font-size: 16px; }
   .modal-box .hint { font-size: 11px; color: var(--muted); margin: -8px 0 12px; }
+  /* Venta directa: productos a un lado y carrito al otro en pantallas anchas (ver media
+     query de abajo); en móvil es solo una columna, igual que antes. */
+  .qs-box { max-width: 480px; }
+  .qs-layout { display: flex; flex-direction: column; }
+  .qs-cart-col { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .qs-menu-grid { max-height: 220px; overflow-y: auto; }
   .cat-manage-row {
     display: flex; align-items: center; gap: 6px; padding: 9px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap;
   }
@@ -626,6 +632,18 @@
     }
     .cuentas-col { flex: 0 0 320px; order: 2; }
     .detalle-col { flex: 1 1 auto; position: sticky; top: 0; align-self: flex-start; order: 1; }
+
+    /* Venta directa en dos columnas: productos (más ancho) + carrito fijo a la derecha,
+       en vez de una sola columna angosta flotando en medio de la pantalla. */
+    .qs-box { max-width: 960px; }
+    .qs-layout { flex-direction: row; align-items: flex-start; gap: 20px; }
+    .qs-products-col { flex: 1.3 1 auto; min-width: 0; }
+    .qs-cart-col {
+      flex: 0 0 360px; margin-top: 0; padding-top: 0; border-top: none;
+      padding-left: 20px; border-left: 1px solid var(--border);
+      max-height: calc(90vh - 100px); overflow-y: auto;
+    }
+    .qs-menu-grid { max-height: calc(90vh - 230px); }
   }
 </style>
 </head>
@@ -1285,33 +1303,38 @@
   </div>
 
   <div class="modal-overlay" id="quick-sale-overlay" style="display:none;">
-    <div class="modal-box" style="max-width:480px;">
+    <div class="modal-box qs-box">
       <h3>🛍️ Venta directa</h3>
       <div class="hint">Para un cliente que no va a ocupar mesa: cobra de una vez, sin pasar por cocina.</div>
-      <div class="cat-grid" id="qs-category-chips"></div>
-      <div class="menu-grid" id="qs-menu-list" style="max-height:220px; overflow-y:auto;"></div>
-      <hr class="div" style="margin:10px 0;" />
-      <div id="qs-order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
-      <div class="totals-row"><span>Subtotal</span><span id="qs-subtotal">$0.00</span></div>
-      <div class="totals-row"><span>IVA (16%)</span><span id="qs-tax">$0.00</span></div>
-      <div class="totals-row total"><span>Total</span><span id="qs-total">$0.00</span></div>
-      <div class="totals-row" id="qs-total-bs-row" style="display:none; justify-content:flex-end;">
-        <span id="qs-total-bs" class="bs-sub"></span>
+      <div class="qs-layout">
+        <div class="qs-products-col">
+          <div class="cat-grid" id="qs-category-chips"></div>
+          <div class="menu-grid qs-menu-grid" id="qs-menu-list"></div>
+        </div>
+        <div class="qs-cart-col">
+          <div id="qs-order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
+          <div class="totals-row"><span>Subtotal</span><span id="qs-subtotal">$0.00</span></div>
+          <div class="totals-row"><span>IVA (16%)</span><span id="qs-tax">$0.00</span></div>
+          <div class="totals-row total"><span>Total</span><span id="qs-total">$0.00</span></div>
+          <div class="totals-row" id="qs-total-bs-row" style="display:none; justify-content:flex-end;">
+            <span id="qs-total-bs" class="bs-sub"></span>
+          </div>
+          <div style="height:8px;"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div style="font-size:12px; color:var(--muted);">Método de pago</div>
+            <button type="button" class="btn secondary" id="qs-split-toggle-btn" style="width:auto; padding:4px 10px; font-size:11px;">➗ Pago mixto</button>
+          </div>
+          <div class="methods-grid" id="qs-method-chips"></div>
+          <div id="qs-split-section" style="display:none;">
+            <div id="qs-split-rows"></div>
+            <button type="button" class="split-pay-add-btn" id="qs-split-add-btn">+ Agregar método</button>
+            <div class="split-pay-status" id="qs-split-status"></div>
+          </div>
+          <button class="btn" type="button" id="qs-cobrar-btn" style="margin-top:10px;" disabled>Cobrar</button>
+          <button class="btn secondary" type="button" id="qs-cancel-btn" style="margin-top:8px;">Cancelar</button>
+          <div class="err" id="qs-error" style="display:none; margin-top:10px;"></div>
+        </div>
       </div>
-      <div style="height:8px;"></div>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <div style="font-size:12px; color:var(--muted);">Método de pago</div>
-        <button type="button" class="btn secondary" id="qs-split-toggle-btn" style="width:auto; padding:4px 10px; font-size:11px;">➗ Pago mixto</button>
-      </div>
-      <div class="methods-grid" id="qs-method-chips"></div>
-      <div id="qs-split-section" style="display:none;">
-        <div id="qs-split-rows"></div>
-        <button type="button" class="split-pay-add-btn" id="qs-split-add-btn">+ Agregar método</button>
-        <div class="split-pay-status" id="qs-split-status"></div>
-      </div>
-      <button class="btn" type="button" id="qs-cobrar-btn" style="margin-top:10px;" disabled>Cobrar</button>
-      <button class="btn secondary" type="button" id="qs-cancel-btn" style="margin-top:8px;">Cancelar</button>
-      <div class="err" id="qs-error" style="display:none; margin-top:10px;"></div>
     </div>
   </div>
 
