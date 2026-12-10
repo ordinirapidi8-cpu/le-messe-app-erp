@@ -1,8 +1,36 @@
-# App Android — POS de tablet (Mesas · Cocina · Caja)
+# App Android — RestPOS nativa (WebView + puente de impresión)
 
-Kotlin + Jetpack Compose. Pantallas operativas para el mesonero (Mesas),
-la cocina (KDS) y la caja. El panel administrativo (Admin/Inventario/DRE)
-es responsabilidad de la futura app web (`apps/web-admin`), no de esta app.
+**Arquitectura actual:** la app es un `WebView` (ver `MainActivity.kt`) que
+carga la MISMA web app que ya funciona en `docs/index.html` — empaquetada
+como asset local (`app/src/main/assets/www/`, copiada ahí con
+`./sync-web-assets.sh` cada vez que cambia `docs/index.html`). Así la app
+tiene de entrada el 100% de lo que ya tiene la web (licencia, Mesas, Cocina,
+Bar, Caja, Venta directa, Reportes, Insumos, Bs/USD, Configuración...), sin
+reimplementar nada en Kotlin.
+
+Lo único genuinamente nativo es el **puente de impresión**
+(`app/src/main/java/com/ordinirapidi/pos/print/`): una clase Kotlin expuesta
+al WebView como `window.AndroidPrinter`, que imprime comandas y facturas
+**directo por Red/IP, Bluetooth o USB** (ESC/POS crudo, con comando de corte
+incluido) sin pasar por RawBT ni por el panel de Compartir de Android.
+`docs/index.html` detecta `window.AndroidPrinter` cuando existe y manda a
+imprimir solo, automáticamente, al enviar una comanda a cocina o al cobrar
+una factura — los botones manuales de imprimir/compartir que ya existían
+siguen ahí, como respaldo para reimprimir o para cuando se usa la web desde
+un navegador normal (sin el puente nativo).
+
+Configura cada impresora (tipo de conexión, IP/puerto, o MAC de Bluetooth)
+desde la propia web, en **⚙️ Configuración → 🖨️ Impresoras**.
+
+> **Nota:** este proyecto conserva, sin usar, un prototipo anterior en
+> Kotlin/Jetpack Compose (carpetas `ui/`, `data/`) que reconstruía las
+> pantallas de Mesas/Cocina/Bar/Caja de forma nativa. Se dejó de lado al
+> adoptar el enfoque WebView (evita reimplementar lo que la web ya hace
+> bien), pero no se borró por si hiciera falta retomarlo. `MainActivity.kt`
+> ya no lo invoca. Las secciones de flavors de Gradle / Firebase más abajo
+> siguen existiendo solo porque esas pantallas viejas todavía las referencian
+> — el WebView en sí no necesita el SDK nativo de Firebase para nada, ya que
+> toda la conexión a Firestore la hace la propia web vía CDN.
 
 ## Arquitectura multi-cliente (flavors de Gradle)
 
@@ -99,45 +127,42 @@ el mismo backend mientras se pone al día (ver "Estado actual" más abajo).
 
 ## Estado actual
 
-- Modelos (`data/Models.kt`) y repositorio (`data/FirestoreRepository.kt`)
-  puestos al día con el esquema REAL que usa la web app hoy (combos,
-  insumos/receta, impresoras, roles con Bar, licencia, lineId en los
-  pedidos, nota en las comandas, etc.) — antes estaban muy desactualizados
-  (de cuando se pausó esta app, antes de que la web app sumara casi todo lo
-  que tiene ahora).
-- **Licencia**: la app revisa `config/license` al abrir (y cada 15 min)
-  igual que la web, y bloquea con una pantalla dedicada si no está activa
-  o venció — antes esto no existía en la app nativa.
-- **Roles**: cada quien solo ve sus pestañas (admin: todas; mesero: Mesas +
-  Cocina + Bar; cocina: solo Cocina; bar: solo Bar; caja: solo Caja), igual
-  que `getAllowedTabViews()` en la web.
-- Pantallas operativas: Login, Mesas (carrito por mesa, enviar a cocina con
-  combos explotados en sus componentes), Cocina y Bar (mismo tablero,
-  filtrado por estación — cocina/bar avanzan hasta "Listo", mesero/admin
-  confirman la entrega), Caja (cobro simple, un solo método de pago).
+- **WebView**: `MainActivity.kt` carga `docs/index.html` empaquetado vía
+  `WebViewAssetLoader` (origen virtual `https://appassets.androidplatform.net/`,
+  evita problemas de CORS/mixed-content con los `<script type="module">` que
+  importan el SDK de Firebase desde el CDN). Navegación atrás del WebView
+  conectada al botón físico/gesto de atrás de Android.
+- **Puente de impresión** (`print/PrinterBridge.kt`, `print/EscPos.kt`):
+  - Red/IP: socket TCP crudo al puerto 9100 (estándar AppSocket/JetDirect).
+  - Bluetooth: SPP clásico contra dispositivos ya emparejados por Android
+    (no hace descubrimiento propio — hay que emparejar la impresora primero
+    desde los ajustes de Bluetooth del sistema).
+  - USB: USB Host API, pide permiso la primera vez, manda por el endpoint
+    bulk OUT.
+  - En los tres casos arma los bytes ESC/POS ella misma (inicialización,
+    tabla de caracteres WPC1252 para acentos/ñ, y el comando de corte
+    `GS V 66 0`) — ya no depende de que RawBT decida esos comandos, que es
+    lo que antes impedía el corte automático.
+  - Comunicación JS↔Kotlin asíncrona vía Promise + `requestId` (ver
+    `tryAutoPrint`/`callAndroidPrinter` en `docs/index.html`).
+- **Impresión automática**: al enviar una comanda a cocina y al cobrar una
+  factura, si la impresora correspondiente tiene conexión configurada
+  (⚙️ Configuración → 🖨️ Impresoras) y la app corre dentro de este WebView,
+  se imprime sola. Si falla o no aplica, quedan los botones manuales de
+  siempre (PDF/Windows y RawBT) sin ningún cambio.
 - **Todavía no se compiló ni se corrió** — hace falta Android Studio (está
   en tu PC Windows, no en este entorno). Al abrirlo es normal que pida
   sincronizar Gradle; eso se arregla solo con el asistente ("Sync Now").
-- `compileSdk`/`targetSdk` están en 36 (Android 16), el mínimo que exige
-  Google Play desde el 31 de agosto de 2026. Si para cuando publiques en
-  Play Store ya hay una versión más nueva, Android Studio te lo va a
-  avisar con un botón de "Update" — no hace falta tocarlo a mano.
+- `compileSdk`/`targetSdk` están en 36 (Android 16).
 
 ## Pendiente (siguientes fases)
 
-- **Venta directa** (venta sin mesa, como en la web).
-- **Reportes / Corte Z** (cierre de caja diario).
-- **Insumos y compras** (inventario, recetas ya están en el modelo pero sin
-  pantalla propia; el descuento automático de stock al enviar a cocina
-  tampoco está implementado todavía).
-- **Impresión**: ni la comanda ni la factura se imprimen desde esta app
-  todavía (ni por RawBT/Bluetooth ni por PDF) — hoy solo se muestran en
-  pantalla. La impresión por Windows/USB en Caja seguirá siendo cosa de la
-  web app en PC; lo que falta acá es sobre todo la comanda en Cocina/Bar.
-- **Gestión de roles, impresoras y configuración** (son pantallas de admin;
-  por ahora se siguen manejando desde la web app).
-- **Bs/USD en Caja**: el cobro y el comprobante de esta app todavía están
-  solo en USD (la web ya muestra Bs como moneda principal con el equivalente
-  en US$ — ver Factura).
-- Manejo de errores de red/offline más robusto (por ahora, si Firestore no
-  responde, las pantallas se quedan con la última foto de datos que tenían).
+- **Probar en Android Studio**: compilar, correr en una tablet con una
+  impresora térmica real por cada tipo de conexión (Red/Bluetooth/USB) y
+  confirmar que el corte automático funciona con tu modelo de impresora
+  (si los acentos salen mal, revisar el comentario sobre `SELECT_CODEPAGE`
+  en `EscPos.kt` — puede que tu impresora use otro número de tabla).
+- **Ícono/nombre de la app** y firma del APK para distribución directa
+  (sin Play Store, según se definió).
+- El prototipo Kotlin/Compose (`ui/`, `data/`) quedó sin usar — evaluar más
+  adelante si se borra o si en algún momento conviene retomarlo.

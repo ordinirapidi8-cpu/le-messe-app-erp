@@ -4,6 +4,19 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Impresión por Bluetooth clásico (SPP) a tickeras térmicas.
+         BLUETOOTH_CONNECT/SCAN son los permisos "runtime" en Android 12+ (API 31+);
+         BLUETOOTH/BLUETOOTH_ADMIN cubren versiones de Android anteriores. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+
+    <!-- Impresión por USB (USB Host): el permiso de acceso a CADA dispositivo se pide
+         en tiempo de ejecución (UsbManager.requestPermission), no hace falta declararlo
+         acá. required="false" para que la app instale igual en equipos sin puerto USB host. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <application
         android:name=".RestaurantApp"
         android:allowBackup="false"
@@ -15,10 +28,13 @@
         android:usesCleartextTraffic="true">
 
         <!--
-          usesCleartextTraffic=true: necesario para que el emulador de
-          Firestore (10.0.2.2:8080, sin TLS) funcione en el flavor "demo".
-          Quítalo (o restríngelo por dominio en network_security_config)
-          en los flavors de clientes reales.
+          usesCleartextTraffic=true: hace falta por DOS motivos:
+          1) el Emulador de Firestore (10.0.2.2:8080, sin TLS) en el flavor "demo".
+          2) la impresión directa por red a las tickeras térmicas (puerto 9100,
+             AppSocket/RAW — las impresoras térmicas comunes no hablan TLS), en
+             CUALQUIER flavor, incluido "prod". No se puede restringir solo a
+             dominios conocidos porque la IP de cada impresora la define el
+             cliente en Configuración → Impresoras.
         -->
 
         <activity

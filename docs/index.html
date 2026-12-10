@@ -984,6 +984,24 @@
         <label>IP de la impresora (opcional)</label>
         <input type="text" id="pr-new-ip" placeholder="Ej: 192.168.1.50" />
       </div>
+      <hr class="div" style="margin:10px 0;" />
+      <div class="hint" style="margin:-2px 0 6px;">Impresión automática (solo dentro de la app Android — sin esto, sigue funcionando como hasta ahora con RawBT/PDF manual):</div>
+      <div class="methods-grid" id="pr-new-conn-chips" style="margin-bottom:6px;">
+        <div class="method-chip active" data-conn="">Sin conexión directa</div>
+        <div class="method-chip" data-conn="ip">🌐 Red / IP</div>
+        <div class="method-chip" data-conn="bluetooth">📶 Bluetooth</div>
+        <div class="method-chip" data-conn="usb">🔌 USB</div>
+      </div>
+      <div class="field">
+        <label>Puerto (Red/IP — por defecto 9100)</label>
+        <input type="number" id="pr-new-port" placeholder="9100" />
+      </div>
+      <div class="field">
+        <label>MAC Bluetooth</label>
+        <input type="text" id="pr-new-mac" placeholder="Ej: 00:11:22:33:44:55" list="pr-new-mac-list" />
+        <datalist id="pr-new-mac-list"></datalist>
+        <button type="button" class="btn secondary" id="pr-new-bt-scan-btn" style="margin-top:6px; display:none;">📶 Buscar dispositivos emparejados</button>
+      </div>
       <button class="btn" type="button" id="pr-new-save-btn" style="margin-top:6px;">➕ Agregar</button>
       <div style="display:flex; gap:8px; margin-top:14px;">
         <button class="btn secondary" type="button" id="printers-close-btn">Cerrar</button>
@@ -1357,6 +1375,7 @@
   <div class="modal-overlay" id="factura-overlay" style="display:none;">
     <div class="modal-box" id="factura-box">
       <div id="factura-content"></div>
+      <div class="hint" id="factura-auto-print-note" style="display:none; margin-top:8px; color:var(--ok);">✅ Factura impresa automáticamente.</div>
       <div style="display:flex; gap:8px; margin-top:16px;">
         <button class="btn" type="button" id="factura-print-btn">🖨️ Guardar / Imprimir PDF</button>
       </div>
@@ -1494,6 +1513,65 @@ async function shareOrPrintText(text, title) {
     alert("Este dispositivo no tiene menú de compartir. Copié el texto: pégalo en tu app de impresión.");
   } catch (e) {
     alert("No se pudo compartir ni copiar el texto para imprimir.");
+  }
+  return false;
+}
+
+// ---------------- Puente de impresión nativo (app Android empaquetada) ----------------
+// Cuando esta página corre DENTRO de la app Android (apps/android — WebView con el puente
+// PrinterBridge.kt), window.AndroidPrinter existe y permite imprimir directo por Red/
+// Bluetooth/USB, con corte de papel incluido, sin que nadie tenga que tocar nada. En un
+// navegador normal (PC, o este mismo sitio abierto en Chrome/Safari) ese objeto no existe,
+// así que todo sigue funcionando exactamente igual que antes (RawBT / window.print()).
+window.__androidPrintPending = window.__androidPrintPending || {};
+window.__onAndroidPrintResult = function (requestId, ok, error) {
+  const pending = window.__androidPrintPending[requestId];
+  if (!pending) return;
+  delete window.__androidPrintPending[requestId];
+  if (ok) pending.resolve();
+  else pending.reject(new Error(error || "Error de impresión"));
+};
+function callAndroidPrinter(method, args) {
+  return new Promise((resolve, reject) => {
+    const bridge = window.AndroidPrinter;
+    if (!bridge || typeof bridge[method] !== "function") {
+      reject(new Error("Puente de impresión nativo no disponible"));
+      return;
+    }
+    const requestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + "_" + Math.random());
+    window.__androidPrintPending[requestId] = { resolve, reject };
+    bridge[method](requestId, ...args);
+  });
+}
+/**
+ * Intenta imprimir automático por el puente nativo según cómo esté configurada la
+ * impresora (printerDoc.connType: "ip" | "bluetooth" | "usb"). Devuelve true si se mandó
+ * a imprimir (sin esperar confirmación física del papel, solo que el envío no falló);
+ * false si no aplica (sin puente nativo, o impresora sin connType configurado) o si falló
+ * — en ambos casos el que llama debe seguir ofreciendo el botón manual como respaldo.
+ */
+async function tryAutoPrint(printerDoc, text) {
+  if (!window.AndroidPrinter || !printerDoc) return false;
+  // Compatibilidad con impresoras ya registradas antes de este cambio: si tienen IP
+  // cargada pero no connType (campo nuevo), se asume "ip" — así no hay que reconfigurar
+  // nada para que empiecen a imprimir solas dentro de la app Android.
+  const connType = printerDoc.connType || (printerDoc.ip ? "ip" : null);
+  if (!connType) return false;
+  try {
+    if (connType === "ip" && printerDoc.ip) {
+      await callAndroidPrinter("printNetwork", [printerDoc.ip, Number(printerDoc.port) || 9100, text, true]);
+      return true;
+    }
+    if (connType === "bluetooth" && printerDoc.mac) {
+      await callAndroidPrinter("printBluetooth", [printerDoc.mac, text, true]);
+      return true;
+    }
+    if (connType === "usb") {
+      await callAndroidPrinter("printUsb", [text, true]);
+      return true;
+    }
+  } catch (e) {
+    console.error("Impresión automática falló, queda el botón manual como respaldo:", e);
   }
   return false;
 }
@@ -2846,15 +2924,17 @@ function groupOrderForPrinters(lines, menuByName) {
   const comandaPrinters = printers.filter((p) => p.type === "comanda");
   const groups = [];
   if (comandaPrinters.length === 0) {
-    groups.push({ name: null, items: flat });
+    groups.push({ name: null, items: flat, printer: null });
     return groups;
   }
   // Regla fija: solo las bebidas van al Bar, todo lo demás va a la Cocina.
   const barPrinters = comandaPrinters.filter((p) => (p.stations || []).includes("Bebidas"));
   const cocinaPrinters = comandaPrinters.filter((p) => !(p.stations || []).includes("Bebidas"));
   const byPrinterId = {};
-  comandaPrinters.forEach((p) => { byPrinterId[p.id] = { name: p.name, items: [] }; });
-  const sinAsignar = { name: "Sin impresora asignada", items: [] };
+  // "printer" guarda el documento completo (no solo el nombre): el puente de impresión
+  // nativo (ver tryAutoPrint) necesita connType/ip/mac para poder imprimir solo.
+  comandaPrinters.forEach((p) => { byPrinterId[p.id] = { name: p.name, items: [], printer: p }; });
+  const sinAsignar = { name: "Sin impresora asignada", items: [], printer: null };
   flat.forEach((item) => {
     if (item.station === "Bebidas") {
       if (barPrinters.length) byPrinterId[barPrinters[0].id].items.push(item);
@@ -2968,6 +3048,18 @@ document.getElementById("send-kitchen-btn").addEventListener("click", async () =
   const btnsEl = document.getElementById("print-comanda-buttons");
   btnsEl.innerHTML = "";
   groups.forEach((g) => {
+    // Si la tickera de este grupo tiene conexión directa configurada (Red/Bluetooth/USB)
+    // y esto corre dentro de la app Android, se manda a imprimir sola — los botones de
+    // abajo quedan igual, por si hace falta reimprimir a mano.
+    tryAutoPrint(g.printer, buildComandaText(tableLabel, g.items)).then((printed) => {
+      if (!printed) return;
+      const note = document.createElement("div");
+      note.className = "hint";
+      note.style.color = "var(--ok)";
+      note.textContent = `✅ Comanda${g.name ? ` (${g.name})` : ""} impresa automáticamente.`;
+      btnsEl.appendChild(note);
+    });
+
     const pdfBtn = document.createElement("button");
     pdfBtn.type = "button";
     pdfBtn.className = "btn";
@@ -3302,6 +3394,18 @@ function renderPrintersManageList() {
         <button type="button" class="cat-manage-icon-btn pr-save-ip" title="Guardar IP">💾</button>
       </div>
       ${p.type === "comanda" ? `<div class="methods-grid pr-scope-chips" style="margin:8px 0 0;">${scopeChipsHtml(p.stations)}</div>` : ""}
+      <div class="hint" style="margin:8px 0 2px;">Impresión automática (app Android):</div>
+      <div class="methods-grid pr-conn-chips" style="margin-bottom:4px;">
+        <div class="method-chip${!p.connType ? " active" : ""}" data-conn="">Ninguna</div>
+        <div class="method-chip${p.connType === "ip" ? " active" : ""}" data-conn="ip">🌐 Red/IP</div>
+        <div class="method-chip${p.connType === "bluetooth" ? " active" : ""}" data-conn="bluetooth">📶 Bluetooth</div>
+        <div class="method-chip${p.connType === "usb" ? " active" : ""}" data-conn="usb">🔌 USB</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px; width:100%; margin-top:4px;">
+        <input type="number" class="pr-port" value="${p.port || ""}" placeholder="Puerto (9100)" style="flex:1 1 auto; padding:7px 8px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface2); color:var(--light); font-size:12px;" />
+        <input type="text" class="pr-mac" value="${p.mac || ""}" placeholder="MAC Bluetooth" style="flex:1 1 auto; padding:7px 8px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface2); color:var(--light); font-size:12px;" />
+        <button type="button" class="cat-manage-icon-btn pr-save-conn" title="Guardar conexión">💾</button>
+      </div>
     `;
     const nameInput = row.querySelector(".pr-name");
     nameInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") row.querySelector(".pr-save").click(); });
@@ -3333,12 +3437,55 @@ function renderPrintersManageList() {
         });
       });
     }
+    let rowConn = p.connType || "";
+    const connChipsEl = row.querySelector(".pr-conn-chips");
+    connChipsEl.querySelectorAll(".method-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        rowConn = chip.dataset.conn;
+        connChipsEl.querySelectorAll(".method-chip").forEach((c) => c.classList.toggle("active", c === chip));
+      });
+    });
+    const portInput = row.querySelector(".pr-port");
+    const macInput = row.querySelector(".pr-mac");
+    row.querySelector(".pr-save-conn").addEventListener("click", async () => {
+      try {
+        await updateDoc(doc(db, "printers", p.id), {
+          connType: rowConn || null,
+          port: rowConn === "ip" ? (Number(portInput.value) || 9100) : null,
+          mac: rowConn === "bluetooth" ? (macInput.value.trim() || null) : null
+        });
+      } catch (e) { showPrintersError(e); }
+    });
     listEl.appendChild(row);
   });
 }
 
 let prNewType = "comanda";
 let prNewScope = "resto";
+let prNewConn = "";
+document.querySelectorAll("#pr-new-conn-chips .method-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    prNewConn = chip.dataset.conn;
+    document.querySelectorAll("#pr-new-conn-chips .method-chip").forEach((c) => c.classList.toggle("active", c === chip));
+  });
+});
+// El botón de buscar Bluetooth solo aparece dentro de la app Android (window.AndroidPrinter
+// existe); en un navegador normal no hay forma de leer los dispositivos emparejados.
+if (window.AndroidPrinter && typeof window.AndroidPrinter.listBluetoothDevices === "function") {
+  document.getElementById("pr-new-bt-scan-btn").style.display = "inline-block";
+}
+document.getElementById("pr-new-bt-scan-btn").addEventListener("click", () => {
+  try {
+    const devices = JSON.parse(window.AndroidPrinter.listBluetoothDevices() || "[]");
+    document.getElementById("pr-new-mac-list").innerHTML =
+      devices.map((d) => `<option value="${d.mac}">${d.name}</option>`).join("");
+    if (!devices.length) {
+      alert("No se encontraron dispositivos Bluetooth emparejados. Empareja la impresora primero desde los ajustes de Bluetooth de Android.");
+    }
+  } catch (e) {
+    alert("No se pudo leer la lista de dispositivos Bluetooth.");
+  }
+});
 document.querySelectorAll("#pr-new-type-chips .method-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
     prNewType = chip.dataset.type;
@@ -3361,10 +3508,14 @@ document.getElementById("printers-manage-btn").addEventListener("click", () => {
   document.getElementById("printers-error").style.display = "none";
   document.getElementById("pr-new-name").value = "";
   document.getElementById("pr-new-ip").value = "";
+  document.getElementById("pr-new-port").value = "";
+  document.getElementById("pr-new-mac").value = "";
   prNewType = "comanda";
   prNewScope = "resto";
+  prNewConn = "";
   document.querySelectorAll("#pr-new-type-chips .method-chip").forEach((c) => c.classList.toggle("active", c.dataset.type === "comanda"));
   document.querySelectorAll("#pr-new-scope-chips .method-chip").forEach((c) => c.classList.toggle("active", c.dataset.scope === "resto"));
+  document.querySelectorAll("#pr-new-conn-chips .method-chip").forEach((c) => c.classList.toggle("active", c.dataset.conn === ""));
   document.getElementById("pr-new-scope-field").style.display = "block";
   renderPrintersManageList();
   document.getElementById("printers-overlay").style.display = "flex";
@@ -3571,15 +3722,22 @@ document.getElementById("pr-new-save-btn").addEventListener("click", async () =>
     errEl.style.display = "block";
     return;
   }
+  const port = document.getElementById("pr-new-port").value.trim();
+  const mac = document.getElementById("pr-new-mac").value.trim();
   try {
     await addDoc(collection(db, "printers"), {
       name, type: prNewType,
       stations: prNewType === "comanda" && prNewScope === "bebidas" ? ["Bebidas"] : [],
       ip: ip || null,
+      connType: prNewConn || null,
+      port: prNewConn === "ip" ? (Number(port) || 9100) : null,
+      mac: prNewConn === "bluetooth" ? (mac || null) : null,
       createdAt: serverTimestamp()
     });
     document.getElementById("pr-new-name").value = "";
     document.getElementById("pr-new-ip").value = "";
+    document.getElementById("pr-new-port").value = "";
+    document.getElementById("pr-new-mac").value = "";
   } catch (e) {
     showPrintersError(e);
   }
@@ -5205,6 +5363,13 @@ function openFacturaModal(inv) {
   txt += `\n¡Gracias por su visita!`;
   lastFacturaText = txt;
   renderFacturaPrinterChips();
+  document.getElementById("factura-auto-print-note").style.display = "none";
+  // Si la tickera de factura elegida tiene conexión directa configurada (Red/Bluetooth/USB)
+  // y esto corre dentro de la app Android, se manda a imprimir sola.
+  const facturaPrinterDoc = printers.find((p) => p.name === selectedFacturaPrinter) || null;
+  tryAutoPrint(facturaPrinterDoc, txt).then((printed) => {
+    if (printed) document.getElementById("factura-auto-print-note").style.display = "block";
+  });
 }
 // Si hay 2+ tickeras de tipo "factura" registradas en 🖨️ Impresoras, deja elegir a
 // cuál va esta factura (se recuerda en este dispositivo). Con 0 o 1 no hace falta elegir.

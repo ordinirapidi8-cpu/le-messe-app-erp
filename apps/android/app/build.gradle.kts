@@ -105,6 +105,12 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore-ktx")
     implementation("com.google.firebase:firebase-auth-ktx")
 
+    // WebViewAssetLoader: sirve la web app empaquetada en assets/www bajo un origen
+    // https:// virtual (appassets.androidplatform.net) en vez de file://, que es lo que
+    // Google recomienda para que los <script type="module"> y el SDK de Firebase (CDN)
+    // funcionen sin líos de CORS/mixed-content dentro del WebView.
+    implementation("androidx.webkit:webkit:1.12.1")
+
     implementation(platform("androidx.compose:compose-bom:2024.11.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
