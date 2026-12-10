@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -136,7 +138,7 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
                         supportingContent = { Text(money(item.price)) },
                         trailingContent = {
                             FilledIconButton(onClick = { vm.addItem(item) }) {
-                                Icon(androidx.compose.material.icons.Icons.Filled.Add, contentDescription = "Agregar")
+                                Icon(Icons.Filled.Add, contentDescription = "Agregar")
                             }
                         }
                     )
