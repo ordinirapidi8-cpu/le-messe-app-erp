@@ -46,8 +46,32 @@ falta que lo hagas tú a mano cada vez.
 Abre la URL de GitHub Pages del cliente nuevo → en el login, toca **"Primera vez —
 configuración inicial"** → llena nombre del restaurante, correo y contraseña del admin →
 **"Crear datos iniciales"**. Esto crea automáticamente: el usuario admin, las 12 mesas,
-el menú de ejemplo y el inventario base. El cliente ya puede entrar y personalizar desde
-*Configuración* (Empresa, Impresoras, categorías del menú).
+el menú de ejemplo, el inventario base y una **licencia de prueba de 30 días** (ver Paso 4).
+El cliente ya puede entrar y personalizar desde *Configuración* (Empresa, Impresoras,
+categorías del menú, Roles de usuario).
+
+**Paso 4 — Licencia / suscripción**
+Cada proyecto tiene un documento `config/license` (plan, estado, fecha de vencimiento) que
+las reglas de Firestore bloquean para TODOS los usuarios de la app, incluido el admin del
+restaurante — solo tú, el dueño del producto, lo puedes crear o editar, y solo desde la
+consola de Firebase (Firestore Database → pestaña **Datos** → colección `config` →
+documento `license`), nunca desde la app.
+
+- Al terminar el Paso 3 ya existe con `plan: "prueba"`, `status: "activa"` y vence a los
+  30 días — el cliente puede usar la app de una vez, sin que tengas que tocar nada todavía.
+- Cuando se concreta la venta, edita ese documento:
+  - `plan`: `"mensual"`, `"anual"` o `"unica"` (pago único / de por vida).
+  - `status`: `"activa"` (debe quedar así para que la app funcione) o cualquier otro valor
+    para suspenderla de inmediato (ej. por falta de pago).
+  - `expiresAt`: para mensual/anual, un timestamp a 1 mes o 1 año desde hoy (y lo vuelves a
+    extender en cada renovación/pago); para `"unica"`, déjalo vacío/null — nunca vence
+    mientras `status` siga en `"activa"`.
+- El cliente ve su plan y fecha de vencimiento (solo lectura) en *Configuración → Licencia*
+  dentro de la app, pero no puede cambiar nada ahí — si intenta editarlo vía Firestore, la
+  regla de seguridad se lo rechaza.
+- Si la licencia vence o la suspendes, a TODOS los roles (incluido admin) se les bloquea el
+  acceso con una pantalla que dice "Licencia vencida/suspendida — contacta al proveedor del
+  sistema", en vez de dejarlos con errores de permiso sueltos.
 
 Aislamiento total: cada restaurante tiene su propio proyecto de Firebase y su propio
 repositorio/sitio — ninguno ve datos de otro, y dar de baja a uno nunca afecta a los demás.

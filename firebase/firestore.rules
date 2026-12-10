@@ -15,9 +15,26 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/staff/$(request.auth.uid));
     }
 
+    // Licencia/suscripción del restaurante: la activa o renueva el DUEÑO del producto
+    // (quien vende/opera esto), directo desde la consola de Firebase con su propia cuenta
+    // de Google — eso no pasa por estas reglas, así que "allow write: if false" de abajo no
+    // le afecta. Ningún usuario de la app (ni admin del restaurante) puede escribir aquí, para
+    // que el cliente no pueda "renovarse" su propia licencia editando el documento.
+    function licenseDoc() {
+      return get(/databases/$(database)/documents/config/license);
+    }
+    function licenseOk() {
+      return exists(/databases/$(database)/documents/config/license) &&
+        licenseDoc().data.status == 'activa' &&
+        (!('expiresAt' in licenseDoc().data) ||
+         licenseDoc().data.expiresAt == null ||
+         licenseDoc().data.expiresAt > request.time);
+    }
+
     function isStaff() {
       return isAuthed() &&
-        exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+        licenseOk();
     }
 
     function role() {
@@ -28,10 +45,18 @@ service cloud.firestore {
       return isStaff() && role() == 'admin';
     }
 
-    // Config general del restaurante (IVA, métodos de pago, nombre, moneda)
+    // Config general del restaurante (IVA, métodos de pago, nombre, moneda), MÁS el
+    // documento especial config/license (licencia/suscripción): ese se puede LEER con solo
+    // estar autenticado (sin depender de isStaff/licenseOk, para evitar un ciclo, y para que
+    // la app pueda mostrar el motivo exacto — vencida, suspendida, no configurada — en vez de
+    // solo errores de permiso) y NUNCA se puede escribir vía la app, ni siquiera el admin del
+    // restaurante: solo el dueño del producto la activa/renueva desde la consola de Firebase.
+    // (Un "allow write: if isAdmin()" aparte para /config/{doc} SÍ alcanzaría también a
+    // config/license —Firestore evalúa con "OR" entre match blocks que se solapan—, por eso
+    // la excepción va adentro de esta única regla y no en un match separado.)
     match /config/{doc} {
-      allow read: if isStaff();
-      allow write: if isAdmin();
+      allow read: if doc == 'license' ? isAuthed() : isStaff();
+      allow write: if doc == 'license' ? false : isAdmin();
     }
 
     // Empleados y sus roles (admin, mesero, cocina, caja)

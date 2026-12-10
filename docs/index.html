@@ -39,7 +39,7 @@
   #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 
   /* ---------- Login ---------- */
-  #login-screen {
+  #login-screen, #license-blocked-screen {
     flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;
   }
   .login-box { width: 100%; max-width: 360px; text-align: center; }
@@ -674,6 +674,18 @@
     </div>
   </div>
 
+  <div id="license-blocked-screen" style="display:none;">
+    <div class="login-box">
+      <img src="icon-512.png" alt="" class="login-icon" />
+      <h1>RestPOS</h1>
+      <div class="app-version">v1.0</div>
+      <div style="font-size:42px; margin:10px 0 2px;">🔒</div>
+      <p class="sub" id="license-blocked-title" style="font-weight:700; color:var(--light); font-size:16px; margin-bottom:8px;">Acceso suspendido</p>
+      <p class="sub" id="license-blocked-message">Contacta al proveedor del sistema para más información.</p>
+      <button class="btn secondary" type="button" id="license-blocked-logout-btn">Cerrar sesión</button>
+    </div>
+  </div>
+
   <div id="main-shell">
     <div id="topbar">
       <div>
@@ -831,6 +843,14 @@
             </span>
             <span class="cmi-arrow">›</span>
           </button>
+          <button type="button" id="license-info-btn" class="config-menu-item" style="display:none;">
+            <span class="cmi-ic">📄</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Licencia</span>
+              <span class="cmi-sub">Plan, estado y vencimiento de tu suscripción</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
         </div>
       </div>
     </div>
@@ -973,6 +993,15 @@
       </div>
       <div class="err" id="roles-error" style="display:none; margin-top:10px;"></div>
       <div class="sent-note" id="roles-ok" style="display:none; margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="license-info-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:420px;">
+      <h3>📄 Licencia</h3>
+      <div class="hint">Esta información es solo de lectura. La activa, renueva o cambia de plan el proveedor del sistema — no se puede editar desde aquí.</div>
+      <div id="license-info-body"></div>
+      <button class="btn secondary" type="button" id="license-info-close-btn" style="margin-top:14px;">Cerrar</button>
     </div>
   </div>
 
@@ -1312,7 +1341,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc, deleteDoc,
-  addDoc, writeBatch, serverTimestamp, query, orderBy, where, getDocs, limit, increment
+  addDoc, writeBatch, serverTimestamp, query, orderBy, where, getDocs, limit, increment, Timestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -1721,6 +1750,15 @@ document.getElementById("setup-run-btn").addEventListener("click", async () => {
       name, currency: "USD", taxRate: 0.16, paymentMethods: PAYMENT_METHODS_SEED,
       createdAt: serverTimestamp()
     });
+    // Licencia: arranca con una prueba de 30 días para que el cliente pueda usar la app de
+    // una vez; el dueño del producto la cambia a mensual/anual/única (o la extiende) desde
+    // la consola de Firebase cuando se concreta la venta — ver Configuración → Licencia.
+    await setDoc(doc(db, "config", "license"), {
+      plan: "prueba", status: "activa",
+      startedAt: serverTimestamp(),
+      expiresAt: Timestamp.fromDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
+      notes: "Prueba de 30 días creada automáticamente en la configuración inicial."
+    });
 
     const batch1 = writeBatch(db);
     for (let i = 1; i <= 12; i++) {
@@ -1750,15 +1788,110 @@ document.getElementById("setup-run-btn").addEventListener("click", async () => {
   }
 });
 
+// ---------------- Licencia / suscripción ----------------
+// El documento config/license lo activa/renueva el dueño del producto directo desde la
+// consola de Firebase (las reglas no dejan escribirlo vía la app, ni al admin del
+// restaurante). Acá solo se LEE y se bloquea la app si no está vigente.
+const LICENSE_PLAN_LABELS = { mensual: "Mensual", anual: "Anual", unica: "Pago único", prueba: "Prueba" };
+let currentLicense = null;
+let licenseCheckTimer = null;
+async function checkLicense() {
+  const snap = await getDoc(doc(db, "config", "license"));
+  if (!snap.exists()) return { ok: false, reason: "no-doc" };
+  const data = snap.data();
+  const plan = data.plan || null;
+  const status = data.status || null;
+  const expiresAt = (data.expiresAt && data.expiresAt.toDate) ? data.expiresAt.toDate() : null;
+  if (status !== "activa") return { ok: false, reason: "suspendida", plan, status, expiresAt };
+  if (expiresAt && expiresAt.getTime() <= Date.now()) return { ok: false, reason: "vencida", plan, status, expiresAt };
+  return { ok: true, reason: null, plan, status, expiresAt };
+}
+function showLicenseBlockedScreen(info) {
+  const titleEl = document.getElementById("license-blocked-title");
+  const msgEl = document.getElementById("license-blocked-message");
+  if (info.reason === "no-doc") {
+    titleEl.textContent = "Licencia no configurada";
+    msgEl.textContent = "Esta instalación todavía no tiene una licencia activa. Contacta al proveedor del sistema.";
+  } else if (info.reason === "suspendida") {
+    titleEl.textContent = "Acceso suspendido";
+    msgEl.textContent = "La licencia de este restaurante está suspendida. Contacta al proveedor del sistema para reactivarla.";
+  } else if (info.reason === "vencida") {
+    const dateStr = info.expiresAt ? info.expiresAt.toLocaleDateString("es-VE") : "";
+    titleEl.textContent = "Licencia vencida";
+    msgEl.textContent = `La licencia de este restaurante${dateStr ? ` venció el ${dateStr}` : " venció"}. Contacta al proveedor del sistema para renovarla.`;
+  } else {
+    titleEl.textContent = "Acceso no disponible";
+    msgEl.textContent = "Contacta al proveedor del sistema para más información.";
+  }
+  loginScreen.style.display = "none";
+  mainShell.style.display = "none";
+  document.getElementById("license-blocked-screen").style.display = "flex";
+}
+document.getElementById("license-blocked-logout-btn").addEventListener("click", () => {
+  if (licenseCheckTimer) clearInterval(licenseCheckTimer);
+  signOut(auth);
+});
+function renderLicenseInfo() {
+  const el = document.getElementById("license-info-body");
+  if (!currentLicense) {
+    el.innerHTML = '<div class="empty-note">No se pudo leer la licencia.</div>';
+    return;
+  }
+  const planLabel = LICENSE_PLAN_LABELS[currentLicense.plan] || currentLicense.plan || "—";
+  const statusLabel = currentLicense.status === "activa" ? "✅ Activa" : `⛔ ${currentLicense.status || "Sin configurar"}`;
+  const expiraLabel = currentLicense.expiresAt
+    ? currentLicense.expiresAt.toLocaleDateString("es-VE", { year: "numeric", month: "long", day: "numeric" })
+    : "No vence (pago único)";
+  el.innerHTML = `
+    <div class="totals-row"><span>Plan</span><span>${planLabel}</span></div>
+    <div class="totals-row"><span>Estado</span><span>${statusLabel}</span></div>
+    <div class="totals-row"><span>Vence</span><span>${expiraLabel}</span></div>
+  `;
+}
+document.getElementById("license-info-btn").addEventListener("click", () => {
+  renderLicenseInfo();
+  document.getElementById("license-info-overlay").style.display = "flex";
+});
+document.getElementById("license-info-close-btn").addEventListener("click", () => {
+  document.getElementById("license-info-overlay").style.display = "none";
+});
+document.getElementById("license-info-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "license-info-overlay") document.getElementById("license-info-overlay").style.display = "none";
+});
+
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
     currentStaff = null;
+    currentLicense = null;
+    if (licenseCheckTimer) { clearInterval(licenseCheckTimer); licenseCheckTimer = null; }
     stopListeners();
+    document.getElementById("license-blocked-screen").style.display = "none";
     loginScreen.style.display = "flex";
     mainShell.style.display = "none";
     return;
   }
   try {
+    // La licencia se revisa ANTES de tocar la colección staff: con la licencia vencida o
+    // suspendida, las reglas de Firestore también le niegan el acceso a /staff (ver
+    // isStaff() en firestore.rules), así que hay que chequear esto primero para distinguir
+    // "no eres personal registrado" de "tu restaurante no tiene licencia vigente".
+    currentLicense = await checkLicense();
+    if (!currentLicense.ok) {
+      showLicenseBlockedScreen(currentLicense);
+      return;
+    }
+    if (!licenseCheckTimer) {
+      // Revisa de nuevo cada hora: si la licencia vence mientras alguien tiene la sesión
+      // abierta, lo saca con el mensaje claro en vez de dejarlo con errores de permiso sueltos.
+      licenseCheckTimer = setInterval(async () => {
+        const lic = await checkLicense();
+        currentLicense = lic;
+        if (!lic.ok) {
+          stopListeners();
+          showLicenseBlockedScreen(lic);
+        }
+      }, 60 * 60 * 1000);
+    }
     const staffSnap = await getDoc(doc(db, "staff", user.uid));
     if (!staffSnap.exists()) {
       loginError.textContent = "Este usuario no está registrado como personal del restaurante.";
@@ -1785,6 +1918,8 @@ onAuthStateChanged(auth, async (user) => {
     document.getElementById("reports-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
     document.getElementById("bar-module-btn").style.display =
+      (currentStaff.role === "admin") ? "flex" : "none";
+    document.getElementById("license-info-btn").style.display =
       (currentStaff.role === "admin") ? "flex" : "none";
     loginScreen.style.display = "none";
     mainShell.style.display = "flex";

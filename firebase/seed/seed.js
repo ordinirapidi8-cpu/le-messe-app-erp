@@ -85,6 +85,23 @@ async function seedConfig() {
   console.log('✔ config/restaurant creado');
 }
 
+async function seedLicense() {
+  // Arranca en prueba de 30 días; el dueño del producto la cambia a mensual/anual/única (o
+  // la renueva) editando este documento directo en la consola de Firebase cuando se
+  // concreta la venta. Las reglas de Firestore no dejan que nadie más lo escriba.
+  const expiresAt = admin.firestore.Timestamp.fromDate(
+    new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+  );
+  await db.doc('config/license').set({
+    plan: 'prueba',
+    status: 'activa',
+    startedAt: FieldValue.serverTimestamp(),
+    expiresAt,
+    notes: 'Prueba de 30 días creada por seed.js'
+  });
+  console.log('✔ config/license creado (prueba de 30 días)');
+}
+
 async function seedTables() {
   const batch = db.batch();
   for (let i = 1; i <= TABLE_COUNT; i++) {
@@ -139,6 +156,7 @@ async function seedAdmin() {
 (async () => {
   console.log(`\nSembrando tenant "${restaurantName}" en el proyecto ${projectId}...\n`);
   await seedConfig();
+  await seedLicense();
   await seedTables();
   await seedMenu();
   await seedInventory();
