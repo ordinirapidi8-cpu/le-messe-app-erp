@@ -32,10 +32,16 @@ class CajaViewModel : ViewModel() {
         viewModelScope.launch { _order.value = repo.getOrder(tableId) }
     }
 
-    fun charge(amount: Double, method: String) {
+    fun charge(method: String) {
         val tableId = _selected.value ?: return
+        val items = _order.value?.items ?: return
+        if (items.isEmpty()) return
+        val tableLabel = tables.value.find { it.id == tableId }?.label ?: tableId
+        val subtotal = items.sumOf { it.qty * it.price }
+        val tax = subtotal * 0.16
+        val total = subtotal + tax
         viewModelScope.launch {
-            repo.recordPayment(tableId, amount, method)
+            repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = null)
             _paid.value = true
         }
     }

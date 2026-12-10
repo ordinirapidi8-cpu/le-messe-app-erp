@@ -47,7 +47,19 @@ android {
             buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
         }
 
-        // Al cerrar un cliente nuevo:
+        // Flavor "prod": el proyecto Firebase REAL que ya usa la web app
+        // (restaurant-erp-d1117, ver /firebase/README.md). Mismo backend,
+        // misma base de datos que la web — solo cambia quién la lee/escribe.
+        // Necesita app/src/prod/google-services.json (ver README.md de esta
+        // carpeta: "Conectar al proyecto Firebase real").
+        create("prod") {
+            dimension = "tenant"
+            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"\"")
+        }
+
+        // Al cerrar un cliente nuevo (instalación en OTRO restaurante, con su
+        // propio proyecto Firebase aislado):
         // 1. ./firebase/new-restaurant.sh <slug> "<Nombre>" ...
         // 2. firebase apps:create android --package-name com.ordinirapidi.pos.<slug> --project resto-<slug>
         // 3. firebase apps:sdkconfig android <APP_ID> --project resto-<slug> --out app/src/<slug>/google-services.json

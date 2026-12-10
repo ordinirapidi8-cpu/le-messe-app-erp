@@ -11,27 +11,22 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
-/** Instancias únicas de Firebase + conexión a los emuladores locales. */
+/** Instancias únicas de Firebase. Por defecto habla con el proyecto REAL configurado en
+ * google-services.json (uno por cliente, igual que la web app) — ya no con el Emulador,
+ * que solo se usaba durante el desarrollo inicial. */
 object Firebase {
     val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
     val db: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
 
     private var emulatorsConnected = false
 
+    /** Dejar esto solo para pruebas locales contra el Emulador de Firebase en la misma red
+     * (ver firebase/firebase.json); no se llama en producción. */
     fun connectEmulatorsIfNeeded() {
         if (emulatorsConnected || !BuildConfig.USE_FIREBASE_EMULATOR) return
-        // BuildConfig.FIREBASE_EMULATOR_HOST sale de local.properties (ver
-        // app/build.gradle.kts): "10.0.2.2" por defecto (válido solo en el
-        // Emulador de Android), o la IP de tu PC en la red Wi-Fi si vas a
-        // probar en una tablet/celular físico. Corre además
-        // El `firebase.json` del repo ya trae "host": "0.0.0.0" por
-        // emulador, para que escuche en la red y no solo en localhost.
         val host = BuildConfig.FIREBASE_EMULATOR_HOST
-        // Puerto 8081 (no el 8080 por defecto): en varias laptops el 8080 ya
-        // está ocupado por otro servicio (por ejemplo un httpd.exe de otro
-        // programa), así que el Firestore Emulator de este proyecto usa 8081
-        // (ver firebase/firebase.json).
         db.useEmulator(host, 8081)
         auth.useEmulator(host, 9099)
         emulatorsConnected = true
@@ -43,6 +38,41 @@ object Firebase {
 class FirestoreRepository {
     private val db = Firebase.db
 
+    // ---------------- Licencia ----------------
+    // Mismo mecanismo que la web app (ver docs/index.html → checkLicense()): el documento
+    // config/license es de solo lectura desde la app (las reglas de Firestore lo bloquean
+    // en escritura); solo el dueño del producto lo activa/renueva desde la consola Firebase.
+    suspend fun checkLicense(): LicenseState {
+        return try {
+            val snap = db.collection("config").document("license").get().await()
+            if (!snap.exists()) return LicenseState.Blocked("no-doc", null)
+            val license = snap.toObject(License::class.java)
+            if (license?.status != "activa") return LicenseState.Blocked("suspendida", license)
+            val expiresAt = license.expiresAt?.toDate()
+            if (expiresAt != null && expiresAt.time <= System.currentTimeMillis()) {
+                return LicenseState.Blocked("vencida", license)
+            }
+            LicenseState.Ok
+        } catch (e: Exception) {
+            Log.e("FirestoreRepository", "Error revisando licencia", e)
+            LicenseState.Blocked("error", null)
+        }
+    }
+
+    // ---------------- Config del restaurante ----------------
+    fun restaurantConfig(): Flow<RestaurantConfig?> = callbackFlow {
+        val registration = db.collection("config").document("restaurant")
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    Log.e("FirestoreRepository", "Error escuchando config/restaurant", error)
+                    return@addSnapshotListener
+                }
+                trySend(snap?.toObject(RestaurantConfig::class.java))
+            }
+        awaitClose { registration.remove() }
+    }
+
+    // ---------------- Colecciones ----------------
     fun tables(): Flow<List<RestaurantTable>> =
         collectionFlow("tables") { it.toObject(RestaurantTable::class.java) }
 
@@ -51,6 +81,12 @@ class FirestoreRepository {
 
     fun kitchenTickets(): Flow<List<KitchenTicket>> =
         collectionFlow("kitchenTickets", orderBy = "createdAt") { it.toObject(KitchenTicket::class.java) }
+
+    fun printers(): Flow<List<Printer>> =
+        collectionFlow("printers") { it.toObject(Printer::class.java) }
+
+    fun inventory(): Flow<List<InventoryItem>> =
+        collectionFlow("inventory") { it.toObject(InventoryItem::class.java) }
 
     private fun <T> collectionFlow(
         path: String,
@@ -78,56 +114,97 @@ class FirestoreRepository {
         return snap.toObject(Order::class.java)
     }
 
-    /** Crea una comanda por cada línea del pedido y marca la mesa como ocupada. */
+    /**
+     * Crea una comanda por cada línea del pedido (explotando combos en sus componentes,
+     * igual que la web app — ver groupOrderForPrinters()/send-kitchen-btn en docs/index.html)
+     * y marca la mesa como ocupada. Suma al pedido existente en vez de reemplazarlo, por si
+     * ya se había mandado otra ronda antes para la misma mesa.
+     */
     suspend fun sendOrderToKitchen(
         tableId: String,
         tableLabel: String,
-        items: List<OrderLine>,
-        stationOf: (String) -> String
+        lines: List<OrderLine>,
+        menuByName: Map<String, MenuItem>
     ) {
+        val linesWithId = lines.map { if (it.lineId.isNotEmpty()) it else it.copy(lineId = UUID.randomUUID().toString()) }
+
         val batch = db.batch()
-        items.forEach { line ->
-            val ref = db.collection("kitchenTickets").document()
-            batch.set(
-                ref,
-                mapOf(
-                    "tableLabel" to tableLabel,
-                    "station" to stationOf(line.name),
-                    "items" to "${line.qty}× ${line.name}",
-                    "status" to 0L,
-                    "createdAt" to FieldValue.serverTimestamp()
+        linesWithId.forEach { line ->
+            val menuItem = menuByName[line.name]
+            if (menuItem != null && menuItem.isCombo && menuItem.comboItems.isNotEmpty()) {
+                menuItem.comboItems.forEach { ci ->
+                    val ref = db.collection("kitchenTickets").document()
+                    batch.set(
+                        ref,
+                        mapOf(
+                            "tableId" to tableId, "tableLabel" to tableLabel, "lineId" to line.lineId,
+                            "station" to ci.station.ifEmpty { "Parrilla" },
+                            "items" to "${line.qty * (if (ci.qty > 0) ci.qty else 1)}× ${ci.name}",
+                            "note" to "Parte del combo: ${line.name}",
+                            "status" to 0L,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            } else {
+                val ref = db.collection("kitchenTickets").document()
+                batch.set(
+                    ref,
+                    mapOf(
+                        "tableId" to tableId, "tableLabel" to tableLabel, "lineId" to line.lineId,
+                        "station" to (menuItem?.station?.ifEmpty { "Parrilla" } ?: "Parrilla"),
+                        "items" to "${line.qty}× ${line.name}",
+                        "note" to (menuItem?.description ?: ""),
+                        "status" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            )
+            }
         }
+
+        val existingOrder = getOrder(tableId)
+        val existingItems = existingOrder?.items ?: emptyList()
         val orderRef = db.collection("orders").document(tableId)
-        batch.set(orderRef, mapOf("tableId" to tableId, "items" to items, "status" to "enviado"))
+        batch.set(orderRef, mapOf("tableId" to tableId, "items" to existingItems + linesWithId, "status" to "enviado"))
         batch.update(db.collection("tables").document(tableId), "status", "ocupada")
         batch.commit().await()
     }
 
-    suspend fun advanceTicket(ticketId: String, currentStatus: Long) {
-        val next = (currentStatus + 1) % 3
-        db.collection("kitchenTickets").document(ticketId).update("status", next).await()
+    /** Cocina/Bar solo avanzan Pendiente(0) → En preparación(1) → Listo(2); el mesero (o el
+     * admin) confirma la entrega (2 → 3). No es un módulo circular como antes. */
+    suspend fun advanceTicket(ticketId: String, nextStatus: Long) {
+        db.collection("kitchenTickets").document(ticketId).update("status", nextStatus).await()
     }
 
-    /** Registra el pago y libera la mesa. */
-    suspend fun recordPayment(tableId: String, amount: Double, method: String) {
-        db.collection("payments").add(
-            mapOf(
-                "tableId" to tableId,
-                "amount" to amount,
-                "method" to method,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+    /** Registra el cobro (sin split bill por ahora — ver Fase 2) y libera la mesa. */
+    suspend fun recordPayment(
+        tableId: String,
+        tableLabel: String,
+        items: List<OrderLine>,
+        subtotal: Double,
+        tax: Double,
+        amount: Double,
+        method: String,
+        bcvRate: Double?
+    ): String {
+        val paymentData = mapOf(
+            "tableId" to tableId, "tableLabel" to tableLabel, "items" to items,
+            "subtotal" to subtotal, "tax" to tax, "amount" to amount, "method" to method,
+            "bcvRate" to bcvRate, "splitBill" to false,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        val paymentRef = db.collection("payments").add(paymentData).await()
         db.collection("orders").document(tableId)
             .set(mapOf("tableId" to tableId, "items" to emptyList<OrderLine>(), "status" to "cerrado"))
             .await()
-        setTableStatus(tableId, "libre")
+        db.collection("tables").document(tableId).update(mapOf("status" to "libre", "openedAt" to null)).await()
+        return paymentRef.id
     }
 
     suspend fun signIn(email: String, password: String) =
         Firebase.auth.signInWithEmailAndPassword(email, password).await()
+
+    fun signOut() = Firebase.auth.signOut()
 
     suspend fun currentStaff(): StaffMember? {
         val uid = Firebase.auth.currentUser?.uid ?: return null

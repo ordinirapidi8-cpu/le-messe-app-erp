@@ -126,7 +126,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                     PaymentMethodGrid(method) { method = it }
                     Spacer(Modifier.height(16.dp))
                     Button(
-                        onClick = { vm.charge(total, method) },
+                        onClick = { vm.charge(method) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent)
                     ) {

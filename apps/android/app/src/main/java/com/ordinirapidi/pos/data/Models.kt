@@ -2,14 +2,36 @@ package com.ordinirapidi.pos.data
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.PropertyName
 
-/** Espejo de las colecciones de Firestore que ya define /firebase/firestore.rules */
+/**
+ * Espejo de las colecciones de Firestore que ya usa la web app (docs/index.html) y que
+ * define /firebase/firestore.rules. Mismo backend, misma base de datos: lo que cambia acá
+ * es solo quién la lee/escribe (app nativa en vez de navegador).
+ *
+ * Importante: estos modelos deben mantenerse en sincronía a mano con los campos que la web
+ * app realmente escribe en cada colección (no hay un esquema compartido entre JS y Kotlin).
+ * Si se agrega un campo nuevo en docs/index.html, hay que replicarlo acá.
+ */
 
+// ---------------- tables ----------------
 data class RestaurantTable(
     @DocumentId val id: String = "",
     val label: String = "",
     val status: String = "libre", // libre | ocupada | cuenta
-    val openMin: Long = 0
+    val openedAt: Timestamp? = null
+)
+
+// ---------------- menu ----------------
+data class ComboItem(
+    val name: String = "",
+    val qty: Long = 1,
+    val station: String = ""
+)
+
+data class RecipeLine(
+    val inventoryId: String = "",
+    val qty: Double = 0.0
 )
 
 data class MenuItem(
@@ -17,13 +39,22 @@ data class MenuItem(
     val name: String = "",
     val category: String = "",
     val station: String = "",
-    val price: Double = 0.0
+    val price: Double = 0.0,
+    val description: String = "",
+    val image: String? = null, // data URL (base64) o https
+    @get:PropertyName("isCombo") @set:PropertyName("isCombo")
+    var isCombo: Boolean = false,
+    val comboItems: List<ComboItem> = emptyList(),
+    val recipe: List<RecipeLine> = emptyList()
 )
 
+// ---------------- orders ----------------
 data class OrderLine(
+    val lineId: String = "",
     val name: String = "",
     val qty: Long = 1,
-    val price: Double = 0.0
+    val price: Double = 0.0,
+    val description: String = ""
 )
 
 data class Order(
@@ -33,25 +64,111 @@ data class Order(
     val status: String = "abierto" // abierto | enviado | cerrado
 )
 
+// ---------------- kitchenTickets ----------------
 data class KitchenTicket(
     @DocumentId val id: String = "",
+    val tableId: String = "",
     val tableLabel: String = "",
-    val station: String = "",
-    val items: String = "",
-    val status: Long = 0, // 0 pendiente, 1 en preparación, 2 listo
+    val lineId: String = "",
+    val station: String = "", // Parrilla | Fritos | Sopas | Postres | Bebidas | ...
+    val items: String = "", // texto ya armado, ej. "5× Sopa de Mondongo"
+    val note: String = "",
+    val status: Long = 0, // 0 pendiente, 1 en preparación, 2 listo, 3 entregado
+    val cancelled: Boolean = false,
     val createdAt: Timestamp? = null
 )
 
+// ---------------- staff ----------------
 data class StaffMember(
     @DocumentId val uid: String = "",
     val email: String = "",
     val name: String = "",
-    val role: String = "mesero" // admin | mesero | cocina | caja
+    val role: String = "mesero" // admin | mesero | cocina | bar | caja
 )
 
+// ---------------- config/restaurant ----------------
 data class RestaurantConfig(
     val name: String = "",
+    val rif: String = "",
+    val address: String = "",
+    val phone: String = "",
     val currency: String = "USD",
     val taxRate: Double = 0.16,
-    val paymentMethods: List<String> = emptyList()
+    val paymentMethods: List<String> = emptyList(),
+    val closePin: String? = null,
+    val barStations: List<String> = listOf("Bebidas")
+)
+
+// ---------------- config/license ----------------
+data class License(
+    val plan: String? = null, // mensual | anual | unica | prueba
+    val status: String? = null, // activa | (cualquier otro valor = suspendida)
+    val startedAt: Timestamp? = null,
+    val expiresAt: Timestamp? = null,
+    val notes: String? = null
+)
+
+sealed class LicenseState {
+    object Checking : LicenseState()
+    object Ok : LicenseState()
+    data class Blocked(val reason: String, val license: License?) : LicenseState()
+    // reason: "no-doc" | "suspendida" | "vencida" | "error"
+}
+
+// ---------------- printers ----------------
+data class Printer(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val type: String = "comanda", // comanda | factura
+    val stations: List<String> = emptyList(), // ["Bebidas"] si es la de Bar; [] = Cocina/general
+    val ip: String? = null
+)
+
+// ---------------- inventory ----------------
+data class InventoryItem(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val category: String = "",
+    val unit: String = "",
+    val min: Double = 0.0,
+    val stock: Double = 0.0
+)
+
+// ---------------- payments ----------------
+data class SplitPayment(
+    val method: String = "",
+    val currency: String = "USD", // USD | Bs
+    val amount: Double = 0.0,
+    val usdEquivalent: Double = 0.0
+)
+
+data class Payment(
+    @DocumentId val id: String = "",
+    val tableId: String = "",
+    val tableLabel: String = "",
+    val items: List<OrderLine> = emptyList(),
+    val subtotal: Double = 0.0,
+    val tax: Double = 0.0,
+    val amount: Double = 0.0,
+    val method: String = "",
+    val bcvRate: Double? = null,
+    val splitBill: Boolean = false,
+    val splitPayments: List<SplitPayment>? = null,
+    val createdAt: Timestamp? = null
+)
+
+/** Comprobante/factura armado en memoria justo después de cobrar, para mostrar/imprimir
+ * (no es una colección propia: se arma a partir de un Payment recién creado). */
+data class Invoice(
+    val invoiceNo: String,
+    val tableLabel: String,
+    val items: List<OrderLine>,
+    val subtotal: Double,
+    val tax: Double,
+    val total: Double,
+    val method: String,
+    val bcvRate: Double?,
+    val paidAt: java.util.Date,
+    val splitPayments: List<SplitPayment>? = null,
+    val cashier: String = "-"
 )

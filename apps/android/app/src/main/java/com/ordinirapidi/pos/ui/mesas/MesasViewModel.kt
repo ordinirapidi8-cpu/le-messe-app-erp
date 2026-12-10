@@ -49,7 +49,7 @@ class MesasViewModel : ViewModel() {
         if (idx >= 0) {
             lines[idx] = lines[idx].copy(qty = lines[idx].qty + 1)
         } else {
-            lines.add(OrderLine(item.name, 1, item.price))
+            lines.add(OrderLine(name = item.name, qty = 1, price = item.price, description = item.description))
         }
         current[selectedTableId] = lines
         _draftOrders.value = current
@@ -63,15 +63,25 @@ class MesasViewModel : ViewModel() {
         _draftOrders.value = current
     }
 
+    /** Resta una unidad (si llega a 0, quita la línea entera) en vez de borrar todo el
+     * producto y tener que agregarlo de nuevo. */
+    fun decrementLine(index: Int) {
+        val current = _draftOrders.value.toMutableMap()
+        val lines = current[selectedTableId]?.toMutableList() ?: return
+        if (index !in lines.indices) return
+        val line = lines[index]
+        if (line.qty > 1) lines[index] = line.copy(qty = line.qty - 1) else lines.removeAt(index)
+        current[selectedTableId] = lines
+        _draftOrders.value = current
+    }
+
     fun sendToKitchen(tableLabel: String) {
         val lines = _draftOrders.value[selectedTableId].orEmpty()
         if (lines.isEmpty()) return
         val menuByName = menu.value.associateBy { it.name }
         val tableId = selectedTableId
         viewModelScope.launch {
-            repo.sendOrderToKitchen(tableId, tableLabel, lines) { name ->
-                menuByName[name]?.station ?: "Parrilla"
-            }
+            repo.sendOrderToKitchen(tableId, tableLabel, lines, menuByName)
         }
         val current = _draftOrders.value.toMutableMap()
         current[tableId] = emptyList()

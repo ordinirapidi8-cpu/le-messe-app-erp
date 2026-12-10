@@ -32,6 +32,31 @@ versiona — ver `.gitignore` en la raíz del repo).
   Luego se agrega el bloque correspondiente en `app/build.gradle.kts`
   (hay un ejemplo comentado ahí mismo, dentro de `productFlavors`).
 
+## Conectar al proyecto Firebase real (flavor `prod`)
+
+Es el **mismo** proyecto Firebase que ya usa la web app (`restaurant-erp-d1117`
+u otro, el que tengas activo) — misma base de datos, mismas mesas/menú/pedidos.
+La app nativa no reemplaza a la web app todavía: las dos pueden convivir contra
+el mismo backend mientras se pone al día (ver "Estado actual" más abajo).
+
+1. En la [consola de Firebase](https://console.firebase.google.com/), entra al
+   proyecto real → ⚙️ **Configuración del proyecto** → pestaña **General** →
+   bajá hasta "Tus apps" → botón **Agregar app** → ícono de Android.
+2. Nombre del paquete: `com.ordinirapidi.pos` (tal cual, sin nada después).
+   Apodo: lo que quieras (ej. "RestPOS Android"). SHA-1: lo podés dejar en
+   blanco por ahora (solo hace falta para Google Sign-In, que esta app no usa).
+3. Descarga el `google-services.json` que te ofrece al final.
+4. Colócalo en `apps/android/app/src/prod/google-services.json` (crea la
+   carpeta `prod` si no existe). Ese archivo **nunca se sube a git** (está en
+   `.gitignore`) porque trae claves del proyecto.
+5. En Android Studio, sincroniza Gradle y selecciona el *Build Variant*
+   `prodDebug` (o `prodRelease` para el APK que vas a instalar en las tablets).
+6. Las reglas de Firestore (`/firebase/firestore.rules`) ya exigen una
+   licencia activa (`config/license`) para poder leer o escribir cualquier
+   cosa — si ves pantallas vacías o errores de permisos, revisa primero que
+   ese documento exista y esté "activa" (ver `/firebase/README.md`, sección
+   "Licencia / suscripción").
+
 ## Primer arranque (en Android Studio)
 
 1. Instala Android Studio (incluye el SDK y un emulador de Android).
@@ -74,22 +99,45 @@ versiona — ver `.gitignore` en la raíz del repo).
 
 ## Estado actual
 
-- Código fuente completo (login, Mesas, Cocina, Caja) escrito y con la
-  estructura de un proyecto Gradle estándar.
-- **Todavía no se compiló ni se corrió** — este entorno no tiene el SDK
-  de Android instalado (igual que la laptop, según el diagnóstico de la
-  Etapa 1). Al abrirlo en Android Studio es normal que pida sincronizar
-  Gradle y quizás marque 2-3 imports para auto-resolver; eso se arregla
-  solo con el asistente de Android Studio (Alt+Enter / "Sync Now").
+- Modelos (`data/Models.kt`) y repositorio (`data/FirestoreRepository.kt`)
+  puestos al día con el esquema REAL que usa la web app hoy (combos,
+  insumos/receta, impresoras, roles con Bar, licencia, lineId en los
+  pedidos, nota en las comandas, etc.) — antes estaban muy desactualizados
+  (de cuando se pausó esta app, antes de que la web app sumara casi todo lo
+  que tiene ahora).
+- **Licencia**: la app revisa `config/license` al abrir (y cada 15 min)
+  igual que la web, y bloquea con una pantalla dedicada si no está activa
+  o venció — antes esto no existía en la app nativa.
+- **Roles**: cada quien solo ve sus pestañas (admin: todas; mesero: Mesas +
+  Cocina + Bar; cocina: solo Cocina; bar: solo Bar; caja: solo Caja), igual
+  que `getAllowedTabViews()` en la web.
+- Pantallas operativas: Login, Mesas (carrito por mesa, enviar a cocina con
+  combos explotados en sus componentes), Cocina y Bar (mismo tablero,
+  filtrado por estación — cocina/bar avanzan hasta "Listo", mesero/admin
+  confirman la entrega), Caja (cobro simple, un solo método de pago).
+- **Todavía no se compiló ni se corrió** — hace falta Android Studio (está
+  en tu PC Windows, no en este entorno). Al abrirlo es normal que pida
+  sincronizar Gradle; eso se arregla solo con el asistente ("Sync Now").
 - `compileSdk`/`targetSdk` están en 36 (Android 16), el mínimo que exige
   Google Play desde el 31 de agosto de 2026. Si para cuando publiques en
   Play Store ya hay una versión más nueva, Android Studio te lo va a
   avisar con un botón de "Update" — no hace falta tocarlo a mano.
 
-## Pendiente
+## Pendiente (siguientes fases)
 
-- Pantalla de Inventario y Admin (quedan en la app web).
-- Integración con impresora térmica (Print Bridge, ver README raíz del repo).
-- Manejo de errores de red/offline más robusto (por ahora, si el
-  Emulador/Firestore no responde, las pantallas se quedan con la última
-  foto de datos que tenían).
+- **Venta directa** (venta sin mesa, como en la web).
+- **Reportes / Corte Z** (cierre de caja diario).
+- **Insumos y compras** (inventario, recetas ya están en el modelo pero sin
+  pantalla propia; el descuento automático de stock al enviar a cocina
+  tampoco está implementado todavía).
+- **Impresión**: ni la comanda ni la factura se imprimen desde esta app
+  todavía (ni por RawBT/Bluetooth ni por PDF) — hoy solo se muestran en
+  pantalla. La impresión por Windows/USB en Caja seguirá siendo cosa de la
+  web app en PC; lo que falta acá es sobre todo la comanda en Cocina/Bar.
+- **Gestión de roles, impresoras y configuración** (son pantallas de admin;
+  por ahora se siguen manejando desde la web app).
+- **Bs/USD en Caja**: el cobro y el comprobante de esta app todavía están
+  solo en USD (la web ya muestra Bs como moneda principal con el equivalente
+  en US$ — ver Factura).
+- Manejo de errores de red/offline más robusto (por ahora, si Firestore no
+  responde, las pantallas se quedan con la última foto de datos que tenían).
