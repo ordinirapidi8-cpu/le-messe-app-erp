@@ -5146,6 +5146,7 @@ function openFacturaModal(inv) {
   `).join("");
   const bsTotal = inv.bcvRate ? inv.total * inv.bcvRate : null;
   const bsSubtotal = inv.bcvRate ? inv.subtotal * inv.bcvRate : null;
+  const bsTax = inv.bcvRate ? inv.tax * inv.bcvRate : null;
   document.getElementById("factura-content").innerHTML = `
     <div class="factura-kicker">Comprobante de pago</div>
     <div class="factura-head">
@@ -5166,11 +5167,11 @@ function openFacturaModal(inv) {
     <div class="factura-lines">${linesHtml}</div>
     <div class="factura-row" style="margin-top:8px;">
       <span class="flbl">Subtotal</span>
-      <span class="fval">${money(inv.subtotal)}${bsSubtotal !== null ? `<div class="bs-sub">Bs ${formatBs(bsSubtotal)}</div>` : ""}</span>
+      <span class="fval">${bsSubtotal !== null ? `Bs ${formatBs(bsSubtotal)}` : money(inv.subtotal)}</span>
     </div>
-    <div class="factura-row"><span class="flbl">IVA (16%)</span><span class="fval">${money(inv.tax)}</span></div>
-    <div class="factura-total-usd"><span>TOTAL US$</span><span>${money(inv.total)}</span></div>
-    ${bsTotal !== null ? `<div class="factura-total-bs"><span>Equivalente Bs.</span><span>Bs ${formatBs(bsTotal)}</span></div>` : ""}
+    <div class="factura-row"><span class="flbl">IVA (16%)</span><span class="fval">${bsTax !== null ? `Bs ${formatBs(bsTax)}` : money(inv.tax)}</span></div>
+    <div class="factura-total-usd"><span>TOTAL</span><span>${bsTotal !== null ? `Bs ${formatBs(bsTotal)}` : money(inv.total)}</span></div>
+    ${bsTotal !== null ? `<div class="factura-total-bs"><span>TOTAL US$</span><span>${money(inv.total)}</span></div>` : ""}
     ${inv.bcvRate ? `<div class="factura-note">${bcvRateLabel()}. La tasa y su fecha quedaron guardadas con esta operación; un cambio posterior de la tasa no modifica este documento.</div>` : ""}
     <div class="factura-row"><span class="flbl">Forma de pago</span><span class="fval">${inv.method}</span></div>
     ${Array.isArray(inv.splitPayments) && inv.splitPayments.length ? inv.splitPayments.map((sp) => `
@@ -5192,8 +5193,12 @@ function openFacturaModal(inv) {
   txt += `--------------------------------\n`;
   txt += inv.items.map((l) => `${l.qty}x ${l.name} ${money(l.qty * l.price)}`).join("\n");
   txt += `\n--------------------------------\n`;
-  txt += `Subtotal: ${money(inv.subtotal)}\nIVA (16%): ${money(inv.tax)}\nTOTAL US$: ${money(inv.total)}\n`;
-  if (bsTotal !== null) txt += `Equivalente Bs.: Bs ${formatBs(bsTotal)}\n`;
+  if (bsTotal !== null) {
+    txt += `Subtotal: Bs ${formatBs(bsSubtotal)}\nIVA (16%): Bs ${formatBs(bsTax)}\nTOTAL: Bs ${formatBs(bsTotal)}\n`;
+    txt += `TOTAL US$: ${money(inv.total)}\n`;
+  } else {
+    txt += `Subtotal: ${money(inv.subtotal)}\nIVA (16%): ${money(inv.tax)}\nTOTAL US$: ${money(inv.total)}\n`;
+  }
   if (inv.bcvRate) txt += `${bcvRateLabel()}\n`;
   txt += `Forma de pago: ${inv.method}\n`;
   if (Array.isArray(inv.splitPayments) && inv.splitPayments.length) {
