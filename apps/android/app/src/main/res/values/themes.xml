@@ -1,8 +1,9 @@
 <resources>
     <!-- Tema mínimo: la UI real vive en Compose (ui/theme). Esto solo cubre
          la pantalla de splash/arranque antes de que Compose tome control. -->
-    <style name="Theme.RestaurantPOS" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#1C1713</item>
-        <item name="android:windowBackground">#F7F4EF</item>
+    <style name="Theme.RestaurantPOS" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#15110D</item>
+        <item name="android:navigationBarColor">#15110D</item>
+        <item name="android:windowBackground">#15110D</item>
     </style>
 </resources>

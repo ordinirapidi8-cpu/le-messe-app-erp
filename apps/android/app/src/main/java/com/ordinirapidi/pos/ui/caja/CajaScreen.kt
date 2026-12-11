@@ -32,12 +32,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.AccentSoft
+import com.ordinirapidi.pos.ui.theme.Border
+import com.ordinirapidi.pos.ui.theme.Muted
 import com.ordinirapidi.pos.ui.theme.Ok
+import com.ordinirapidi.pos.ui.theme.Surface2
 import java.util.Locale
 
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
@@ -56,8 +59,11 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
     val tax = subtotal * 0.16
     val total = subtotal + tax
 
-    Row(Modifier.fillMaxSize().padding(16.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+    AdaptiveTwoPane(
+        modifier = Modifier.padding(16.dp),
+        firstWeight = 1f,
+        secondWeight = 1.5f,
+        first = {
             Text("Cuentas por cobrar", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(10.dp))
             LazyColumn {
@@ -68,23 +74,22 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSel) AccentSoft else Color.White)
-                            .border(1.dp, if (isSel) Accent else Color(0xFFEAE2D6), RoundedCornerShape(10.dp))
+                            .background(if (isSel) AccentSoft else Surface2)
+                            .border(1.dp, if (isSel) Accent else Border, RoundedCornerShape(10.dp))
                             .clickable { vm.select(table.id) }
                             .padding(12.dp)
                     ) {
                         Text(table.label, style = MaterialTheme.typography.titleSmall)
-                        Text(table.status, style = MaterialTheme.typography.bodySmall)
+                        Text(table.status, style = MaterialTheme.typography.bodySmall, color = Muted)
                     }
                 }
             }
-        }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1.5f).fillMaxHeight()) {
+        },
+        second = {
             when {
                 selected == null -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Selecciona una cuenta", color = Color(0xFF8A8178))
+                        Text("Selecciona una cuenta", color = Muted)
                     }
                 }
                 paid -> {
@@ -135,7 +140,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                 }
             }
         }
-    }
+    )
 }
 
 @Composable

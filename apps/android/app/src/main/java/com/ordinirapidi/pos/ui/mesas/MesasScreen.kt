@@ -45,19 +45,48 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.MenuItem
+import com.ordinirapidi.pos.data.RestaurantTable
+import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.theme.Accent
+import com.ordinirapidi.pos.ui.theme.Border
 import com.ordinirapidi.pos.ui.theme.Crit
-import com.ordinirapidi.pos.ui.theme.Dark
-import com.ordinirapidi.pos.ui.theme.Info
+import com.ordinirapidi.pos.ui.theme.Light
+import com.ordinirapidi.pos.ui.theme.Muted
 import com.ordinirapidi.pos.ui.theme.Ok
+import com.ordinirapidi.pos.ui.theme.Surface2
+import com.ordinirapidi.pos.ui.theme.TableFresh
+import com.ordinirapidi.pos.ui.theme.TableFreshBorder
 import java.util.Locale
 
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
 
-private fun statusColor(status: String) = when (status) {
-    "ocupada" -> Accent
-    "cuenta" -> Info
-    else -> Ok
+// Mismo umbral que elapsedMinutes()/tableColorClass() en docs/index.html: una mesa
+// "ocupada" cambia de color según cuánto lleva abierta (recién abierta / un rato /
+// bastante tiempo, hay que atenderla), y "cuenta" (pidieron la cuenta) siempre es verde,
+// sin importar el tiempo.
+private fun elapsedMinutes(table: RestaurantTable): Long? {
+    val openedAt = table.openedAt ?: return null
+    val diffMs = System.currentTimeMillis() - openedAt.toDate().time
+    return (diffMs / 60000L).coerceAtLeast(0)
+}
+
+private data class TableStyle(val bg: Color, val border: Color, val text: Color, val label: String)
+
+private fun tableStyle(table: RestaurantTable): TableStyle {
+    if (table.status == "cuenta") return TableStyle(Ok, Ok, Color.White, "pedir cuenta")
+    if (table.status != "ocupada") return TableStyle(Surface2, Border, Muted, "libre")
+
+    val min = elapsedMinutes(table)
+    val label = when {
+        min == null -> table.status
+        min < 60 -> "$min min"
+        else -> "${min / 60}:${(min % 60).toString().padStart(2, '0')}"
+    }
+    return when {
+        min == null || min < 15 -> TableStyle(TableFresh, TableFreshBorder, Color.White, label)
+        min < 40 -> TableStyle(Accent, Accent, Color.White, label)
+        else -> TableStyle(Crit, Crit, Color.White, label)
+    }
 }
 
 @Composable
@@ -77,45 +106,44 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
     val tax = subtotal * 0.16
     val total = subtotal + tax
 
-    Row(Modifier.fillMaxSize().padding(16.dp)) {
-        // Plano del salón
-        Column(Modifier.fillMaxHeight().weight(2f)) {
+    AdaptiveTwoPane(
+        modifier = Modifier.padding(16.dp),
+        firstWeight = 2f,
+        secondWeight = 1.3f,
+        first = {
+            // Plano del salón
             Text("Salón principal", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
+                columns = GridCells.Adaptive(minSize = 76.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(tables, key = { it.id }) { table ->
                     val isSelected = table.id == selectedId
-                    val color = statusColor(table.status)
+                    val style = tableStyle(table)
                     Column(
                         Modifier
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (table.status == "libre") Color.White else color)
+                            .background(style.bg)
                             .border(
                                 if (isSelected) 3.dp else 2.dp,
-                                if (isSelected) Dark else color,
+                                if (isSelected) Light else style.border,
                                 RoundedCornerShape(14.dp)
                             )
                             .clickable { vm.selectTable(table.id) }
                             .padding(10.dp),
                         verticalArrangement = Arrangement.Center
                     ) {
-                        val textColor = if (table.status == "libre") color else Color.White
-                        Text(table.label, color = textColor, style = MaterialTheme.typography.titleSmall)
-                        Text(table.status, color = textColor, style = MaterialTheme.typography.labelSmall)
+                        Text(table.label, color = style.text, style = MaterialTheme.typography.titleSmall)
+                        Text(style.label, color = style.text, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
-        }
-
-        Spacer(Modifier.width(16.dp))
-
-        // Pedido de la mesa seleccionada
-        Column(Modifier.fillMaxHeight().weight(1.3f)) {
+        },
+        second = {
+            // Pedido de la mesa seleccionada
             Text(
                 "Pedido — ${selectedTable?.label ?: selectedId}",
                 style = MaterialTheme.typography.titleMedium
@@ -152,7 +180,7 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
                         Text(
                             "Sin ítems todavía.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Dark.copy(alpha = 0.5f)
+                            color = Muted
                         )
                     } else {
                         order.forEachIndexed { index, line ->
@@ -204,5 +232,5 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
                 }
             }
         }
-    }
+    )
 }

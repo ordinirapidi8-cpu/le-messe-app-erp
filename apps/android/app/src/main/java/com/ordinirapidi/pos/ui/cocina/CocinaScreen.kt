@@ -1,8 +1,8 @@
 package com.ordinirapidi.pos.ui.cocina
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -23,12 +25,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.KitchenTicket
-import com.ordinirapidi.pos.ui.theme.Dark
 import com.ordinirapidi.pos.ui.theme.Info
+import com.ordinirapidi.pos.ui.theme.Light
+import com.ordinirapidi.pos.ui.theme.Muted
 import com.ordinirapidi.pos.ui.theme.Ok
 import com.ordinirapidi.pos.ui.theme.Warn
 
@@ -77,18 +79,29 @@ private fun StationBoardScreen(
     val tickets by vm.tickets.collectAsState()
     val canOnlyAdvanceToListo = role == "cocina" || role == "bar"
 
-    Row(Modifier.fillMaxSize().padding(16.dp)) {
-        stations.forEach { station ->
+    // LazyRow con columnas de ancho fijo (con scroll horizontal) en vez de un Row con
+    // weight(1f) por estación: así se ve igual en celular y en tablet, sea horizontal o
+    // vertical — con weight(1f), 4 estaciones en un celular en vertical quedaban
+    // imposibles de leer.
+    LazyRow(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        items(stations) { station ->
             val stationTickets = tickets.filter { it.station == station && it.status < 3 && !it.cancelled }
-            Column(Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp)) {
+            Column(
+                Modifier
+                    .then(if (stations.size == 1) Modifier.fillParentMaxWidth() else Modifier.width(280.dp))
+                    .fillMaxHeight()
+            ) {
                 Text(
                     "$station (${stationTickets.size})",
                     style = MaterialTheme.typography.titleSmall,
-                    color = Color(0xFF8A8178)
+                    color = Muted
                 )
                 Spacer(Modifier.height(10.dp))
                 if (stationTickets.isEmpty()) {
-                    Text(emptyBoardMsg, color = Color(0xFF8A8178), style = MaterialTheme.typography.bodySmall)
+                    Text(emptyBoardMsg, color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 LazyColumn {
                     items(stationTickets, key = { it.id }) { ticket ->
@@ -107,28 +120,35 @@ private fun TicketCard(
     role: String?,
     vm: CocinaViewModel
 ) {
-    Box(
+    // Igual que .ticket.status-N en docs/index.html: fondo con un tinte suave del color de
+    // estado y una franja sólida del mismo color a la izquierda (en vez de un borde
+    // completo alrededor de toda la tarjeta).
+    Row(
         Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Dark)
-            .border(2.dp, statusColor(ticket.status), RoundedCornerShape(12.dp))
+            .background(statusColor(ticket.status).copy(alpha = 0.16f))
             .then(
                 if (ticket.status < 2) Modifier.clickable {
                     val next = (ticket.status + 1).coerceAtMost(if (canOnlyAdvanceToListo) 2L else 3L)
                     vm.advance(ticket, next)
                 } else Modifier
             )
-            .padding(12.dp)
     ) {
-        Column {
-            Text(ticket.tableLabel, color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Box(
+            Modifier
+                .width(5.dp)
+                .fillMaxHeight()
+                .background(statusColor(ticket.status))
+        )
+        Column(Modifier.padding(12.dp)) {
+            Text(ticket.tableLabel, color = Light, style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.height(6.dp))
-            Text(ticket.items, color = Color(0xFFD8CFC2), style = MaterialTheme.typography.bodySmall)
+            Text(ticket.items, color = Muted, style = MaterialTheme.typography.bodySmall)
             if (ticket.note.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
-                Text(ticket.note, color = Color(0xFF8A8178), style = MaterialTheme.typography.labelSmall)
+                Text(ticket.note, color = Muted, style = MaterialTheme.typography.labelSmall)
             }
             Spacer(Modifier.height(6.dp))
             Text(
