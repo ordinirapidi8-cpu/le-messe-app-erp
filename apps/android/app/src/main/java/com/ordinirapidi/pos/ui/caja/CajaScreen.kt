@@ -662,16 +662,8 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                         color = Muted, style = MaterialTheme.typography.bodySmall
                     )
                     Spacer(Modifier.height(10.dp))
-                    // Igual que .cat-grid/.cat-chip en la web: bloques de color de 3
-                    // columnas con ícono + nombre + conteo (ya no los FilterChip chicos).
-                    CategoryTileGrid(
-                        categories = categories,
-                        counts = categories.associateWith { c -> menu.count { it.category == c } },
-                        selected = category,
-                        countLabel = { "$it" },
-                        onSelect = { category = it }
-                    )
-                    Spacer(Modifier.height(10.dp))
+                    // Igual que en el Menú de Mesas: las tarjetas de producto van ANTES que
+                    // la grilla de categorías (pedido del usuario, igual que en la web).
                     LazyVerticalGrid(
                         modifier = Modifier.heightIn(max = 260.dp),
                         columns = GridCells.Adaptive(minSize = 140.dp),
@@ -696,6 +688,16 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                             }
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    // Igual que .cat-grid/.cat-chip en la web: bloques de color de 3
+                    // columnas con ícono + nombre + conteo (ya no los FilterChip chicos).
+                    CategoryTileGrid(
+                        categories = categories,
+                        counts = categories.associateWith { c -> menu.count { it.category == c } },
+                        selected = category,
+                        countLabel = { "$it" },
+                        onSelect = { category = it }
+                    )
                     }
                 },
                 second = {
