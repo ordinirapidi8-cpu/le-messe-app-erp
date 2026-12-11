@@ -2,6 +2,7 @@ package com.ordinirapidi.pos.ui.config
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -42,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.InventoryItem
+import com.ordinirapidi.pos.data.Printer
 import com.ordinirapidi.pos.data.StaffMember
 import com.ordinirapidi.pos.ui.cocina.allStationList
 import com.ordinirapidi.pos.ui.theme.Accent
@@ -351,26 +355,220 @@ private fun EmpresaScreen(vm: ConfigViewModel, onBack: () -> Unit) {
 @Composable
 private fun ImpresorasScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     val printers by vm.printers.collectAsState()
+    var editing by remember { mutableStateOf<Printer?>(null) }
+    var showForm by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Printer?>(null) }
+
     ConfigSubScreen("Impresoras", onBack) {
         Text(
-            "El emparejamiento por IP/Bluetooth se hace por ahora desde la versión web; acá puedes ver las ya configuradas.",
+            "Identifica cada tickera física: cuál manda los pedidos a cocina/bar y cuál imprime la factura en caja.",
             color = Muted, style = MaterialTheme.typography.bodySmall
         )
         Spacer(Modifier.height(10.dp))
         if (printers.isEmpty()) {
             Text("Sin impresoras registradas.", color = Muted)
         }
-        LazyColumn {
+        LazyColumn(Modifier.weight(1f, fill = false)) {
             items(printers, key = { it.id }) { p ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(p.name, color = Light)
-                        Text(if (p.type == "factura") "Facturas/reportes" else "Comandas", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(printerSubtitle(p), color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    if (p.stations.contains("Bebidas")) Text("🍸 Bar", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "✏️", modifier = Modifier.clickable { editing = p; showForm = true }.padding(6.dp)
+                        )
+                        Text(
+                            "🗑️", color = Crit,
+                            modifier = Modifier.clickable { deleting = p }.padding(6.dp)
+                        )
+                    }
                 }
                 Divider()
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (!showForm) {
+            Button(
+                onClick = { editing = null; showForm = true },
+                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+            ) { Text("+ Agregar impresora") }
+        } else {
+            PrinterForm(
+                initial = editing,
+                onSave = { name, type, stations, ip, connType, port, mac ->
+                    val id = editing?.id
+                    if (id.isNullOrBlank()) {
+                        vm.addPrinter(name, type, stations, ip, connType, port, mac)
+                    } else {
+                        vm.updatePrinter(id, name, type, stations, ip, connType, port, mac)
+                    }
+                    showForm = false; editing = null
+                },
+                onCancel = { showForm = false; editing = null }
+            )
+        }
+    }
+
+    val target = deleting
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("¿Eliminar impresora \"${target.name}\"?") },
+            confirmButton = {
+                Button(
+                    onClick = { vm.deletePrinter(target.id); deleting = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = Crit)
+                ) { Text("Eliminar") }
+            },
+            dismissButton = {
+                Button(onClick = { deleting = null }, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+}
+
+private fun printerSubtitle(p: Printer): String = buildString {
+    append(if (p.type == "factura") "Facturas/reportes" else "Comandas")
+    if (p.stations.contains("Bebidas")) append(" · 🍸 Bar")
+    when (p.connType) {
+        "ip" -> append(" · 🌐 ${p.ip ?: "?"}:${p.port ?: 9100}")
+        "bluetooth" -> append(" · 📶 ${p.mac ?: "?"}")
+        "usb" -> append(" · 🔌 USB")
+    }
+}
+
+// Mismo formulario para "+ Agregar impresora" y para editar una existente (ver
+// printers-overlay → "+ Agregar impresora" en la web, que usa los mismos campos).
+@Composable
+private fun PrinterForm(
+    initial: Printer?,
+    onSave: (name: String, type: String, stations: List<String>, ip: String?, connType: String?, port: Long?, mac: String?) -> Unit,
+    onCancel: () -> Unit
+) {
+    var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
+    var type by remember(initial) { mutableStateOf(initial?.type ?: "comanda") }
+    var scope by remember(initial) { mutableStateOf(if (initial?.stations?.contains("Bebidas") == true) "bebidas" else "resto") }
+    var ip by remember(initial) { mutableStateOf(initial?.ip ?: "") }
+    var connType by remember(initial) { mutableStateOf(initial?.connType ?: "") }
+    var port by remember(initial) { mutableStateOf(initial?.port?.toString() ?: "") }
+    var mac by remember(initial) { mutableStateOf(initial?.mac ?: "") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column {
+        Text(
+            if (initial == null) "+ Agregar impresora" else "Editar impresora",
+            style = MaterialTheme.typography.titleSmall, color = Light
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = name, onValueChange = { name = it },
+            label = { Text("Nombre (ej: Cocina, Bar, Caja)") }, modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        ChipRow(
+            options = listOf("comanda" to "🍽️ Manda pedidos (comanda)", "factura" to "🧾 Imprime factura"),
+            selected = type, onSelect = { type = it }
+        )
+        if (type == "comanda") {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Solo las bebidas van al Bar; todo lo demás va a la Cocina.",
+                color = Muted, style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(4.dp))
+            ChipRow(
+                options = listOf("resto" to "🍽️ Cocina", "bebidas" to "🍹 Bar"),
+                selected = scope, onSelect = { scope = it }
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = ip, onValueChange = { ip = it },
+            label = { Text("IP de la impresora (opcional)") }, modifier = Modifier.fillMaxWidth()
+        )
+        Divider(Modifier.padding(vertical = 10.dp))
+        Text(
+            "Impresión automática (dentro de la app, sin esto sigue funcionando como antes con RawBT/PDF manual):",
+            color = Muted, style = MaterialTheme.typography.labelSmall
+        )
+        Spacer(Modifier.height(6.dp))
+        ChipRow(
+            options = listOf(
+                "" to "Sin conexión directa", "ip" to "🌐 Red / IP",
+                "bluetooth" to "📶 Bluetooth", "usb" to "🔌 USB"
+            ),
+            selected = connType, onSelect = { connType = it }
+        )
+        if (connType == "ip") {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = port, onValueChange = { port = it },
+                label = { Text("Puerto (por defecto 9100)") }, modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (connType == "bluetooth") {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = mac, onValueChange = { mac = it },
+                label = { Text("MAC Bluetooth (ej: 00:11:22:33:44:55)") }, modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (error != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    if (name.isBlank()) {
+                        error = "Escribe un nombre para la impresora."
+                    } else {
+                        onSave(
+                            name.trim(), type,
+                            if (type == "comanda" && scope == "bebidas") listOf("Bebidas") else emptyList(),
+                            ip.trim().ifBlank { null },
+                            connType.ifBlank { null },
+                            port.toLongOrNull(),
+                            mac.trim().ifBlank { null }
+                        )
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+            ) { Text(if (initial == null) "➕ Agregar" else "Guardar") }
+            Button(onClick = onCancel, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                Text("Cancelar")
+            }
+        }
+    }
+}
+
+// Fila de chips genérica (reemplaza los .method-chip de la web): usada por el formulario de
+// impresoras y, más abajo, por el de productos del menú.
+@Composable
+private fun ChipRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        options.forEach { (value, label) ->
+            FilterChip(
+                selected = value == selected,
+                onClick = { onSelect(value) },
+                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Accent, selectedLabelColor = Color.White,
+                    containerColor = Surface2, labelColor = Muted
+                )
+            )
         }
     }
 }

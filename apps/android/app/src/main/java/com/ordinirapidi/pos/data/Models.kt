@@ -153,7 +153,13 @@ data class Printer(
     val name: String = "",
     val type: String = "comanda", // comanda | factura
     val stations: List<String> = emptyList(), // ["Bebidas"] si es la de Bar; [] = Cocina/general
-    val ip: String? = null
+    val ip: String? = null,
+    // Igual que connType/port/mac en la web (ver printers-overlay → pr-new-conn-chips):
+    // impresión automática dentro de la app, aparte del registro solo-organizativo de
+    // arriba. null = "Sin conexión directa" (como hasta ahora, con RawBT/PDF manual).
+    val connType: String? = null, // "ip" | "bluetooth" | "usb" | null
+    val port: Long? = null,
+    val mac: String? = null
 )
 
 // ---------------- inventory ----------------

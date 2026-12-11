@@ -300,6 +300,96 @@ class FirestoreRepository {
             .update("stock", FieldValue.increment(quantity)).await()
     }
 
+    // ---------------- Impresoras (Config → Impresoras) ----------------
+    /** Igual que "pr-new-save-btn" en la web: registra una tickera física. connType null =
+     * "Sin conexión directa" (solo un registro organizativo, como hasta ahora). */
+    suspend fun addPrinter(
+        name: String,
+        type: String,
+        stations: List<String>,
+        ip: String?,
+        connType: String?,
+        port: Long?,
+        mac: String?
+    ) {
+        db.collection("printers").add(
+            mapOf(
+                "name" to name, "type" to type, "stations" to stations, "ip" to ip,
+                "connType" to connType,
+                "port" to (if (connType == "ip") (port ?: 9100L) else null),
+                "mac" to (if (connType == "bluetooth") mac else null),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    suspend fun updatePrinter(
+        id: String,
+        name: String,
+        type: String,
+        stations: List<String>,
+        ip: String?,
+        connType: String?,
+        port: Long?,
+        mac: String?
+    ) {
+        db.collection("printers").document(id).set(
+            mapOf(
+                "name" to name, "type" to type, "stations" to stations, "ip" to ip,
+                "connType" to connType,
+                "port" to (if (connType == "ip") (port ?: 9100L) else null),
+                "mac" to (if (connType == "bluetooth") mac else null)
+            ),
+            com.google.firebase.firestore.SetOptions.merge()
+        ).await()
+    }
+
+    suspend fun deletePrinter(id: String) {
+        db.collection("printers").document(id).delete().await()
+    }
+
+    // ---------------- Menú: productos y categorías (Mesas → pestaña Menú) ----------------
+    /** Igual que saveProduct() en la web: crea o actualiza (si se pasa id) un producto del
+     * menú. La receta (insumos) se deja para más adelante — acá solo nombre/categoría/
+     * estación/precio/descripción/foto, como el resto de "pulido visual". */
+    suspend fun saveMenuItem(
+        id: String?,
+        name: String,
+        category: String,
+        station: String,
+        price: Double,
+        description: String,
+        image: String?
+    ) {
+        val data = mapOf(
+            "name" to name, "category" to category, "station" to station,
+            "price" to price, "description" to description, "image" to image,
+            "isCombo" to false, "comboItems" to emptyList<Any>()
+        )
+        if (id.isNullOrBlank()) {
+            db.collection("menu").add(data).await()
+        } else {
+            db.collection("menu").document(id).set(data, com.google.firebase.firestore.SetOptions.merge()).await()
+        }
+    }
+
+    suspend fun deleteMenuItem(id: String) {
+        db.collection("menu").document(id).delete().await()
+    }
+
+    /** Igual que deleteCategory() en la web: antes de borrar la categoría, mueve sus
+     * productos a moveTarget (o los deja sin categoría "" si no se da ninguna). */
+    suspend fun deleteCategory(category: String, moveTarget: String?) {
+        val snap = db.collection("menu").whereEqualTo("category", category).get().await()
+        if (!snap.isEmpty) {
+            val batch = db.batch()
+            snap.documents.forEach { doc ->
+                batch.update(doc.reference, "category", moveTarget ?: "")
+            }
+            batch.commit().await()
+        }
+    }
+
     // ---------------- Ventas / Reportes (Config → Ventas, Reportes) ----------------
     /** Pagos entre dos fechas (ambas inclusive), para el resumen de Ventas y el Corte Z del
      * día. Trae todo y filtra/suma en el cliente, igual de simple que lo que hace la web con
