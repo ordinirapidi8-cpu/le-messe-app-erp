@@ -38,7 +38,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -54,7 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.ImageUtil
@@ -240,39 +242,29 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                 onSelect = { selectedCategory = it }
             )
             Spacer(Modifier.height(10.dp))
-            LazyColumn(Modifier.weight(1f)) {
-                items(menu.filter { it.category == activeCategory }) { item: MenuItem ->
-                    ListItem(
-                        leadingContent = {
-                            ProductImage(
-                                image = item.image,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                            )
+            // Igual que .menu-grid/.menu-card en la web: tarjetas con foto, precio (+ Bs),
+            // selector de categoría y Editar/Borrar para admin — antes acá había una lista
+            // simple de filas con solo ✏️/🗑️ chiquitos, que no se parecía a la WebView.
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 118.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(menu.filter { it.category == activeCategory }, key = { it.id }) { item: MenuItem ->
+                    ProductCard(
+                        item = item,
+                        isAdmin = isAdmin,
+                        bcvRate = bcvRate,
+                        categories = categories,
+                        onAdd = { vm.addItem(item) },
+                        onPhotoPicked = { dataUrl -> vm.updateMenuItemImage(item.id, dataUrl) },
+                        onMoveCategory = { newCat ->
+                            vm.saveMenuItem(item.id, item.name, newCat, item.station, item.price, item.description, item.image)
                         },
-                        headlineContent = { Text(item.name) },
-                        supportingContent = { Text(money(item.price)) },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (isAdmin) {
-                                    Text(
-                                        "✏️",
-                                        modifier = Modifier.clickable { editingProduct = item; showProductForm = true }.padding(6.dp)
-                                    )
-                                    Text(
-                                        "🗑️", color = Crit,
-                                        modifier = Modifier.clickable { deletingProduct = item }.padding(6.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                }
-                                FilledIconButton(onClick = { vm.addItem(item) }) {
-                                    Icon(Icons.Filled.Add, contentDescription = "Agregar")
-                                }
-                            }
-                        }
+                        onEdit = { editingProduct = item; showProductForm = true },
+                        onDelete = { deletingProduct = item }
                     )
-                    Divider()
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -382,6 +374,157 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                 }
             }
         )
+    }
+}
+
+// Igual que .menu-card/.menu-card-admin en la web: alto fijo, foto arriba (con 📷/🗑️ propios
+// para admin, aparte del formulario de edición), nombre/descripción recortados a 2 líneas,
+// precio + "≈ Bs", y para admin un selector para mover de categoría + Editar/Borrar.
+@Composable
+private fun ProductCard(
+    item: MenuItem,
+    isAdmin: Boolean,
+    bcvRate: Double?,
+    categories: List<String>,
+    onAdd: () -> Unit,
+    onPhotoPicked: (String?) -> Unit,
+    onMoveCategory: (String) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val dataUrl = withContext(Dispatchers.IO) {
+                    runCatching { ImageUtil.compressToDataUrl(context, uri) }.getOrNull()
+                }
+                if (dataUrl != null) onPhotoPicked(dataUrl)
+            }
+        }
+    }
+    var catMenuExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier
+            .height(if (isAdmin) 268.dp else 216.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Surface)
+            .border(1.dp, Border, RoundedCornerShape(14.dp))
+            .clickable { onAdd() }
+    ) {
+        Box(Modifier.fillMaxWidth().height(100.dp)) {
+            ProductImage(image = item.image, modifier = Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Accent),
+                contentAlignment = Alignment.Center
+            ) { Text("+", color = Color.White, fontWeight = FontWeight.Bold) }
+            if (isAdmin) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Surface2)
+                        .clickable { photoLauncher.launch("image/*") },
+                    contentAlignment = Alignment.Center
+                ) { Text("📷", fontSize = 13.sp) }
+                if (!item.image.isNullOrBlank()) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Crit)
+                            .clickable { onPhotoPicked(null) },
+                        contentAlignment = Alignment.Center
+                    ) { Text("🗑️", fontSize = 13.sp, color = Color.White) }
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
+            Text(
+                item.name,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (item.description.isNotBlank()) {
+                Text(
+                    item.description,
+                    color = Muted,
+                    fontSize = 10.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
+            Text(
+                money(item.price),
+                color = Accent,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            bsSubline(item.price, bcvRate)?.let { bs ->
+                Text(bs, color = Muted, fontSize = 10.sp)
+            }
+            if (isAdmin) {
+                Spacer(Modifier.height(6.dp))
+                Box {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Surface2)
+                            .border(1.dp, Border, RoundedCornerShape(6.dp))
+                            .clickable { catMenuExpanded = true }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Text(item.category, color = Light, fontSize = 10.5.sp)
+                    }
+                    DropdownMenu(expanded = catMenuExpanded, onDismissRequest = { catMenuExpanded = false }) {
+                        categories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat) },
+                                onClick = { catMenuExpanded = false; onMoveCategory(cat) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Surface2)
+                            .border(1.dp, Border, RoundedCornerShape(6.dp))
+                            .clickable { onEdit() }
+                            .padding(vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("✏️ Editar", color = Light, fontSize = 10.5.sp) }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Crit)
+                            .clickable { onDelete() }
+                            .padding(vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("🗑️ Borrar", color = Color.White, fontSize = 10.5.sp) }
+                }
+            }
+        }
     }
 }
 

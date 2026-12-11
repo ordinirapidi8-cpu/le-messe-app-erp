@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -38,9 +39,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.FirestoreRepository
@@ -93,32 +97,91 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
         firstWeight = 1f,
         secondWeight = 1.5f,
         first = {
-            Text("Cuentas por cobrar", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(10.dp))
-            LazyColumn {
-                items(cuentas, key = { it.id }) { table ->
-                    val isSel = table.id == selected
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSel) AccentSoft else Surface2)
-                            .border(1.dp, if (isSel) Accent else Border, RoundedCornerShape(10.dp))
-                            .clickable { vm.select(table.id) }
-                            .padding(12.dp)
-                    ) {
-                        Text(table.label, style = MaterialTheme.typography.titleSmall)
-                        Text(table.status, style = MaterialTheme.typography.bodySmall, color = Muted)
+            // Igual que .cuentas-col en la web: tarjeta propia (fondo Surface, borde,
+            // esquinas redondeadas), con el título "💳 Cuentas por cobrar" + contador en
+            // píldora, y el mensaje de lista vacía (antes esta columna no tenía tarjeta ni
+            // mensaje: quedaba un título suelto sobre el fondo negro).
+            Column(
+                Modifier
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Surface)
+                    .border(1.dp, Border, RoundedCornerShape(16.dp))
+                    .padding(16.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("💳 Cuentas por cobrar", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${cuentas.size}",
+                        color = Muted,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Surface2)
+                            .padding(horizontal = 9.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Divider(color = Border)
+                Spacer(Modifier.height(10.dp))
+                if (cuentas.isEmpty()) {
+                    Text(
+                        "Ninguna mesa tiene cuenta abierta todavía.",
+                        color = Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    LazyColumn(Modifier.weight(1f)) {
+                        items(cuentas, key = { it.id }) { table ->
+                            val isSel = table.id == selected
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSel) AccentSoft else Surface2)
+                                    .border(1.dp, if (isSel) Accent else Border, RoundedCornerShape(10.dp))
+                                    .clickable { vm.select(table.id) }
+                                    .padding(12.dp)
+                            ) {
+                                Text(table.label, style = MaterialTheme.typography.titleSmall)
+                                Text(table.status, style = MaterialTheme.typography.bodySmall, color = Muted)
+                            }
+                        }
                     }
                 }
             }
         },
         second = {
+            // Igual que .detalle-col en la web: misma tarjeta (fondo Surface, borde,
+            // esquinas redondeadas) envolviendo los 3 estados posibles (nada seleccionado,
+            // pagado, cuenta abierta).
+            Column(
+                Modifier
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Surface)
+                    .border(1.dp, Border, RoundedCornerShape(16.dp))
+                    .padding(18.dp)
+            ) {
             when {
                 selected == null -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Selecciona una cuenta", color = Muted)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("🧾", fontSize = 40.sp, modifier = Modifier.alpha(0.6f))
+                            Text("Selecciona una cuenta", color = Muted)
+                            Text(
+                                "Elige una mesa de la lista para ver su factura y registrar el cobro.",
+                                color = Muted,
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.widthIn(max = 220.dp)
+                            )
+                        }
                     }
                 }
                 paid -> {
@@ -172,6 +235,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                         Text("Cobrar ${money(total)}")
                     }
                 }
+            }
             }
         }
     )

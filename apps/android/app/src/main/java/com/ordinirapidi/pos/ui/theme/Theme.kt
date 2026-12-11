@@ -28,6 +28,10 @@ val Teal = Color(0xFF2F8F86)
 val Border = Color(0xFF3A2F25)
 val Muted = Color(0xFFA79C8D)
 
+// Igual que #logout-btn { color: #FF8A73 } en la web: un coral propio, distinto de Crit
+// (#C94A3B, que es para errores/borrar), usado solo para el botón "Cerrar sesión".
+val LogoutRed = Color(0xFFFF8A73)
+
 // Colores de la mesa "recién abierta" (.table-cell.t-fresh en la web), aparte de la
 // paleta general porque son propios de esa única clase.
 val TableFresh = Color(0xFF171A22)

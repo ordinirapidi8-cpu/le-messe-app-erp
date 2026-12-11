@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Kitchen
 import androidx.compose.material.icons.filled.LocalBar
 import androidx.compose.material.icons.filled.PointOfSale
@@ -15,7 +14,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TableRestaurant
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -35,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -55,6 +54,7 @@ import com.ordinirapidi.pos.ui.config.ConfigScreen
 import com.ordinirapidi.pos.ui.login.LoginScreen
 import com.ordinirapidi.pos.ui.mesas.MesasScreen
 import com.ordinirapidi.pos.ui.theme.Accent
+import com.ordinirapidi.pos.ui.theme.LogoutRed
 import com.ordinirapidi.pos.ui.theme.Muted
 import kotlinx.coroutines.delay
 
@@ -196,13 +196,31 @@ private fun AuthenticatedNav(repo: FirestoreRepository, currentStaff: StaffMembe
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(currentStaff.name.ifBlank { currentStaff.email }) },
+                // Igual que #topbar en la web: nombre del restaurante arriba (grande), y
+                // debajo "nombre del personal · rol" en chico (ver staff-who en docs/index.html),
+                // no el nombre del empleado como título — antes esta barra mostraba solo
+                // currentStaff.name, que es justo lo que hacía ver la app nativa "distinta" a
+                // la WebView aunque el resto de la pantalla ya coincidiera.
+                title = {
+                    Column {
+                        Text(
+                            config?.name?.takeIf { it.isNotBlank() } ?: "Restaurant ERP",
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            "${currentStaff.name.ifBlank { currentStaff.email }} · ${currentStaff.role ?: ""}",
+                            color = Muted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                },
                 actions = {
-                    IconButton(onClick = {
+                    TextButton(onClick = {
                         repo.signOut()
                         onSignOut()
                     }) {
-                        Icon(Icons.Filled.ExitToApp, contentDescription = "Cerrar sesión")
+                        Text("Cerrar sesión", color = LogoutRed, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             )
