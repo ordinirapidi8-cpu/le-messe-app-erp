@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.Order
+import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
 import com.ordinirapidi.pos.data.manualBcvRate
@@ -57,6 +58,18 @@ class CajaViewModel : ViewModel() {
             _lastPaymentId.value = id
             _paid.value = true
         }
+    }
+
+    /** Igual que "cajaOrder = {...cajaOrder, items: remainingItems}" en la web, justo después
+     * de confirmSplitBillPayment: la cuenta sigue abierta en la misma mesa con lo que falte
+     * por cobrar (si queda algo). El comprobante "(parte)" ya lo arma y muestra el propio
+     * SplitBillDialog (ver onCharged en CajaScreen) — acá solo se refleja el pedido recortado
+     * para que la cuenta abierta (lista de ítems/Subtotal/Total) quede al día. "paid" (la
+     * pantalla de "Pago registrado") no se toca acá a propósito: si no queda nada por cobrar,
+     * CajaScreen decide ir a "Nueva cuenta" recién cuando el usuario cierra el comprobante,
+     * no antes — ver splitBillFullyPaid en CajaScreen. */
+    fun applySplitBillCharge(remainingItems: List<OrderLine>) {
+        _order.value = _order.value?.copy(items = remainingItems, status = if (remainingItems.isEmpty()) "cerrado" else "enviado")
     }
 
     fun reset() {

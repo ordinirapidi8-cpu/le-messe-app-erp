@@ -266,9 +266,10 @@ class FirestoreRepository {
         db.collection("kitchenTickets").document(ticketId).update("status", nextStatus).await()
     }
 
-    /** Registra el cobro (dividir cuenta por ítems queda para después — ver Fase 2) y libera
-     * la mesa. "splitPayments" es igual que paymentData.splitPayments en la web: una lista
-     * de {method, currency, amount, usdEquivalent} cuando se cobró con Pago mixto. */
+    /** Registra el cobro y libera la mesa. "splitPayments" es igual que
+     * paymentData.splitPayments en la web: una lista de {method, currency, amount,
+     * usdEquivalent} cuando se cobró con Pago mixto. (Dividir cuenta por ítems, cuando varios
+     * comensales de una misma mesa pagan cada uno lo suyo, es recordSplitBillPayment, abajo.) */
     suspend fun recordPayment(
         tableId: String,
         tableLabel: String,
@@ -292,6 +293,40 @@ class FirestoreRepository {
             .set(mapOf("tableId" to tableId, "items" to emptyList<OrderLine>(), "status" to "cerrado"))
             .await()
         db.collection("tables").document(tableId).update(mapOf("status" to "libre", "openedAt" to null)).await()
+        return paymentRef.id
+    }
+
+    /** Dividir cuenta: cuando varios comensales en una misma mesa quieren pagar cada uno lo
+     * suyo. Igual que confirmSplitBillPayment() en la web: solo se cobran los ítems marcados
+     * (selectedItems) — el resto de la cuenta (remainingItems) sigue abierto en la mesa para
+     * cobrarlo después (a la misma persona o a otra). Solo se libera la mesa si no queda nada
+     * por cobrar; si queda algo, el pedido se deja en "enviado" con lo que falta. */
+    suspend fun recordSplitBillPayment(
+        tableId: String,
+        tableLabel: String,
+        selectedItems: List<OrderLine>,
+        remainingItems: List<OrderLine>,
+        subtotal: Double,
+        tax: Double,
+        amount: Double,
+        method: String,
+        bcvRate: Double?,
+        splitPayments: List<Map<String, Any>>? = null
+    ): String {
+        val paymentData = mutableMapOf<String, Any?>(
+            "tableId" to tableId, "tableLabel" to tableLabel, "items" to selectedItems,
+            "subtotal" to subtotal, "tax" to tax, "amount" to amount, "method" to method,
+            "bcvRate" to bcvRate, "splitBill" to true,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        if (splitPayments != null) paymentData["splitPayments"] = splitPayments
+        val paymentRef = db.collection("payments").add(paymentData).await()
+        db.collection("orders").document(tableId)
+            .set(mapOf("tableId" to tableId, "items" to remainingItems, "status" to if (remainingItems.isEmpty()) "cerrado" else "enviado"))
+            .await()
+        if (remainingItems.isEmpty()) {
+            db.collection("tables").document(tableId).update(mapOf("status" to "libre", "openedAt" to null)).await()
+        }
         return paymentRef.id
     }
 

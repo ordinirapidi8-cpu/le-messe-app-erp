@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -313,6 +314,18 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
     var showQuickSale by remember { mutableStateOf(false) }
     var splitMode by remember { mutableStateOf(false) }
     var splitLines by remember { mutableStateOf(listOf<SplitPayLine>()) }
+    // Igual que split-bill-overlay en la web: el modal de "Dividir cuenta" (cobro individual
+    // por comensal). splitBillFullyPaid marca si el cobro que se acaba de hacer ahí dejó la
+    // cuenta en $0 (sin ítems pendientes) — si es así, al cerrar el comprobante se va a
+    // "Nueva cuenta" en vez de quedarse en la misma cuenta ya recortada (ver FacturaDialog
+    // más abajo). No se reutiliza "paid" para esto: "paid" sigue significando solo "se cobró
+    // TODA la cuenta de una vez por el botón Cobrar normal" (ver LaunchedEffect(paid) abajo),
+    // que arma su propio comprobante leyendo order/method/splitLines — si Dividir cuenta
+    // también pusiera paid=true, ese efecto se dispararía solo y pisaría el comprobante
+    // "(parte)" que ya armó y mostró SplitBillDialog, con una factura vacía (el pedido ya
+    // quedó recortado a remainingItems=[] en ese momento).
+    var showSplitBill by remember { mutableStateOf(false) }
+    var splitBillFullyPaid by remember { mutableStateOf(false) }
     // La factura/comprobante que se muestra (e intenta imprimir sola) apenas se cobra una
     // cuenta o una Venta directa — ver FacturaDialog más abajo. Antes de esto, cobrar no
     // mostraba ni imprimía ningún comprobante, ni acá ni en Venta directa.
@@ -324,6 +337,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
         method = METHODS.first()
         splitMode = false
         splitLines = emptyList()
+        showSplitBill = false
     }
 
     val cuentas = tables.filter { it.status != "libre" }
@@ -491,6 +505,18 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
                     ) {
                     Text("Cuenta: $selected", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
+                    // Igual que split-bill-open-btn en la web: solo tiene sentido dividir la
+                    // cuenta si hay más de un ítem (con uno solo no hay nada que repartir).
+                    if ((order?.items?.size ?: 0) > 1) {
+                        Button(
+                            onClick = { showSplitBill = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                        ) {
+                            Text("🧾 Dividir cuenta")
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
                     // Lista de ítems sin Lazy/weight: ya está dentro de un Column con scroll
                     // propio arriba, y la cantidad de líneas de una cuenta es chica (no hace
                     // falta virtualización); un LazyColumn con weight(1f) acá exigiría un alto
@@ -605,16 +631,38 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
         )
     }
 
+    if (showSplitBill && selected != null) {
+        SplitBillDialog(
+            tableId = selected!!,
+            tableLabel = tables.find { it.id == selected }?.label ?: selected!!,
+            items = order?.items ?: emptyList(),
+            taxRate = taxRate,
+            bcvRate = bcvRate,
+            cashierName = cashierName,
+            onDismiss = { showSplitBill = false },
+            onCharged = { data, remainingItems ->
+                vm.applySplitBillCharge(remainingItems)
+                splitBillFullyPaid = remainingItems.isEmpty()
+                factura = data
+                showSplitBill = false
+            }
+        )
+    }
+
     // Comprobante de la cuenta recién cobrada (mesa) o de la Venta directa recién cobrada —
-    // se arma apenas se cobra (ver LaunchedEffect(paid) de arriba y onCharged de QuickSale) e
-    // intenta imprimirse sola en la tickera de tipo "factura" configurada, si hay una.
+    // se arma apenas se cobra (ver LaunchedEffect(paid) de arriba, onCharged de QuickSale y
+    // onCharged de SplitBillDialog) e intenta imprimirse sola en la tickera de tipo "factura"
+    // configurada, si hay una.
     factura?.let { data ->
         FacturaDialog(
             data = data,
             config = config,
             onClose = {
                 factura = null
-                if (paid) vm.reset()
+                if (paid || splitBillFullyPaid) {
+                    splitBillFullyPaid = false
+                    vm.reset()
+                }
             }
         )
     }
@@ -858,6 +906,182 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                     }
                 }
             )
+        }
+    }
+}
+
+/**
+ * Igual que openSplitBillModal()/renderSplitBillModal()/confirmSplitBillPayment() en la web:
+ * "Dividir cuenta" — varias personas en una misma mesa, cada una paga solo lo suyo. Se marcan
+ * los ítems que corresponden a esa persona (checkbox por línea) y se cobra solo esa parte; el
+ * resto de la cuenta (remainingItems) sigue abierto en la mesa para cobrarlo después, a la
+ * misma persona o a otra — no hace falta volver a enviar nada a cocina, ya está servido.
+ */
+@Composable
+private fun SplitBillDialog(
+    tableId: String,
+    tableLabel: String,
+    items: List<OrderLine>,
+    taxRate: Double,
+    bcvRate: Double?,
+    cashierName: String,
+    onDismiss: () -> Unit,
+    onCharged: (FacturaData, remainingItems: List<OrderLine>) -> Unit
+) {
+    val repo = remember { FirestoreRepository() }
+    val scope = rememberCoroutineScope()
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var method by remember { mutableStateOf(METHODS.first()) }
+    var splitMode by remember { mutableStateOf(false) }
+    var splitLines by remember { mutableStateOf(listOf<SplitPayLine>()) }
+    var charging by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val selItems = items.filter { it.lineId in selectedIds }
+    val subtotal = selItems.sumOf { it.qty * it.price }
+    val tax = subtotal * taxRate
+    val total = subtotal + tax
+
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Surface)
+                .padding(16.dp)
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("🧾 Dividir cuenta", style = MaterialTheme.typography.titleMedium, color = Light)
+                Text("Mesa: $tableLabel", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                // Igual que .split-bill-item-row en la web: un checkbox por línea del pedido,
+                // sin Lazy (la cantidad de líneas de una cuenta es chica).
+                items.forEach { line ->
+                    val checked = line.lineId in selectedIds
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedIds = if (checked) selectedIds - line.lineId else selectedIds + line.lineId
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = checked, onCheckedChange = {
+                            selectedIds = if (checked) selectedIds - line.lineId else selectedIds + line.lineId
+                        })
+                        Text(
+                            "${line.qty}× ${line.name}",
+                            color = Light,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(money(line.qty * line.price), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Divider(Modifier.padding(vertical = 8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Subtotal", color = Muted); Text(money(subtotal), color = Light)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("IVA (${pct(taxRate)}%)", color = Muted); Text(money(tax), color = Light)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Total a cobrar", style = MaterialTheme.typography.titleSmall, color = Light)
+                    Text(money(total), style = MaterialTheme.typography.titleSmall, color = Accent)
+                }
+                bsSubline(total, bcvRate)?.let { bs ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Text(bs, color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Método de pago", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = {
+                        splitMode = !splitMode
+                        if (splitMode && splitLines.isEmpty()) splitLines = listOf(newSplitLine(bcvRate))
+                    }) {
+                        Text(
+                            if (splitMode) "Un solo método" else "➗ Pago mixto",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                if (splitMode) {
+                    SplitPaymentEditor(
+                        lines = splitLines,
+                        bcvRate = bcvRate,
+                        total = total,
+                        onChange = { splitLines = it }
+                    )
+                } else {
+                    PaymentMethodGrid(method) { method = it }
+                }
+                if (error != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(10.dp))
+                val canCharge = selItems.isNotEmpty() && !charging &&
+                    (!splitMode || kotlin.math.abs(splitLinesTotalUSD(splitLines, bcvRate) - total) < 0.01)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = canCharge,
+                        onClick = {
+                            charging = true; error = null
+                            val chargeMethod = if (splitMode) {
+                                splitMethodSummary(splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 })
+                            } else method
+                            val payload = if (splitMode) splitPaymentsPayload(splitLines, bcvRate) else null
+                            val selSnapshot = selItems
+                            val remainingItems = items.filter { it.lineId !in selectedIds }
+                            val breakdown = if (splitMode) {
+                                splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 }.map {
+                                    it.method to (if (it.currency == "Bs") "Bs ${formatBs((it.amount.toDoubleOrNull() ?: 0.0))}" else money(it.amount.toDoubleOrNull() ?: 0.0))
+                                }
+                            } else emptyList()
+                            scope.launch {
+                                try {
+                                    val paymentId = repo.recordSplitBillPayment(
+                                        tableId, tableLabel, selSnapshot, remainingItems,
+                                        subtotal, tax, total, chargeMethod, bcvRate, payload
+                                    )
+                                    // Igual que "(invoice.tableLabel = `${tableLabel} (parte)`)" en
+                                    // confirmSplitBillPayment: el comprobante deja claro que es solo
+                                    // una parte de la cuenta de esa mesa, no la cuenta completa.
+                                    onCharged(
+                                        FacturaData(
+                                            invoiceNo = "F-" + paymentId.takeLast(6).uppercase(),
+                                            tableLabel = "$tableLabel (parte)",
+                                            items = selSnapshot,
+                                            subtotal = subtotal, tax = tax, total = total,
+                                            method = chargeMethod, bcvRate = bcvRate,
+                                            cashier = cashierName,
+                                            splitBreakdown = breakdown
+                                        ),
+                                        remainingItems
+                                    )
+                                } catch (e: Exception) {
+                                    error = "No se pudo cobrar: ${e.message}"
+                                } finally {
+                                    charging = false
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                    ) { Text(if (charging) "Cobrando…" else "Cobrar ${money(total)}") }
+                    Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                        Text("Cancelar")
+                    }
+                }
+            }
         }
     }
 }
