@@ -1544,35 +1544,86 @@ function callAndroidPrinter(method, args) {
     bridge[method](requestId, ...args);
   });
 }
+// ---------------- Puente de impresión local (PC con el sitio en el navegador) ----------------
+// Un navegador no puede abrir un socket TCP crudo contra una impresora de red (no existe esa
+// API en la Web). print-bridge/server.js es un servidor chiquito que corre en la MISMA PC
+// Windows, escucha solo en 127.0.0.1 y sí puede abrir ese socket. Si está corriendo, esta
+// página le pide "imprimí esto" por fetch a localhost; si no está corriendo (o no existe),
+// el fetch falla rápido (timeout corto) y el llamador sigue con el botón manual de siempre.
+const PRINT_BRIDGE_URL = "http://127.0.0.1:9123";
+let printBridgeOnline = null; // null = sin chequear todavía, true/false = último resultado conocido
+async function checkPrintBridge() {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 1200);
+    const res = await fetch(`${PRINT_BRIDGE_URL}/ping`, { signal: ctrl.signal });
+    clearTimeout(t);
+    printBridgeOnline = res.ok;
+  } catch (e) {
+    printBridgeOnline = false;
+  }
+  return printBridgeOnline;
+}
+async function tryPrintBridge(ip, port, text) {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const res = await fetch(`${PRINT_BRIDGE_URL}/print`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip, port, text, cut: true })
+    });
+    clearTimeout(t);
+    const data = await res.json().catch(() => ({}));
+    printBridgeOnline = true;
+    return !!data.ok;
+  } catch (e) {
+    printBridgeOnline = false;
+    return false;
+  }
+}
 /**
- * Intenta imprimir automático por el puente nativo según cómo esté configurada la
- * impresora (printerDoc.connType: "ip" | "bluetooth" | "usb"). Devuelve true si se mandó
- * a imprimir (sin esperar confirmación física del papel, solo que el envío no falló);
- * false si no aplica (sin puente nativo, o impresora sin connType configurado) o si falló
- * — en ambos casos el que llama debe seguir ofreciendo el botón manual como respaldo.
+ * Intenta imprimir automático según cómo esté configurada la impresora (printerDoc.connType:
+ * "ip" | "bluetooth" | "usb"), por el puente nativo (app Android, window.AndroidPrinter) o,
+ * si eso no existe, por el puente local de PC (print-bridge, solo sirve para "ip"). Devuelve
+ * true si se mandó a imprimir (sin esperar confirmación física del papel, solo que el envío
+ * no falló); false si no aplica o si falló — en ambos casos el que llama debe seguir
+ * ofreciendo el botón manual como respaldo.
  */
 async function tryAutoPrint(printerDoc, text) {
-  if (!window.AndroidPrinter || !printerDoc) return false;
+  if (!printerDoc) return false;
   // Compatibilidad con impresoras ya registradas antes de este cambio: si tienen IP
   // cargada pero no connType (campo nuevo), se asume "ip" — así no hay que reconfigurar
-  // nada para que empiecen a imprimir solas dentro de la app Android.
+  // nada para que empiecen a imprimir solas.
   const connType = printerDoc.connType || (printerDoc.ip ? "ip" : null);
   if (!connType) return false;
-  try {
-    if (connType === "ip" && printerDoc.ip) {
-      await callAndroidPrinter("printNetwork", [printerDoc.ip, Number(printerDoc.port) || 9100, text, true]);
-      return true;
+  if (window.AndroidPrinter) {
+    try {
+      if (connType === "ip" && printerDoc.ip) {
+        await callAndroidPrinter("printNetwork", [printerDoc.ip, Number(printerDoc.port) || 9100, text, true]);
+        return true;
+      }
+      if (connType === "bluetooth" && printerDoc.mac) {
+        await callAndroidPrinter("printBluetooth", [printerDoc.mac, text, true]);
+        return true;
+      }
+      if (connType === "usb") {
+        await callAndroidPrinter("printUsb", [text, true]);
+        return true;
+      }
+    } catch (e) {
+      console.error("Impresión automática (Android) falló, queda el botón manual como respaldo:", e);
     }
-    if (connType === "bluetooth" && printerDoc.mac) {
-      await callAndroidPrinter("printBluetooth", [printerDoc.mac, text, true]);
-      return true;
+    return false;
+  }
+  // Sin puente Android: solo "ip" tiene salida posible en PC, vía print-bridge local.
+  if (connType === "ip" && printerDoc.ip) {
+    const printed = await tryPrintBridge(printerDoc.ip, Number(printerDoc.port) || 9100, text);
+    if (!printed) {
+      console.error("Impresión automática (puente local) falló o el puente no está corriendo; queda el botón manual como respaldo.");
     }
-    if (connType === "usb") {
-      await callAndroidPrinter("printUsb", [text, true]);
-      return true;
-    }
-  } catch (e) {
-    console.error("Impresión automática falló, queda el botón manual como respaldo:", e);
+    return printed;
   }
   return false;
 }
@@ -3457,7 +3508,8 @@ function renderPrintersManageList() {
         <button type="button" class="cat-manage-icon-btn pr-save-ip" title="Guardar IP">💾</button>
       </div>
       ${p.type === "comanda" ? `<div class="methods-grid pr-scope-chips" style="margin:8px 0 0;">${scopeChipsHtml(p.stations)}</div>` : ""}
-      <div class="hint" style="margin:8px 0 2px;">Impresión automática (app Android):</div>
+      <div class="hint" style="margin:8px 0 2px;">Impresión automática (app Android, o PC con el puente local — ver print-bridge/README.md):</div>
+      ${(!window.AndroidPrinter && (p.connType || p.ip)) ? `<div class="pr-bridge-status hint" style="margin:0 0 6px;">Puente local (PC): verificando…</div>` : ""}
       <div class="methods-grid pr-conn-chips" style="margin-bottom:4px;">
         <div class="method-chip${!p.connType ? " active" : ""}" data-conn="">Ninguna</div>
         <div class="method-chip${p.connType === "ip" ? " active" : ""}" data-conn="ip">🌐 Red/IP</div>
@@ -3521,6 +3573,18 @@ function renderPrintersManageList() {
     });
     listEl.appendChild(row);
   });
+  // El puente local solo tiene sentido en PC (navegador); en la app Android no se muestra
+  // (ver más arriba, condición !window.AndroidPrinter al armar el HTML de cada fila).
+  if (!window.AndroidPrinter && listEl.querySelector(".pr-bridge-status")) {
+    checkPrintBridge().then((online) => {
+      listEl.querySelectorAll(".pr-bridge-status").forEach((el) => {
+        el.textContent = online
+          ? "🟢 Puente local (PC) activo — imprime directo al tocar \"Hacer pedido\"."
+          : "🔴 Puente local (PC) no detectado — abrí print-bridge/start-bridge.bat en esta PC (ver print-bridge/README.md). Mientras tanto, usá el botón manual.";
+        el.style.color = online ? "var(--ok)" : "var(--warn, #c77)";
+      });
+    });
+  }
 }
 
 let prNewType = "comanda";
