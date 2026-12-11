@@ -1,5 +1,6 @@
 package com.ordinirapidi.pos.ui.mesas
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,9 +11,13 @@ import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
+import com.ordinirapidi.pos.print.buildComandaText
+import com.ordinirapidi.pos.print.groupOrderForPrinters
+import com.ordinirapidi.pos.print.tryAutoPrintComanda
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -115,13 +120,30 @@ class MesasViewModel : ViewModel() {
         _draftOrders.value = current
     }
 
-    fun sendToKitchen(tableLabel: String) {
+    /** [context] solo hace falta para la impresión Bluetooth (verifica el permiso
+     * BLUETOOTH_CONNECT); se guarda el applicationContext, nunca el de la Activity, porque
+     * la impresión sigue corriendo en viewModelScope después de que se vuelva a la pantalla. */
+    fun sendToKitchen(tableLabel: String, context: Context) {
         val lines = _draftOrders.value[selectedTableId].orEmpty()
         if (lines.isEmpty()) return
         val menuByName = menu.value.associateBy { it.name }
         val tableId = selectedTableId
+        val appContext = context.applicationContext
         viewModelScope.launch {
             repo.sendOrderToKitchen(tableId, tableLabel, lines, menuByName)
+            // Igual que send-kitchen-btn en la web: apenas se envía el pedido, se imprime la
+            // comanda directo en la tickera de Cocina y/o Bar que corresponda, sin que nadie
+            // tenga que tocar nada — comida y bebidas preparadas van a Cocina, refrescos/
+            // cervezas/licores (station "Bebidas") van al Bar. Si una tickera no tiene
+            // conexión directa configurada (o falla), el pedido ya quedó en kitchenTickets
+            // de todas formas: un fallo de impresión nunca bloquea el envío del pedido.
+            val printers = repo.printers().first()
+            val groups = groupOrderForPrinters(lines, menuByName, printers)
+            groups.forEach { group ->
+                if (group.printer != null) {
+                    tryAutoPrintComanda(appContext, group.printer, buildComandaText(tableLabel, group.items))
+                }
+            }
         }
         val current = _draftOrders.value.toMutableMap()
         current[tableId] = emptyList()

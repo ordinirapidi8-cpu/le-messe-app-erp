@@ -1,0 +1,183 @@
+package com.ordinirapidi.pos.print
+
+import android.bluetooth.BluetoothAdapter
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import com.ordinirapidi.pos.data.MenuItem
+import com.ordinirapidi.pos.data.OrderLine
+import com.ordinirapidi.pos.data.Printer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+/** Un ítem ya "aplanado" (combos explotados en sus componentes), igual que el array `flat`
+ * de groupOrderForPrinters() en docs/index.html. */
+data class ComandaItem(val qty: Long, val name: String, val station: String, val note: String)
+
+/** Un grupo de ítems que le corresponde a una tickera (groupName/printer null = sin ninguna
+ * tickera de tipo "comanda" registrada todavía — la comanda igual queda en kitchenTickets). */
+data class ComandaGroup(val groupName: String?, val printer: Printer?, val items: List<ComandaItem>)
+
+/**
+ * Reparte los ítems de un pedido (combos incluidos, cada componente por separado) entre la
+ * tickera de Bar y la de Cocina — misma regla fija que groupOrderForPrinters() en
+ * docs/index.html: solo las bebidas (station == "Bebidas") van a una impresora cuyo
+ * `stations` incluya "Bebidas"; todo lo demás va a una impresora de tipo "comanda" que NO
+ * tenga "Bebidas" en sus stations. Sin ninguna impresora de tipo "comanda" registrada, todo
+ * queda en un solo grupo sin impresora (no se intenta imprimir, pero la comanda ya se guardó
+ * en kitchenTickets para los tableros de Cocina/Bar).
+ */
+fun groupOrderForPrinters(
+    lines: List<OrderLine>,
+    menuByName: Map<String, MenuItem>,
+    printers: List<Printer>
+): List<ComandaGroup> {
+    val flat = mutableListOf<ComandaItem>()
+    lines.forEach { line ->
+        val menuItem = menuByName[line.name]
+        if (menuItem != null && menuItem.isCombo && menuItem.comboItems.isNotEmpty()) {
+            menuItem.comboItems.forEach { ci ->
+                flat.add(
+                    ComandaItem(
+                        qty = line.qty * (if (ci.qty > 0) ci.qty else 1),
+                        name = ci.name,
+                        station = ci.station.ifEmpty { "Parrilla" },
+                        note = "Parte del combo: ${line.name}"
+                    )
+                )
+            }
+        } else {
+            flat.add(
+                ComandaItem(
+                    qty = line.qty,
+                    name = line.name,
+                    station = menuItem?.station?.ifEmpty { "Parrilla" } ?: "Parrilla",
+                    note = line.description
+                )
+            )
+        }
+    }
+
+    val comandaPrinters = printers.filter { it.type == "comanda" }
+    if (comandaPrinters.isEmpty()) {
+        return listOf(ComandaGroup(null, null, flat))
+    }
+
+    val barPrinters = comandaPrinters.filter { it.stations.contains("Bebidas") }
+    val cocinaPrinters = comandaPrinters.filter { !it.stations.contains("Bebidas") }
+    val itemsByPrinterId = linkedMapOf<String, MutableList<ComandaItem>>()
+    val sinAsignar = mutableListOf<ComandaItem>()
+
+    flat.forEach { item ->
+        val target = if (item.station == "Bebidas") {
+            barPrinters.firstOrNull() ?: cocinaPrinters.firstOrNull()
+        } else {
+            cocinaPrinters.firstOrNull()
+        }
+        if (target != null) {
+            itemsByPrinterId.getOrPut(target.id) { mutableListOf() }.add(item)
+        } else {
+            sinAsignar.add(item)
+        }
+    }
+
+    val printerById = comandaPrinters.associateBy { it.id }
+    val groups = itemsByPrinterId.entries
+        .filter { it.value.isNotEmpty() }
+        .map { (id, items) -> ComandaGroup(printerById[id]?.name, printerById[id], items) }
+        .toMutableList()
+    if (sinAsignar.isNotEmpty()) groups.add(ComandaGroup("Sin impresora asignada", null, sinAsignar))
+    return groups
+}
+
+/** Igual que buildComandaText() en docs/index.html — mismo encabezado "COMANDA COCINA" aun
+ * para el grupo que va al Bar, para que el texto impreso sea idéntico al de la web. */
+fun buildComandaText(tableLabel: String, items: List<ComandaItem>): String {
+    // Igual que toLocaleTimeString("es-VE", {hour:"2-digit", minute:"2-digit"}) en la web:
+    // 12 horas con a. m./p. m., no 24 horas.
+    val timeStr = SimpleDateFormat("hh:mm a", Locale("es", "VE")).format(Date())
+    val header = "*COMANDA COCINA*\n$tableLabel — $timeStr\n\n"
+    val body = items.joinToString("\n") { it ->
+        var row = "${it.qty}x ${it.name} [${it.station}]"
+        if (it.note.isNotBlank()) row += "\n   (${it.note})"
+        row
+    }
+    return header + body
+}
+
+/**
+ * Intenta imprimir directo por Red o Bluetooth, desde Kotlin puro (sin WebView): es el
+ * equivalente nativo de tryAutoPrint() en docs/index.html, que ahí llama a
+ * window.AndroidPrinter (ver PrinterBridge.kt) porque esa página corre dentro de un WebView.
+ * Como la app nativa (Compose) no envuelve la web en un WebView, esta función hace la misma
+ * conexión por socket/Bluetooth directamente, sin ese intermediario.
+ *
+ * Devuelve true si se mandó a imprimir sin error; false si la impresora no tiene conexión
+ * directa configurada (o es de USB — ver nota abajo), o si falló. En cualquier caso el pedido
+ * ya quedó guardado en kitchenTickets: un fallo de impresión nunca bloquea el envío del
+ * pedido, solo no sale el papel.
+ *
+ * USB no se intenta en automático todavía: a diferencia de IP/Bluetooth, pedir permiso USB
+ * requiere un diálogo de Android que necesita un receptor de resultado registrado aparte (ver
+ * PrinterBridge.kt, pensado para un WebView) — queda pendiente. La web tiene un botón manual
+ * de respaldo para ese caso (y para cuando la impresión automática falla); la app nativa por
+ * ahora no tiene ese botón, así que con una tickera USB o sin conexión directa configurada,
+ * la comanda solo queda en kitchenTickets (visible en el tablero de Cocina/Bar) sin imprimir.
+ */
+suspend fun tryAutoPrintComanda(context: Context, printer: Printer?, text: String): Boolean {
+    if (printer == null) return false
+    return when (printer.connType) {
+        "ip" -> printer.ip?.let { ip -> printNetworkComanda(ip, (printer.port ?: 9100L).toInt(), text) } ?: false
+        "bluetooth" -> printer.mac?.let { mac -> printBluetoothComanda(context, mac, text) } ?: false
+        else -> false
+    }
+}
+
+private suspend fun printNetworkComanda(ip: String, port: Int, text: String): Boolean =
+    withContext(Dispatchers.IO) {
+        try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(ip, port), 5000)
+                val out = socket.getOutputStream()
+                out.write(EscPos.build(text, true))
+                out.flush()
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+private suspend fun printBluetoothComanda(context: Context, mac: String, text: String): Boolean =
+    withContext(Dispatchers.IO) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                ContextCompat.checkSelfPermission(context, "android.permission.BLUETOOTH_CONNECT")
+                != PackageManager.PERMISSION_GRANTED
+            ) return@withContext false
+            val adapter = BluetoothAdapter.getDefaultAdapter() ?: return@withContext false
+            val device = adapter.bondedDevices.find { it.address == mac } ?: return@withContext false
+            adapter.cancelDiscovery()
+            val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+            socket.connect()
+            try {
+                val out = socket.outputStream
+                out.write(EscPos.build(text, true))
+                out.flush()
+            } finally {
+                socket.close()
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }

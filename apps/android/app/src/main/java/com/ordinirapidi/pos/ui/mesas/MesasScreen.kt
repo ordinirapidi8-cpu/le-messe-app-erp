@@ -125,6 +125,7 @@ private fun tableStyle(table: RestaurantTable): TableStyle {
 
 @Composable
 fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
+    val context = LocalContext.current
     val tables by vm.tables.collectAsState()
     val menu by vm.menu.collectAsState()
     val drafts by vm.draftOrders.collectAsState()
@@ -349,7 +350,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                     }
                                     Spacer(Modifier.height(10.dp))
                                     Button(
-                                        onClick = { vm.sendToKitchen(selectedTable?.label ?: selectedId) },
+                                        onClick = { vm.sendToKitchen(selectedTable?.label ?: selectedId, context) },
                                         enabled = order.isNotEmpty(),
                                         modifier = Modifier.fillMaxWidth(),
                                         colors = ButtonDefaults.buttonColors(containerColor = Accent)
@@ -480,7 +481,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                 }
                                 Spacer(Modifier.height(10.dp))
                                 Button(
-                                    onClick = { vm.sendToKitchen(selectedTable?.label ?: selectedId) },
+                                    onClick = { vm.sendToKitchen(selectedTable?.label ?: selectedId, context) },
                                     enabled = order.isNotEmpty(),
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.buttonColors(containerColor = Accent)
