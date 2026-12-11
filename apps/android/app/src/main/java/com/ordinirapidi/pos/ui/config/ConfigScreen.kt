@@ -857,14 +857,111 @@ private fun PurchaseDialog(
 @Composable
 private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     val payments by vm.rangePayments.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadRange(startOfToday(), endOfToday()) }
+    val config by vm.restaurantConfig.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var selectedDay by remember { mutableStateOf(java.util.Calendar.getInstance()) }
+
+    androidx.compose.runtime.LaunchedEffect(selectedDay.timeInMillis) {
+        val from = (selectedDay.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.time
+        val to = (selectedDay.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59)
+            set(java.util.Calendar.SECOND, 59); set(java.util.Calendar.MILLISECOND, 999)
+        }.time
+        vm.loadRange(from, to)
+    }
+
+    val dayLabel = java.text.SimpleDateFormat("EEEE d 'de' MMMM, yyyy", Locale("es", "VE"))
+        .format(selectedDay.time).replaceFirstChar { it.uppercase() }
+
     ConfigSubScreen("Cierre de caja diario · Corte Z", onBack) {
         Text(
-            "Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.",
+            "Resumen de un día específico, listo para compartir o imprimir. No es una factura fiscal autorizada por el SENIAT.",
             color = Muted, style = MaterialTheme.typography.bodySmall
         )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(
+                onClick = { selectedDay = java.util.Calendar.getInstance() },
+                colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+            ) { Text("Hoy", color = Light) }
+            Button(
+                onClick = { selectedDay = (java.util.Calendar.getInstance()).apply { add(java.util.Calendar.DAY_OF_MONTH, -1) } },
+                colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+            ) { Text("Ayer", color = Light) }
+            Button(
+                onClick = {
+                    val c = selectedDay
+                    android.app.DatePickerDialog(
+                        context,
+                        { _, year, month, day ->
+                            selectedDay = (java.util.Calendar.getInstance()).apply { set(year, month, day) }
+                        },
+                        c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)
+                    ).show()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+            ) { Text("📅 Elegir fecha", color = Light) }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(dayLabel, color = Muted, style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.height(12.dp))
         SalesSummaryBody(payments)
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                val text = buildCorteZText(config, dayLabel, payments)
+                val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Corte Z — $dayLabel")
+                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                }
+                context.startActivity(android.content.Intent.createChooser(sendIntent, "Compartir Corte Z"))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+        ) { Text("📤 Compartir / Imprimir") }
+    }
+}
+
+// Igual que buildReportTextVersion() en la web: mismo formato de texto plano, para mandarlo
+// por el panel de Compartir de Android a una app puente de impresión (ej. RawBT) o a
+// cualquier otro destino (WhatsApp, correo, Guardar como PDF desde el propio selector).
+private fun buildCorteZText(
+    config: com.ordinirapidi.pos.data.RestaurantConfig?,
+    dayLabel: String,
+    payments: List<com.ordinirapidi.pos.data.Payment>
+): String {
+    val name = config?.name?.ifBlank { null } ?: "Restaurant ERP"
+    val genAt = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("es", "VE")).format(java.util.Date())
+    val subtotal = payments.sumOf { it.subtotal }
+    val tax = payments.sumOf { it.tax }
+    val total = payments.sumOf { it.amount }
+    val byMethod = payments.groupBy { it.method }.mapValues { (_, v) -> v.sumOf { it.amount } }
+        .entries.sortedByDescending { it.value }
+    val sep = "--------------------------------"
+    return buildString {
+        appendLine(name)
+        config?.rif?.ifBlank { null }?.let { appendLine("RIF: $it") }
+        config?.address?.ifBlank { null }?.let { appendLine(it) }
+        appendLine(sep)
+        appendLine("CIERRE DE CAJA · CORTE Z")
+        appendLine("Día: $dayLabel")
+        appendLine("Generado: $genAt")
+        appendLine(sep)
+        appendLine("Cantidad de ventas: ${payments.size}")
+        appendLine("Subtotal: ${money(subtotal)}")
+        appendLine("IVA: ${money(tax)}")
+        appendLine("TOTAL DEL DÍA: ${money(total)}")
+        appendLine(sep)
+        appendLine("Por método de pago:")
+        if (byMethod.isEmpty()) {
+            append("Sin ventas registradas")
+        } else {
+            append(byMethod.joinToString("\n") { (m, v) -> "$m: ${money(v)}" })
+        }
     }
 }
 
