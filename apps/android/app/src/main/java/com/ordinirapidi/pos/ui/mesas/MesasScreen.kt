@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -48,6 +48,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.RestaurantTable
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
+import com.ordinirapidi.pos.ui.components.CategoryTileGrid
+import com.ordinirapidi.pos.ui.components.ProductImage
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.Border
 import com.ordinirapidi.pos.ui.theme.Crit
@@ -57,7 +59,6 @@ import com.ordinirapidi.pos.ui.theme.Ok
 import com.ordinirapidi.pos.ui.theme.Surface2
 import com.ordinirapidi.pos.ui.theme.TableFresh
 import com.ordinirapidi.pos.ui.theme.TableFreshBorder
-import com.ordinirapidi.pos.ui.theme.catColor
 import java.util.Locale
 
 // Igual que ZONES=["Comedor","Patio"] en la web (docs/index.html).
@@ -189,28 +190,27 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                 style = MaterialTheme.typography.titleMedium
             )
             Spacer(Modifier.height(10.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(categories) { cat ->
-                    // Igual que .cat-chip en la web: cada categoría tiene su propio color
-                    // sólido (no solo Accent), asignado por su posición en la lista.
-                    val color = catColor(categories.indexOf(cat))
-                    FilterChip(
-                        selected = cat == activeCategory,
-                        onClick = { selectedCategory = cat },
-                        label = { Text(cat) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = color,
-                            selectedLabelColor = Color.White,
-                            containerColor = Surface2,
-                            labelColor = Muted
-                        )
-                    )
-                }
-            }
+            // Igual que .cat-grid/.cat-chip en la web: bloques de color de 3 columnas con
+            // ícono + nombre + conteo (ya no los FilterChip chicos).
+            CategoryTileGrid(
+                categories = categories,
+                counts = categories.associateWith { c -> menu.count { it.category == c } },
+                selected = activeCategory,
+                countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
+                onSelect = { selectedCategory = it }
+            )
             Spacer(Modifier.height(10.dp))
             LazyColumn(Modifier.weight(1f)) {
                 items(menu.filter { it.category == activeCategory }) { item: MenuItem ->
                     ListItem(
+                        leadingContent = {
+                            ProductImage(
+                                image = item.image,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                        },
                         headlineContent = { Text(item.name) },
                         supportingContent = { Text(money(item.price)) },
                         trailingContent = {

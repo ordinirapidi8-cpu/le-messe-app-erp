@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -48,6 +47,8 @@ import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
+import com.ordinirapidi.pos.ui.components.CategoryTileGrid
+import com.ordinirapidi.pos.ui.components.ProductImage
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.AccentSoft
 import com.ordinirapidi.pos.ui.theme.Border
@@ -57,7 +58,6 @@ import com.ordinirapidi.pos.ui.theme.Muted
 import com.ordinirapidi.pos.ui.theme.Ok
 import com.ordinirapidi.pos.ui.theme.Surface
 import com.ordinirapidi.pos.ui.theme.Surface2
-import com.ordinirapidi.pos.ui.theme.catColor
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -256,21 +256,15 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                         color = Muted, style = MaterialTheme.typography.bodySmall
                     )
                     Spacer(Modifier.height(10.dp))
-                    // Igual que .cat-chip en la web: cada categoría con su propio color.
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(categories) { cat ->
-                            val color = catColor(categories.indexOf(cat))
-                            FilterChip(
-                                selected = cat == category,
-                                onClick = { category = cat },
-                                label = { Text(cat) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = color, selectedLabelColor = Color.White,
-                                    containerColor = Surface2, labelColor = Muted
-                                )
-                            )
-                        }
-                    }
+                    // Igual que .cat-grid/.cat-chip en la web: bloques de color de 3
+                    // columnas con ícono + nombre + conteo (ya no los FilterChip chicos).
+                    CategoryTileGrid(
+                        categories = categories,
+                        counts = categories.associateWith { c -> menu.count { it.category == c } },
+                        selected = category,
+                        countLabel = { "$it" },
+                        onSelect = { category = it }
+                    )
                     Spacer(Modifier.height(10.dp))
                     LazyVerticalGrid(
                         modifier = Modifier.weight(1f),
@@ -284,10 +278,15 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Surface2)
                                     .clickable { addItem(item) }
-                                    .padding(10.dp)
                             ) {
-                                Text(item.name, color = Light, style = MaterialTheme.typography.labelMedium)
-                                Text(money(item.price), color = Accent, style = MaterialTheme.typography.bodySmall)
+                                ProductImage(
+                                    image = item.image,
+                                    modifier = Modifier.fillMaxWidth().height(80.dp)
+                                )
+                                Column(Modifier.padding(10.dp)) {
+                                    Text(item.name, color = Light, style = MaterialTheme.typography.labelMedium)
+                                    Text(money(item.price), color = Accent, style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }

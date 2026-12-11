@@ -45,6 +45,50 @@ val Dark = Bg
 val CatColors = listOf(Crit, Accent, Info, Ok, Magenta, Teal, Warn)
 fun catColor(index: Int): Color = CatColors[((index % CatColors.size) + CatColors.size) % CatColors.size]
 
+// Igual que CAT_ICONS/CAT_ICON_KEYWORDS/catIcon() en la web: coincidencia exacta primero, y
+// si no, la primera palabra clave que aparezca dentro del nombre (así "Jugos naturales" o
+// "Carta de vinos" sacan ícono sin tener que estar en la lista exacta). Por defecto 🍽️.
+private val CatIcons = mapOf(
+    "Entradas" to "🍤", "Principales" to "🍖", "Bebidas" to "🥤", "Postres" to "🍰",
+    "Cócteles" to "🍹", "Cerveza" to "🍺", "Cervezas" to "🍺", "Vino" to "🍷", "Licores" to "🥃",
+    "Desayuno" to "🍳", "Almuerzo" to "🍛", "Parrilla" to "🔥", "Sopas" to "🍲", "Ensaladas" to "🥗"
+)
+private val CatIconKeywords = listOf(
+    "🍺" to listOf("cerveza", "birra", "chop"),
+    "🍷" to listOf("vino", "sangria", "sangría"),
+    "🥃" to listOf("whisky", "whiskey", "ron", "vodka", "tequila", "ginebra", "alcohol", "licor"),
+    "🍹" to listOf("coctel", "cóctel", "cocteles", "cócteles"),
+    "🧃" to listOf("jugo", "zumo"),
+    "☕" to listOf("cafe", "café", "espresso"),
+    "🥤" to listOf("bebida", "vaso", "copa", "taza", "refresco", "soda", "gaseosa", "malta"),
+    "🍲" to listOf("sopa", "crema", "caldo"),
+    "🥗" to listOf("ensalada"),
+    "🍰" to listOf("postre", "dulce", "torta", "pastel"),
+    "🍳" to listOf("desayuno", "huevo"),
+    "🔥" to listOf("parrilla", "asado", "bbq"),
+    "🍗" to listOf("pollo"),
+    "🥩" to listOf("carne", "res"),
+    "🐟" to listOf("pescado", "marisco", "camaron", "camarón"),
+    "🍝" to listOf("pasta", "spaghetti", "espagueti"),
+    "🍕" to listOf("pizza"),
+    "🍔" to listOf("hamburguesa", "burger"),
+    "🌮" to listOf("taco"),
+    "🍞" to listOf("pan", "panaderia", "panadería"),
+    "🍤" to listOf("entrada", "tequeño", "pasapalo", "picoteo"),
+    "🍛" to listOf("almuerzo", "principal")
+)
+private fun normalizeForMatch(s: String): String =
+    java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+fun catIcon(category: String): String {
+    CatIcons[category]?.let { return it }
+    val norm = normalizeForMatch(category)
+    for ((icon, words) in CatIconKeywords) {
+        if (words.any { norm.contains(normalizeForMatch(it)) }) return icon
+    }
+    return "🍽️"
+}
+
 // Igual que STATION_COLORS/STATION_ICONS en la web: cada estación de cocina conocida tiene
 // su propio color e ícono; una estación nueva que el admin inventa al crear un producto (ej.
 // "Asado") no tiene entrada acá y usa el color/ícono por defecto (Surface2 / 🍽️).

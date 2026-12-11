@@ -124,5 +124,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
+    // Fotos de producto (menu.image en Firestore: URL https o data URL base64, igual que la
+    // web) — antes la app nativa no mostraba ninguna imagen, solo texto.
+    implementation("io.coil-kt:coil-compose:2.7.0")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
