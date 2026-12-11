@@ -21,6 +21,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,13 +67,26 @@ private fun allowedTabsFor(role: String?): List<Dest> =
 @Composable
 fun AppNav() {
     val repo = remember { FirestoreRepository() }
-    var licenseState by remember { mutableStateOf<LicenseState>(LicenseState.Checking) }
+    var staff by remember { mutableStateOf<StaffMember?>(null) }
 
-    // Revisa la licencia al abrir la app y cada 15 minutos mientras quede abierta (igual
-    // que el chequeo por hora de la web app, pero más seguido porque en una tablet la
-    // sesión suele quedar abierta todo el turno): si se vence o se suspende a mitad de
-    // sesión, bloquea en el siguiente ciclo.
-    LaunchedEffect(Unit) {
+    // Igual que la web app (ver docs/index.html → onAuthStateChanged): primero se inicia
+    // sesión, y SOLO DESPUÉS se revisa la licencia. Las reglas de Firestore exigen estar
+    // autenticado para poder leer config/license (ver firestore.rules → isAuthed()), así
+    // que revisarla antes de loguearse siempre da "permiso denegado" — no es un problema
+    // de red ni de configuración, es el orden de las dos cosas.
+    val currentStaff = staff
+    if (currentStaff == null) {
+        LoginScreen(onSignedIn = { staff = it })
+        return
+    }
+
+    var licenseState by remember(currentStaff) { mutableStateOf<LicenseState>(LicenseState.Checking) }
+
+    // Revisa la licencia al entrar y cada 15 minutos mientras quede abierta (igual que el
+    // chequeo por hora de la web app, pero más seguido porque en una tablet la sesión suele
+    // quedar abierta todo el turno): si se vence o se suspende a mitad de sesión, bloquea en
+    // el siguiente ciclo.
+    LaunchedEffect(currentStaff) {
         while (true) {
             licenseState = repo.checkLicense()
             delay(15 * 60 * 1000L)
@@ -81,8 +95,19 @@ fun AppNav() {
 
     when (val state = licenseState) {
         is LicenseState.Checking -> LoadingScreen()
-        is LicenseState.Blocked -> LicenseBlockedScreen(state.reason, state.license)
-        is LicenseState.Ok -> AuthenticatedNav(repo)
+        is LicenseState.Blocked -> LicenseBlockedScreen(
+            reason = state.reason,
+            license = state.license,
+            onLogout = {
+                repo.signOut()
+                staff = null
+            }
+        )
+        is LicenseState.Ok -> AuthenticatedNav(
+            repo = repo,
+            currentStaff = currentStaff,
+            onSignOut = { staff = null }
+        )
     }
 }
 
@@ -94,7 +119,7 @@ private fun LoadingScreen() {
 }
 
 @Composable
-private fun LicenseBlockedScreen(reason: String, license: License?) {
+private fun LicenseBlockedScreen(reason: String, license: License?, onLogout: () -> Unit) {
     val (title, message) = when (reason) {
         "no-doc" -> "Licencia no configurada" to
             "Este restaurante todavía no tiene una licencia activa. Contacta al proveedor del sistema."
@@ -114,21 +139,17 @@ private fun LicenseBlockedScreen(reason: String, license: License?) {
                 Spacer(Modifier.height(8.dp))
                 Text("Plan: ${license.plan} · Estado: ${license.status}", style = MaterialTheme.typography.labelSmall)
             }
+            Spacer(Modifier.height(16.dp))
+            TextButton(onClick = onLogout) {
+                Text("Cerrar sesión")
+            }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuthenticatedNav(repo: FirestoreRepository) {
-    var staff by remember { mutableStateOf<StaffMember?>(null) }
-
-    val currentStaff = staff
-    if (currentStaff == null) {
-        LoginScreen(onSignedIn = { staff = it })
-        return
-    }
-
+private fun AuthenticatedNav(repo: FirestoreRepository, currentStaff: StaffMember, onSignOut: () -> Unit) {
     val tabs = allowedTabsFor(currentStaff.role)
     val navController = rememberNavController()
     Scaffold(
@@ -138,7 +159,7 @@ private fun AuthenticatedNav(repo: FirestoreRepository) {
                 actions = {
                     IconButton(onClick = {
                         repo.signOut()
-                        staff = null
+                        onSignOut()
                     }) {
                         Icon(Icons.Filled.ExitToApp, contentDescription = "Cerrar sesión")
                     }
