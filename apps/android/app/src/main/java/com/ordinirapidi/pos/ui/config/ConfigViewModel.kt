@@ -118,6 +118,17 @@ class ConfigViewModel : ViewModel() {
         viewModelScope.launch { repo.updateStaffRole(uid, role) }
     }
 
+    fun deleteStaff(uid: String, onDone: (Throwable?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                repo.deleteStaffAccess(uid)
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e)
+            }
+        }
+    }
+
     // ---------------- Insumos y compras ----------------
     fun addInventoryItem(name: String, category: String, unit: String, min: Double, stock: Double) {
         viewModelScope.launch { repo.addInventoryItem(name, category, unit, min, stock) }

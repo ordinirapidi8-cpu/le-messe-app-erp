@@ -393,6 +393,14 @@ class FirestoreRepository {
         db.collection("staff").document(uid).update("role", role).await()
     }
 
+    /** Igual que el botón 🗑️ en renderRolesList() de la web: quita el acceso (borra
+     * staff/{uid}, no la cuenta de correo/contraseña — esa queda en Firebase Auth pero ya
+     * no podrá iniciar sesión, igual que confirmOk en la web). Las reglas de Firestore
+     * (/staff en firestore.rules) rechazan esto si uid es el admin principal. */
+    suspend fun deleteStaffAccess(uid: String) {
+        db.collection("staff").document(uid).delete().await()
+    }
+
     /** Uid del admin principal (dueño del negocio) — ver config/principalAdmin y las reglas
      * de /staff en firestore.rules. Null si todavía nadie lo reclamó (restaurante creado
      * antes de que existiera esta protección, o uno nuevo donde el primer admin se creó

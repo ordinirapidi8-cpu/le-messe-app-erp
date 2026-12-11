@@ -176,9 +176,7 @@ private fun roleLabel(role: String) = when (role) {
 private fun RolesScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: () -> Unit) {
     val staff by vm.staff.collectAsState()
     // Admin principal (dueño del negocio): ver config/principalAdmin y las reglas de /staff
-    // en firestore.rules, y renderRolesList()/principalAdminUid en docs/index.html — el
-    // nativo no tiene (todavía) botón de borrar cuenta, así que acá solo protege el cambio
-    // de rol, pero el servidor (Firestore) igual rechaza un borrado si alguna vez se agrega.
+    // en firestore.rules, y renderRolesList()/principalAdminUid en docs/index.html.
     val principalAdminUid by vm.principalAdminUid.collectAsState()
     var showNew by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -189,6 +187,10 @@ private fun RolesScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: 
     var saving by remember { mutableStateOf(false) }
     var editingUid by remember { mutableStateOf<String?>(null) }
     var showClaimConfirm by remember { mutableStateOf(false) }
+    // Igual que isSelf en renderRolesList() de la web: quien inició sesión no puede
+    // quitarse su propio acceso ni cambiarse el rol desde acá, para no quedar bloqueado
+    // afuera por accidente (además de la protección del admin principal, que es aparte).
+    var deleteConfirmUid by remember { mutableStateOf<String?>(null) }
 
     ConfigSubScreen("Roles de usuario", onBack) {
         Text(
@@ -199,6 +201,8 @@ private fun RolesScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: 
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(staff, key = { it.uid }) { member ->
                 val isPrincipal = principalAdminUid != null && member.uid == principalAdminUid
+                val isSelf = member.uid == currentStaff.uid
+                val locked = isPrincipal || isSelf
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -206,11 +210,11 @@ private fun RolesScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: 
                     Column(Modifier.weight(1f)) {
                         Text(member.name.ifBlank { member.email }, color = Light)
                         Text(
-                            member.email + if (isPrincipal) " · 👑 Admin principal" else "",
+                            member.email + (if (isPrincipal) " · 👑 Admin principal" else "") + (if (isSelf) " · (tú)" else ""),
                             color = Muted, style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    if (isPrincipal) {
+                    if (locked) {
                         Text(roleLabel(member.role), color = Muted, style = MaterialTheme.typography.labelMedium)
                     } else {
                         Box {
@@ -233,6 +237,15 @@ private fun RolesScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: 
                             }
                         }
                     }
+                    Spacer(Modifier.width(10.dp))
+                    // Igual que el botón 🗑️ en renderRolesList() de la web: quita el acceso,
+                    // no borra la cuenta de correo/contraseña. Bloqueado para el admin
+                    // principal y para la propia cuenta (locked), igual que el rol de arriba.
+                    Text(
+                        "🗑️",
+                        color = if (locked) Muted.copy(alpha = .35f) else Crit,
+                        modifier = if (locked) Modifier else Modifier.clickable { deleteConfirmUid = member.uid }
+                    )
                 }
                 // Botón para que EL admin principal se marque a sí mismo la primera vez —
                 // solo aparece mientras nadie lo haya reclamado todavía (restaurantes ya en
@@ -273,6 +286,36 @@ private fun RolesScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: 
                 dismissButton = {
                     Button(
                         onClick = { showClaimConfirm = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                    ) { Text("Cancelar") }
+                }
+            )
+        }
+        deleteConfirmUid?.let { uid ->
+            val target = staff.find { it.uid == uid }
+            AlertDialog(
+                onDismissRequest = { deleteConfirmUid = null },
+                title = { Text("¿Quitar el acceso?") },
+                text = {
+                    Text(
+                        "¿Quitar el acceso de \"${target?.name?.ifBlank { target.email } ?: target?.email ?: ""}\"? " +
+                            "Ya no podrá iniciar sesión en la app (la cuenta de correo/contraseña no se borra, solo pierde el acceso)."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            deleteConfirmUid = null
+                            vm.deleteStaff(uid) { err ->
+                                if (err != null) error = "No se pudo quitar el acceso: ${err.message}"
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Crit)
+                    ) { Text("Quitar acceso") }
+                },
+                dismissButton = {
+                    Button(
+                        onClick = { deleteConfirmUid = null },
                         colors = ButtonDefaults.buttonColors(containerColor = Surface2)
                     ) { Text("Cancelar") }
                 }
