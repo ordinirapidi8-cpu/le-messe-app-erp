@@ -231,7 +231,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
             Spacer(Modifier.height(10.dp))
             // Igual que .pedido-body en la web: en PC/tablet horizontal (≥860px allá, 860dp
             // acá) categorías+productos van a la izquierda y la cuenta queda fija a la
-            // derecha con su propio scroll (#order-lines) — así el total y "Enviar a cocina"
+            // derecha con su propio scroll (#order-lines) — así el total y "Hacer pedido"
             // siempre se ven, sin importar cuántos ítems tenga el pedido. En celular (angosto)
             // todo se apila en una sola columna con scroll propio, como antes.
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -355,7 +355,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                         modifier = Modifier.fillMaxWidth(),
                                         colors = ButtonDefaults.buttonColors(containerColor = Accent)
                                     ) {
-                                        Text("Enviar a cocina →")
+                                        Text("Hacer pedido →")
                                     }
                                     if (lastSent != null) {
                                         Spacer(Modifier.height(8.dp))
@@ -486,7 +486,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.buttonColors(containerColor = Accent)
                                 ) {
-                                    Text("Enviar a cocina →")
+                                    Text("Hacer pedido →")
                                 }
                                 if (lastSent != null) {
                                     Spacer(Modifier.height(8.dp))

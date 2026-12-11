@@ -640,7 +640,7 @@
     }
     /* El carrito tiene una altura máxima (arriba) para no salirse de la pantalla, pero sin
        esto el contenido de #order-lines simplemente se desbordaba cuando el pedido tenía
-       muchos ítems, tapando el Subtotal/Total/botón de "Enviar a cocina" de abajo. Que
+       muchos ítems, tapando el Subtotal/Total/botón de "Hacer pedido" de abajo. Que
        solo la lista de ítems haga scroll interno (y no toda la columna) deja el total y
        el botón de cobrar siempre visibles, sin importar cuántos productos tenga el pedido. */
     #order-lines { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -771,7 +771,7 @@
                   <span id="mesas-total-bs" class="bs-sub"></span>
                 </div>
                 <div style="height:10px;"></div>
-                <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
+                <button class="btn" id="send-kitchen-btn" disabled>Hacer pedido →</button>
                 <div class="sent-note" id="sent-note" style="display:none;"></div>
                 <div id="print-comanda-buttons" style="display:none; flex-direction:column; gap:6px; margin-top:8px;"></div>
                 <div class="hint" id="print-comanda-hint" style="display:none; margin-top:6px;">"Guardar / Imprimir PDF" es para PC con impresora USB o de red instalada en Windows. "Imprimir en tickera" solo funciona en celular/tablet con la app RawBT — en PC solo abre el panel de Compartir de Windows.</div>
