@@ -101,17 +101,18 @@ data class RestaurantConfig(
     val closePin: String? = null,
     val barStations: List<String> = listOf("Bebidas"),
     val barEnabled: Boolean = false,
-    // Igual que companyRateMode en la web: por ahora el nativo solo soporta el modo
-    // "manual" (rateMode=="auto" existe en la web vía una API externa de tasa BCV, que acá
-    // se deja afuera a propósito — sin tasa manual cargada, simplemente no se muestra "≈ Bs").
+    // Igual que companyRateMode en la web: "manual" = usar manualRate de abajo; "auto" (o
+    // null, el valor por defecto) = usar la tasa de la API pública, ver BcvRateProvider.kt.
     val rateMode: String? = null, // "manual" | "auto" | null
     val manualRate: Double? = null,
     val manualRateAt: String? = null
 )
 
-/** Igual que bcvRate/bcvRateSource en la web, pero solo para el modo manual (ver comentario
- * en RestaurantConfig.rateMode): si el admin cargó una tasa manual válida, se usa esa; si no,
- * no hay tasa y ninguna pantalla muestra la subline "≈ Bs". */
+/** Solo la mitad "manual" de bcvRate/bcvRateSource en la web (ver RestaurantConfig.rateMode):
+ * si el admin cargó una tasa manual válida, se usa esa; si no, devuelve null — para completar
+ * la otra mitad (la tasa automática de la API cuando NO hay manual) hace falta
+ * effectiveBcvRate(), en BcvRateProvider.kt, que es la función que hay que usar en pantallas y
+ * cobros nuevos en vez de esta a secas. */
 fun manualBcvRate(config: RestaurantConfig?): Double? {
     val rate = config?.manualRate
     return if (config?.rateMode == "manual" && rate != null && rate > 0) rate else null

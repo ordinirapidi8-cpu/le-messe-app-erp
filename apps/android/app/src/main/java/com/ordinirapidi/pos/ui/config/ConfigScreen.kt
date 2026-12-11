@@ -318,7 +318,7 @@ private fun EmpresaScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         Text("Tasa BCV (manual)", style = MaterialTheme.typography.titleSmall, color = Light)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Mientras esté cargada, los totales de Venta directa, Mesas y Caja muestran también su equivalente en bolívares (\"≈ Bs …\").",
+            "Los totales de Venta directa, Mesas, Caja y Reportes ya muestran su equivalente en bolívares (\"≈ Bs …\") usando una tasa de referencia pública que se actualiza sola, sin que haga falta cargar nada acá. Carga una tasa manual solo si querés fijar un valor propio en vez de esa tasa de referencia.",
             color = Muted, style = MaterialTheme.typography.bodySmall
         )
         config?.manualRateAt?.let { at ->

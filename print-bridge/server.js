@@ -32,6 +32,12 @@ const net = require("net");
 const PORT = 9123;
 
 const INIT = Buffer.from([0x1b, 0x40]); // ESC @ — reinicia la impresora
+// FS . — Cancel Kanji Character Mode. Muchos clones ESC/POS genéricos traen de fábrica un
+// modo de caracteres chinos (GBK) activado, que agrupa de a DOS bytes cualquier byte ≥ 0x80
+// (todas las tildes/ñ en windows-1252) junto con el byte siguiente y los imprime como un
+// símbolo chino — por eso SELECT_CODEPAGE solo no bastaba en algunos equipos (ver el mismo
+// comentario, con más detalle, en apps/android/.../print/EscPos.kt).
+const CANCEL_KANJI = Buffer.from([0x1c, 0x2e]);
 const SELECT_CODEPAGE = Buffer.from([0x1b, 0x74, 16]); // ESC t 16 — tabla WPC1252
 const ALIGN_LEFT = Buffer.from([0x1b, 0x61, 0x00]); // ESC a 0
 const CUT = Buffer.from([0x1d, 0x56, 0x42, 0x00]); // GS V 66 0 — corte parcial con feed 0
@@ -62,8 +68,11 @@ function cp1252Encode(str) {
 }
 
 function buildEscPos(text, cut) {
-  const body = cp1252Encode(text.replace(/\n+$/g, "") + "\n\n\n");
-  const parts = [INIT, ALIGN_LEFT, SELECT_CODEPAGE, body];
+  // NBSP (U+00A0) normalizado a espacio normal: algunos formatos de hora del navegador en
+  // español usan NBSP como separador ("04:26 p. m.") — un espacio normal es seguro en
+  // cualquier tabla de un solo byte, NBSP no lo es garantizado en todo modelo de impresora.
+  const body = cp1252Encode(text.replace(/ /g, " ").replace(/\n+$/g, "") + "\n\n\n");
+  const parts = [INIT, CANCEL_KANJI, ALIGN_LEFT, SELECT_CODEPAGE, body];
   if (cut) parts.push(CUT);
   return Buffer.concat(parts);
 }

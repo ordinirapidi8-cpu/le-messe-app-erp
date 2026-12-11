@@ -7,7 +7,8 @@ import com.ordinirapidi.pos.data.Order
 import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
-import com.ordinirapidi.pos.data.manualBcvRate
+import com.ordinirapidi.pos.data.BcvRateProvider
+import com.ordinirapidi.pos.data.effectiveBcvRate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,7 +55,8 @@ class CajaViewModel : ViewModel() {
         val tax = subtotal * (restaurantConfig.value?.taxRate ?: 0.16)
         val total = subtotal + tax
         viewModelScope.launch {
-            val id = repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = manualBcvRate(restaurantConfig.value), splitPayments = splitPayments)
+            val bcvRate = effectiveBcvRate(restaurantConfig.value, BcvRateProvider.apiRate.value)
+            val id = repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = bcvRate, splitPayments = splitPayments)
             _lastPaymentId.value = id
             _paid.value = true
         }

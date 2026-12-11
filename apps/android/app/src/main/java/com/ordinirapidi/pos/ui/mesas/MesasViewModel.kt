@@ -15,7 +15,8 @@ import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.data.RecipeLine
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
-import com.ordinirapidi.pos.data.manualBcvRate
+import com.ordinirapidi.pos.data.BcvRateProvider
+import com.ordinirapidi.pos.data.effectiveBcvRate
 import com.ordinirapidi.pos.print.buildComandaText
 import com.ordinirapidi.pos.print.buildCuentaText
 import com.ordinirapidi.pos.print.groupOrderForPrinters
@@ -127,7 +128,7 @@ class MesasViewModel : ViewModel() {
                 subtotal = subtotal,
                 tax = tax,
                 total = total,
-                bcvRate = manualBcvRate(restaurantConfig.value)
+                bcvRate = effectiveBcvRate(restaurantConfig.value, BcvRateProvider.apiRate.value)
             )
             val printer = repo.printers().first().firstOrNull { it.type == "factura" }
             val ok = tryAutoPrintFactura(context, printer, text)

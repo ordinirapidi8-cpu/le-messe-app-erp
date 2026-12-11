@@ -548,7 +548,7 @@ class FirestoreRepository {
         val paymentData = mutableMapOf<String, Any?>(
             "tableId" to null, "tableLabel" to "Venta directa", "items" to items,
             "subtotal" to subtotal, "tax" to tax, "amount" to total, "method" to method,
-            "bcvRate" to manualBcvRate(config), "splitBill" to false,
+            "bcvRate" to effectiveBcvRate(config, BcvRateProvider.apiRate.value), "splitBill" to false,
             "createdAt" to FieldValue.serverTimestamp()
         )
         if (splitPayments != null) paymentData["splitPayments"] = splitPayments

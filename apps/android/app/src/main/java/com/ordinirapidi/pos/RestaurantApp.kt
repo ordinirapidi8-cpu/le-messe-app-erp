@@ -2,6 +2,7 @@ package com.ordinirapidi.pos
 
 import android.app.Application
 import com.google.firebase.FirebaseApp
+import com.ordinirapidi.pos.data.BcvRateProvider
 import com.ordinirapidi.pos.data.Firebase
 
 class RestaurantApp : Application() {
@@ -9,5 +10,6 @@ class RestaurantApp : Application() {
         super.onCreate()
         FirebaseApp.initializeApp(this)
         Firebase.connectEmulatorsIfNeeded()
+        BcvRateProvider.startAutoRefresh()
     }
 }

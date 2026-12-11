@@ -58,13 +58,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ordinirapidi.pos.data.BcvRateProvider
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.bsSubline
+import com.ordinirapidi.pos.data.effectiveBcvRate
 import com.ordinirapidi.pos.data.formatBs
-import com.ordinirapidi.pos.data.manualBcvRate
 import com.ordinirapidi.pos.print.buildFacturaText
 import com.ordinirapidi.pos.print.tryAutoPrintFactura
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
@@ -345,7 +346,8 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
     val subtotal = order?.items?.sumOf { it.qty * it.price } ?: 0.0
     val tax = subtotal * taxRate
     val total = subtotal + tax
-    val bcvRate = manualBcvRate(config)
+    val apiBcvRate by BcvRateProvider.apiRate.collectAsState()
+    val bcvRate = effectiveBcvRate(config, apiBcvRate)
 
     // Apenas vm.charge() termina (paid pasa a true), arma el comprobante con los datos que
     // se usaron para cobrar — selected/order/method/splitLines todavía son los de esta cuenta
@@ -695,7 +697,8 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
     val subtotal = cart.sumOf { it.qty * it.price }
     val tax = subtotal * taxRate
     val total = subtotal + tax
-    val bcvRate = manualBcvRate(config)
+    val apiBcvRate by BcvRateProvider.apiRate.collectAsState()
+    val bcvRate = effectiveBcvRate(config, apiBcvRate)
 
     fun addItem(item: MenuItem) {
         val idx = cart.indexOfFirst { it.name == item.name }

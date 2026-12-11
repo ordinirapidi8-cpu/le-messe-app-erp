@@ -68,8 +68,9 @@ import com.ordinirapidi.pos.data.InventoryItem
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.RecipeLine
 import com.ordinirapidi.pos.data.RestaurantTable
+import com.ordinirapidi.pos.data.BcvRateProvider
 import com.ordinirapidi.pos.data.bsSubline
-import com.ordinirapidi.pos.data.manualBcvRate
+import com.ordinirapidi.pos.data.effectiveBcvRate
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.components.CategoryTileGrid
 import com.ordinirapidi.pos.ui.components.ProductImage
@@ -164,7 +165,8 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
     val subtotal = order.sumOf { it.qty * it.price }
     val tax = subtotal * taxRate
     val total = subtotal + tax
-    val bcvRate = manualBcvRate(config)
+    val apiBcvRate by BcvRateProvider.apiRate.collectAsState()
+    val bcvRate = effectiveBcvRate(config, apiBcvRate)
 
     AdaptiveTwoPane(
         modifier = Modifier.padding(16.dp),
