@@ -136,13 +136,82 @@ fun buildComandaText(tableLabel: String, items: List<ComandaItem>): String {
 suspend fun tryAutoPrintComanda(context: Context, printer: Printer?, text: String): Boolean {
     if (printer == null) return false
     return when (printer.connType) {
-        "ip" -> printer.ip?.let { ip -> printNetworkComanda(ip, (printer.port ?: 9100L).toInt(), text) } ?: false
-        "bluetooth" -> printer.mac?.let { mac -> printBluetoothComanda(context, mac, text) } ?: false
+        "ip" -> printer.ip?.let { ip -> printNetworkRaw(ip, (printer.port ?: 9100L).toInt(), text) } ?: false
+        "bluetooth" -> printer.mac?.let { mac -> printBluetoothRaw(context, mac, text) } ?: false
         else -> false
     }
 }
 
-private suspend fun printNetworkComanda(ip: String, port: Int, text: String): Boolean =
+/**
+ * Igual que tryAutoPrintComanda, pero para una impresora de tipo "factura" (ver
+ * tryAutoPrint(facturaPrinterDoc, txt) en docs/index.html, llamado desde openFacturaModal()
+ * justo después de cobrar). Misma conexión por socket/Bluetooth, mismo límite: USB no se
+ * intenta en automático (ver nota en tryAutoPrintComanda).
+ */
+suspend fun tryAutoPrintFactura(context: Context, printer: Printer?, text: String): Boolean {
+    if (printer == null) return false
+    return when (printer.connType) {
+        "ip" -> printer.ip?.let { ip -> printNetworkRaw(ip, (printer.port ?: 9100L).toInt(), text) } ?: false
+        "bluetooth" -> printer.mac?.let { mac -> printBluetoothRaw(context, mac, text) } ?: false
+        else -> false
+    }
+}
+
+private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
+private fun formatBsLocal(n: Double) = String.format(Locale("es", "VE"), "%,.2f", n)
+
+/**
+ * Igual que la parte de texto plano armada en openFacturaModal() en docs/index.html (las
+ * líneas que arman `txt`, justo debajo de donde se llena el HTML del comprobante) — mismo
+ * contenido, mismo orden, para que lo que sale por la tickera de factura sea igual en web y
+ * en nativo. `splitBreakdown` es la lista "· método: monto" cuando se cobró con Pago mixto
+ * (vacía si se cobró con un solo método) — ver SplitPaymentEditor/splitPaymentsPayload más
+ * arriba en este módulo.
+ */
+fun buildFacturaText(
+    restaurantName: String,
+    rif: String,
+    address: String,
+    phone: String,
+    invoiceNo: String,
+    tableLabel: String,
+    dateStr: String,
+    cashier: String,
+    items: List<OrderLine>,
+    subtotal: Double,
+    tax: Double,
+    total: Double,
+    bcvRate: Double?,
+    method: String,
+    splitBreakdown: List<Pair<String, String>>
+): String {
+    val sb = StringBuilder()
+    sb.append("$restaurantName\n")
+    if (rif.isNotBlank()) sb.append("RIF: $rif\n")
+    if (address.isNotBlank()) sb.append("$address\n")
+    if (phone.isNotBlank()) sb.append("Tel: $phone\n")
+    sb.append("--------------------------------\n")
+    sb.append("Documento: $invoiceNo\n$tableLabel — $dateStr\nAtendido: ${cashier.ifBlank { "-" }}\n")
+    sb.append("--------------------------------\n")
+    sb.append(items.joinToString("\n") { "${it.qty}x ${it.name} ${money(it.qty * it.price)}" })
+    sb.append("\n--------------------------------\n")
+    if (bcvRate != null && bcvRate > 0) {
+        sb.append("Subtotal: Bs ${formatBsLocal(subtotal * bcvRate)}\n")
+        sb.append("IVA (16%): Bs ${formatBsLocal(tax * bcvRate)}\n")
+        sb.append("TOTAL: Bs ${formatBsLocal(total * bcvRate)}\n")
+        sb.append("TOTAL US$: ${money(total)}\n")
+    } else {
+        sb.append("Subtotal: ${money(subtotal)}\n")
+        sb.append("IVA (16%): ${money(tax)}\n")
+        sb.append("TOTAL US$: ${money(total)}\n")
+    }
+    sb.append("Forma de pago: $method\n")
+    splitBreakdown.forEach { (label, amt) -> sb.append("  · $label: $amt\n") }
+    sb.append("\n¡Gracias por su visita!")
+    return sb.toString()
+}
+
+private suspend fun printNetworkRaw(ip: String, port: Int, text: String): Boolean =
     withContext(Dispatchers.IO) {
         try {
             Socket().use { socket ->
@@ -157,7 +226,7 @@ private suspend fun printNetworkComanda(ip: String, port: Int, text: String): Bo
         }
     }
 
-private suspend fun printBluetoothComanda(context: Context, mac: String, text: String): Boolean =
+private suspend fun printBluetoothRaw(context: Context, mac: String, text: String): Boolean =
     withContext(Dispatchers.IO) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&

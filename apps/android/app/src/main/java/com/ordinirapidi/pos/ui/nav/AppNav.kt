@@ -265,7 +265,11 @@ private fun AuthenticatedNav(repo: FirestoreRepository, currentStaff: StaffMembe
             composable(Dest.Mesas.route) { MesasScreen(role = currentStaff.role) }
             composable(Dest.Cocina.route) { CocinaScreen(role = currentStaff.role) }
             composable(Dest.Bar.route) { BarScreen(role = currentStaff.role) }
-            composable(Dest.Caja.route) { CajaScreen() }
+            composable(Dest.Caja.route) {
+                // Igual que (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
+                // en la web: el nombre de quien cobra, para el campo "Atendido" de la factura.
+                CajaScreen(cashierName = currentStaff.name.ifBlank { currentStaff.email }.ifBlank { "-" })
+            }
             composable(Dest.Config.route) { ConfigScreen(currentStaff = currentStaff) }
         }
     }

@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,9 +60,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
+import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.bsSubline
 import com.ordinirapidi.pos.data.formatBs
 import com.ordinirapidi.pos.data.manualBcvRate
+import com.ordinirapidi.pos.print.buildFacturaText
+import com.ordinirapidi.pos.print.tryAutoPrintFactura
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.components.CategoryTileGrid
 import com.ordinirapidi.pos.ui.components.ProductImage
@@ -76,6 +80,8 @@ import com.ordinirapidi.pos.ui.theme.Surface
 import com.ordinirapidi.pos.ui.theme.Surface2
 import com.ordinirapidi.pos.ui.theme.Warn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
@@ -261,16 +267,21 @@ private fun SplitPaymentEditor(
 }
 
 @Composable
-fun CajaScreen(vm: CajaViewModel = viewModel()) {
+fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
     val tables by vm.tables.collectAsState()
     val selected by vm.selected.collectAsState()
     val order by vm.order.collectAsState()
     val paid by vm.paid.collectAsState()
+    val lastPaymentId by vm.lastPaymentId.collectAsState()
     val config by vm.restaurantConfig.collectAsState()
     var method by remember { mutableStateOf(METHODS.first()) }
     var showQuickSale by remember { mutableStateOf(false) }
     var splitMode by remember { mutableStateOf(false) }
     var splitLines by remember { mutableStateOf(listOf<SplitPayLine>()) }
+    // La factura/comprobante que se muestra (e intenta imprimir sola) apenas se cobra una
+    // cuenta o una Venta directa — ver FacturaDialog más abajo. Antes de esto, cobrar no
+    // mostraba ni imprimía ningún comprobante, ni acá ni en Venta directa.
+    var factura by remember { mutableStateOf<FacturaData?>(null) }
 
     // Al cambiar de mesa seleccionada, el método/Pago mixto vuelve a su estado inicial —
     // igual que selectCuenta en la web, que reinicia cajaMethod/cajaSplitMode/cajaSplitLines.
@@ -286,6 +297,30 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
     val tax = subtotal * taxRate
     val total = subtotal + tax
     val bcvRate = manualBcvRate(config)
+
+    // Apenas vm.charge() termina (paid pasa a true), arma el comprobante con los datos que
+    // se usaron para cobrar — selected/order/method/splitLines todavía son los de esta cuenta
+    // en este momento, porque solo se reinician cuando selected cambia (ver LaunchedEffect de
+    // arriba) o al tocar "Nueva cuenta" (vm.reset()).
+    LaunchedEffect(paid) {
+        if (paid) {
+            val tableLabel = tables.find { it.id == selected }?.label ?: (selected ?: "-")
+            val breakdown = if (splitMode) {
+                splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 }.map {
+                    it.method to (if (it.currency == "Bs") "Bs ${formatBs((it.amount.toDoubleOrNull() ?: 0.0))}" else money(it.amount.toDoubleOrNull() ?: 0.0))
+                }
+            } else emptyList()
+            factura = FacturaData(
+                invoiceNo = "F-" + (lastPaymentId?.takeLast(6)?.uppercase() ?: "------"),
+                tableLabel = tableLabel,
+                items = order?.items ?: emptyList(),
+                subtotal = subtotal, tax = tax, total = total,
+                method = method, bcvRate = bcvRate,
+                cashier = cashierName,
+                splitBreakdown = breakdown
+            )
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
     AdaptiveTwoPane(
@@ -408,14 +443,27 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                     }
                 }
                 else -> {
+                    // Igual que .detalle-col en la web (que no tiene alto fijo: la página
+                    // entera scrollea si hace falta), este panel necesita poder scrollear su
+                    // contenido. Antes estaba en un Column con fillMaxHeight()+clip() y SIN
+                    // verticalScroll: en una pantalla chica (o con varios métodos de pago/
+                    // ítems), el contenido de más abajo —el botón "Cobrar"— quedaba fuera del
+                    // área visible y recortado por el clip(), sin forma de llegar a él.
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
                     Text("Cuenta: $selected", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(order?.items ?: emptyList()) { line ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${line.qty}× ${line.name}")
-                                Text(money(line.qty * line.price))
-                            }
+                    // Lista de ítems sin Lazy/weight: ya está dentro de un Column con scroll
+                    // propio arriba, y la cantidad de líneas de una cuenta es chica (no hace
+                    // falta virtualización); un LazyColumn con weight(1f) acá exigiría un alto
+                    // acotado del padre, que el scroll de arriba no puede dar (sería infinito).
+                    (order?.items ?: emptyList()).forEach { line ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${line.qty}× ${line.name}")
+                            Text(money(line.qty * line.price))
                         }
                     }
                     Divider(Modifier.padding(vertical = 8.dp))
@@ -480,6 +528,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                     ) {
                         Text("Cobrar ${money(total)}")
                     }
+                    }
                 }
             }
             }
@@ -487,24 +536,52 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
     )
 
         // Igual que .fab-quick-sale en la web: un botón flotante en la esquina para cobrar
-        // de una vez a alguien que no va a ocupar mesa, sin pasar por cocina.
-        ExtendedFloatingActionButton(
-            onClick = { showQuickSale = true },
-            containerColor = Accent,
-            contentColor = Color.White,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            icon = { Text("🛍️") },
-            text = { Text("Venta directa") }
-        )
+        // de una vez a alguien que no va a ocupar mesa, sin pasar por cocina. En la web, al
+        // abrir el modal, el overlay (position:fixed, inset:0, z-index:50) tapa visualmente
+        // el FAB sin que haga falta ocultarlo a propósito. El Dialog de Compose NO se
+        // comporta igual acá (el FAB seguía encima, visible y tocable, con el diálogo
+        // abierto) — por eso hay que ocultarlo explícitamente mientras hay un diálogo abierto
+        // (Venta directa o el comprobante de factura).
+        if (!showQuickSale && factura == null) {
+            ExtendedFloatingActionButton(
+                onClick = { showQuickSale = true },
+                containerColor = Accent,
+                contentColor = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                icon = { Text("🛍️") },
+                text = { Text("Venta directa") }
+            )
+        }
     }
 
     if (showQuickSale) {
-        QuickSaleDialog(onDismiss = { showQuickSale = false })
+        QuickSaleDialog(
+            cashierName = cashierName,
+            onDismiss = { showQuickSale = false },
+            onCharged = { data ->
+                factura = data
+                showQuickSale = false
+            }
+        )
+    }
+
+    // Comprobante de la cuenta recién cobrada (mesa) o de la Venta directa recién cobrada —
+    // se arma apenas se cobra (ver LaunchedEffect(paid) de arriba y onCharged de QuickSale) e
+    // intenta imprimirse sola en la tickera de tipo "factura" configurada, si hay una.
+    factura?.let { data ->
+        FacturaDialog(
+            data = data,
+            config = config,
+            onClose = {
+                factura = null
+                if (paid) vm.reset()
+            }
+        )
     }
 }
 
 @Composable
-private fun QuickSaleDialog(onDismiss: () -> Unit) {
+private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharged: (FacturaData) -> Unit) {
     val repo = remember { FirestoreRepository() }
     val scope = rememberCoroutineScope()
     // OJO: repo.menu()/repo.restaurantConfig() crean un Flow NUEVO cada vez que se llaman.
@@ -525,7 +602,6 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
     var splitLines by remember { mutableStateOf(listOf<SplitPayLine>()) }
     var charging by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var done by remember { mutableStateOf(false) }
 
     val taxRate = config?.taxRate ?: 0.16
     val subtotal = cart.sumOf { it.qty * it.price }
@@ -564,17 +640,6 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                 .background(Surface)
                 .padding(16.dp)
         ) {
-            if (done) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Venta registrada", style = MaterialTheme.typography.titleLarge, color = Ok)
-                    Spacer(Modifier.height(8.dp))
-                    Text("${money(total)} · $method", color = Light)
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                        Text("Cerrar")
-                    }
-                }
-            } else {
             AdaptiveTwoPane(
                 breakpoint = 480.dp,
                 firstWeight = 1.3f,
@@ -711,11 +776,30 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                                     splitMethodSummary(splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 })
                                 } else method
                                 val payload = if (splitMode) splitPaymentsPayload(splitLines, bcvRate) else null
+                                val cartSnapshot = cart
+                                val breakdown = if (splitMode) {
+                                    splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 }.map {
+                                        it.method to (if (it.currency == "Bs") "Bs ${formatBs((it.amount.toDoubleOrNull() ?: 0.0))}" else money(it.amount.toDoubleOrNull() ?: 0.0))
+                                    }
+                                } else emptyList()
                                 scope.launch {
                                     try {
-                                        repo.directSale(cart, chargeMethod, payload)
+                                        val paymentId = repo.directSale(cart, chargeMethod, payload)
                                         method = chargeMethod
-                                        done = true
+                                        // Igual que closeQuickSale(); openFacturaModal(lastInvoice) en la web: se
+                                        // cierra este diálogo y se abre el comprobante en su lugar (ver onCharged
+                                        // en CajaScreen, que también intenta imprimirlo solo).
+                                        onCharged(
+                                            FacturaData(
+                                                invoiceNo = "F-" + paymentId.takeLast(6).uppercase(),
+                                                tableLabel = "Venta directa",
+                                                items = cartSnapshot,
+                                                subtotal = subtotal, tax = tax, total = total,
+                                                method = chargeMethod, bcvRate = bcvRate,
+                                                cashier = cashierName,
+                                                splitBreakdown = breakdown
+                                            )
+                                        )
                                     } catch (e: Exception) {
                                         error = "No se pudo cobrar: ${e.message}"
                                     } finally {
@@ -732,7 +816,6 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                     }
                 }
             )
-            }
         }
     }
 }
@@ -759,6 +842,161 @@ private fun PaymentMethodGrid(selected: String, onSelect: (String) -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+// ---------------- Factura / comprobante de pago ----------------
+// Datos ya resueltos (snapshot del momento del cobro) para armar y mostrar el comprobante;
+// equivalente a lastInvoice en la web (docs/index.html), pero con el desglose de Pago mixto
+// ya convertido a texto ("splitBreakdown") en vez del tipo Payment.splitPayments de
+// Firestore, para no tener que ir y volver por ese modelo solo para mostrar/imprimir.
+private data class FacturaData(
+    val invoiceNo: String,
+    val tableLabel: String,
+    val items: List<OrderLine>,
+    val subtotal: Double,
+    val tax: Double,
+    val total: Double,
+    val method: String,
+    val bcvRate: Double?,
+    val cashier: String,
+    val splitBreakdown: List<Pair<String, String>>
+)
+
+/**
+ * Igual que openFacturaModal(inv) en la web: arma y muestra el comprobante apenas se cobra
+ * (una cuenta de mesa o una Venta directa), e intenta imprimirlo solo en la tickera de tipo
+ * "factura" configurada (ver tryAutoPrintFactura) — antes de esto, cobrar en la app nativa no
+ * mostraba ni imprimía ningún comprobante, a diferencia de la web.
+ */
+@Composable
+private fun FacturaDialog(data: FacturaData, config: RestaurantConfig?, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val repo = remember { FirestoreRepository() }
+    val printersFlow = remember { repo.printers() }
+    val printers by printersFlow.collectAsState(initial = emptyList())
+    var attempted by remember { mutableStateOf(false) }
+    var printedOk by remember { mutableStateOf(false) }
+
+    val restaurantName = (config?.name?.takeIf { it.isNotBlank() }) ?: "Restaurant ERP"
+    val dateStr = remember { SimpleDateFormat("dd/MM/yyyy hh:mm a", Locale("es", "VE")).format(Date()) }
+    val facturaText = remember(data, config, dateStr) {
+        buildFacturaText(
+            restaurantName = restaurantName,
+            rif = config?.rif ?: "",
+            address = config?.address ?: "",
+            phone = config?.phone ?: "",
+            invoiceNo = data.invoiceNo,
+            tableLabel = data.tableLabel,
+            dateStr = dateStr,
+            cashier = data.cashier,
+            items = data.items,
+            subtotal = data.subtotal,
+            tax = data.tax,
+            total = data.total,
+            bcvRate = data.bcvRate,
+            method = data.method,
+            splitBreakdown = data.splitBreakdown
+        )
+    }
+
+    // Se intenta UNA vez (igual que tryAutoPrint(facturaPrinterDoc, txt) al abrir el modal de
+    // factura en la web). Con 2+ tickeras de tipo "factura" usa la primera — la web deja
+    // elegir con chips y recuerda la preferencia en localStorage; no se portó ese selector acá
+    // todavía, por simplicidad (la gran mayoría de locales solo tiene una tickera de factura).
+    LaunchedEffect(printers, facturaText) {
+        val facturaPrinter = printers.firstOrNull { it.type == "factura" }
+        printedOk = tryAutoPrintFactura(context, facturaPrinter, facturaText)
+        attempted = true
+    }
+
+    Dialog(onDismissRequest = onClose) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Surface)
+                .padding(16.dp)
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("🧾 Comprobante de pago", style = MaterialTheme.typography.titleMedium, color = Light)
+                Spacer(Modifier.height(6.dp))
+                Text(restaurantName, color = Light, style = MaterialTheme.typography.titleSmall)
+                if (!config?.rif.isNullOrBlank()) Text("RIF: ${config?.rif}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                if (!config?.address.isNullOrBlank()) Text(config?.address ?: "", color = Muted, style = MaterialTheme.typography.bodySmall)
+                if (!config?.phone.isNullOrBlank()) Text("Tel: ${config?.phone}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Divider(Modifier.padding(vertical = 10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Documento N°", color = Muted, style = MaterialTheme.typography.bodySmall); Text(data.invoiceNo, color = Light, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Fecha y hora", color = Muted, style = MaterialTheme.typography.bodySmall); Text(dateStr, color = Light, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Mesa", color = Muted, style = MaterialTheme.typography.bodySmall); Text(data.tableLabel, color = Light, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Atendido", color = Muted, style = MaterialTheme.typography.bodySmall); Text(data.cashier.ifBlank { "-" }, color = Light, style = MaterialTheme.typography.bodySmall)
+                }
+                Divider(Modifier.padding(vertical = 10.dp))
+                data.items.forEach { line ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${line.qty}× ${line.name}", color = Light, style = MaterialTheme.typography.bodySmall)
+                        Text(money(line.qty * line.price), color = Light, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Divider(Modifier.padding(vertical = 10.dp))
+                val bsTotal = data.bcvRate?.takeIf { it > 0 }?.let { it * data.total }
+                if (bsTotal != null) {
+                    val rate = data.bcvRate!!
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Subtotal", color = Muted); Text("Bs ${formatBs(data.subtotal * rate)}", color = Light) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("IVA (16%)", color = Muted); Text("Bs ${formatBs(data.tax * rate)}", color = Light) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("TOTAL", style = MaterialTheme.typography.titleSmall, color = Light)
+                        Text("Bs ${formatBs(bsTotal)}", style = MaterialTheme.typography.titleSmall, color = Accent)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Text("TOTAL US$ ${money(data.total)}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Subtotal", color = Muted); Text(money(data.subtotal), color = Light) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("IVA (16%)", color = Muted); Text(money(data.tax), color = Light) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("TOTAL", style = MaterialTheme.typography.titleSmall, color = Light)
+                        Text(money(data.total), style = MaterialTheme.typography.titleSmall, color = Accent)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Forma de pago", color = Muted, style = MaterialTheme.typography.bodySmall); Text(data.method, color = Light, style = MaterialTheme.typography.bodySmall)
+                }
+                data.splitBreakdown.forEach { (label, amt) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("· $label", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text(amt, color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("¡Gracias por su visita!", color = Light, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.",
+                    color = Muted, style = MaterialTheme.typography.labelSmall
+                )
+                if (attempted) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (printedOk) "✅ Comprobante impreso automáticamente." else "⚪ No se imprimió sola (sin tickera de factura configurada, o falló la conexión). Revisá Config → Impresoras.",
+                        color = if (printedOk) Ok else Muted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = onClose, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text("Cerrar")
+                }
+            }
         }
     }
 }
