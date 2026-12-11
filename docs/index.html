@@ -741,6 +741,7 @@
               <div class="zone-tabs" id="zone-tabs"></div>
               <div class="floor-toolbar-right">
                 <button type="button" class="floor-edit-btn" id="add-table-btn" style="display:none;">➕ Mesa</button>
+                <button type="button" class="floor-edit-btn" id="auto-arrange-btn" style="display:none;">📐 Ordenar mesas</button>
                 <button type="button" class="floor-edit-btn" id="floor-edit-toggle" style="display:none;">Editar plano</button>
               </div>
             </div>
@@ -2291,14 +2292,68 @@ async function addTable(zone) {
     return m ? parseInt(m[1], 10) : 0;
   });
   const nextNum = (nums.length ? Math.max(...nums) : 0) + 1;
-  const x = Math.round(10 + Math.random() * 78);
-  const y = Math.round(14 + Math.random() * 70);
+  // Una posición puramente al azar podía caer pegada a una mesa ya existente —y esa sola
+  // pareja hacía que computeTableCellSize() achicara justo esa mesa nueva, aunque el resto
+  // del salón estuviera bien separado (se veía "una mesa chiquita entre las demás grandes").
+  // Probamos varias posiciones al azar y usamos la que quede más lejos de su vecina más
+  // cercana, en vez de quedarnos con la primera tirada.
+  const zoneTables = tables.filter((t) => (t.zone || "Comedor") === (zone || "Comedor"));
+  const canvas = document.getElementById("floor-canvas");
+  const w = (canvas && canvas.clientWidth) || 320;
+  const h = (canvas && canvas.clientHeight) || 320;
+  let bestPos = null;
+  let bestDist = -1;
+  for (let i = 0; i < 30; i++) {
+    const cx = Math.round(10 + Math.random() * 78);
+    const cy = Math.round(14 + Math.random() * 70);
+    let nearest = Infinity;
+    zoneTables.forEach((t) => {
+      const [tx, ty] = tablePos(t);
+      const dx = ((cx - tx) / 100) * w;
+      const dy = ((cy - ty) / 100) * h;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < nearest) nearest = dist;
+    });
+    if (nearest > bestDist) { bestDist = nearest; bestPos = [cx, cy]; }
+  }
+  const [x, y] = bestPos || [Math.round(10 + Math.random() * 78), Math.round(14 + Math.random() * 70)];
   try {
     await addDoc(collection(db, "tables"), { label: "Mesa " + nextNum, status: "libre", zone: zone || "Comedor", x, y });
   } catch (e) {
     alert("No se pudo crear la mesa: " + (e.message || e.code));
   }
 }
+
+// Admin: "📐 Ordenar mesas" — reparte TODAS las mesas de la zona actual en una cuadrícula
+// pareja (mismas filas/columnas que usa computeIdealTableSize, para que coincida con el
+// tamaño que van a tener al dibujarse) y guarda esas posiciones nuevas. Es la forma rápida
+// de dejar el salón parejo después de agregar varias mesas sueltas de una — el admin puede
+// seguir arrastrando después con "Editar plano" para acomodarlas a su gusto.
+async function autoArrangeTables(zone) {
+  const zoneTables = tables.filter((t) => (t.zone || "Comedor") === zone);
+  if (!zoneTables.length) return;
+  if (!confirm(`Esto va a reacomodar las ${zoneTables.length} mesas de "${zone}" en una cuadrícula pareja, perdiendo el orden actual del plano. ¿Continuar?`)) return;
+  const canvas = document.getElementById("floor-canvas");
+  const w = (canvas && canvas.clientWidth) || 320;
+  const h = (canvas && canvas.clientHeight) || 320;
+  const n = zoneTables.length;
+  const cols = Math.max(1, Math.ceil(Math.sqrt((n * w) / h)));
+  const rows = Math.max(1, Math.ceil(n / cols));
+  const batch = writeBatch(db);
+  zoneTables.forEach((t, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = Math.round(((col + 0.5) / cols) * 100);
+    const y = Math.round(((row + 0.5) / rows) * 100);
+    batch.update(doc(db, "tables", t.id), { x, y });
+  });
+  try {
+    await batch.commit();
+  } catch (e) {
+    alert("No se pudo acomodar el plano: " + (e.message || e.code));
+  }
+}
+document.getElementById("auto-arrange-btn").addEventListener("click", () => autoArrangeTables(selectedZone));
 async function deleteTable(t) {
   if (!confirm(`¿Eliminar ${t.label}? Esta acción no se puede deshacer.`)) return;
   try {
@@ -2663,6 +2718,7 @@ function renderMesas() {
   const isAdminNow = !!(currentStaff && currentStaff.role === "admin");
   document.getElementById("floor-edit-toggle").style.display = isAdminNow ? "inline-flex" : "none";
   document.getElementById("add-table-btn").style.display = isAdminNow ? "inline-flex" : "none";
+  document.getElementById("auto-arrange-btn").style.display = isAdminNow ? "inline-flex" : "none";
 
   const zoneTabsEl = document.getElementById("zone-tabs");
   zoneTabsEl.innerHTML = "";
