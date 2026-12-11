@@ -46,6 +46,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
+import com.ordinirapidi.pos.data.bsSubline
+import com.ordinirapidi.pos.data.manualBcvRate
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.components.CategoryTileGrid
 import com.ordinirapidi.pos.ui.components.ProductImage
@@ -83,6 +85,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
     val subtotal = order?.items?.sumOf { it.qty * it.price } ?: 0.0
     val tax = subtotal * taxRate
     val total = subtotal + tax
+    val bcvRate = manualBcvRate(config)
 
     Box(Modifier.fillMaxSize()) {
     AdaptiveTwoPane(
@@ -151,6 +154,11 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                         Text("Total", style = MaterialTheme.typography.titleMedium)
                         Text(money(total), style = MaterialTheme.typography.titleMedium)
                     }
+                    bsSubline(total, bcvRate)?.let { bs ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Text(bs, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text("Método de pago", style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(6.dp))
@@ -211,6 +219,7 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
     val subtotal = cart.sumOf { it.qty * it.price }
     val tax = subtotal * taxRate
     val total = subtotal + tax
+    val bcvRate = manualBcvRate(config)
 
     fun addItem(item: MenuItem) {
         val idx = cart.indexOfFirst { it.name == item.name }
@@ -321,6 +330,11 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Total", style = MaterialTheme.typography.titleSmall, color = Light)
                         Text(money(total), style = MaterialTheme.typography.titleSmall, color = Accent)
+                    }
+                    bsSubline(total, bcvRate)?.let { bs ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Text(bs, color = Muted, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("Método de pago", color = Muted, style = MaterialTheme.typography.labelMedium)

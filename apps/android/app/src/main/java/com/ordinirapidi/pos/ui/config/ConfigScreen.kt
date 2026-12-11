@@ -278,7 +278,10 @@ private fun EmpresaScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     var address by remember(config) { mutableStateOf(config?.address ?: "") }
     var phone by remember(config) { mutableStateOf(config?.phone ?: "") }
     var taxRate by remember(config) { mutableStateOf((((config?.taxRate ?: 0.16) * 100))) }
+    var manualRate by remember(config) { mutableStateOf(config?.manualRate?.toString() ?: "") }
     var saved by remember { mutableStateOf(false) }
+    var rateSaved by remember { mutableStateOf(false) }
+    var rateError by remember { mutableStateOf<String?>(null) }
 
     ConfigSubScreen("Empresa", onBack) {
         OutlinedTextField(value = name, onValueChange = { name = it; saved = false }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth())
@@ -301,6 +304,45 @@ private fun EmpresaScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         if (saved) {
             Spacer(Modifier.height(8.dp))
             Text("Guardado.", color = Ok, style = MaterialTheme.typography.bodySmall)
+        }
+
+        Divider(Modifier.padding(vertical = 16.dp))
+        Text("Tasa BCV (manual)", style = MaterialTheme.typography.titleSmall, color = Light)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Mientras esté cargada, los totales de Venta directa, Mesas y Caja muestran también su equivalente en bolívares (\"≈ Bs …\").",
+            color = Muted, style = MaterialTheme.typography.bodySmall
+        )
+        config?.manualRateAt?.let { at ->
+            Spacer(Modifier.height(4.dp))
+            Text("Última actualización: $at", color = Muted, style = MaterialTheme.typography.labelSmall)
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = manualRate,
+            onValueChange = { manualRate = it; rateSaved = false; rateError = null },
+            label = { Text("Bs por US$ (ej: 58.30)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (rateError != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(rateError!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                val r = manualRate.replace(",", ".").toDoubleOrNull()
+                if (r == null || r <= 0) {
+                    rateError = "Ingresa una tasa válida (mayor a 0)."
+                } else {
+                    vm.saveManualRate(r); rateSaved = true
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+        ) { Text("Guardar tasa") }
+        if (rateSaved) {
+            Spacer(Modifier.height(8.dp))
+            Text("Tasa guardada.", color = Ok, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

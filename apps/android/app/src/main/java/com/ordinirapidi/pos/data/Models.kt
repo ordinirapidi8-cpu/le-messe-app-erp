@@ -100,8 +100,36 @@ data class RestaurantConfig(
     val paymentMethods: List<String> = emptyList(),
     val closePin: String? = null,
     val barStations: List<String> = listOf("Bebidas"),
-    val barEnabled: Boolean = false
+    val barEnabled: Boolean = false,
+    // Igual que companyRateMode en la web: por ahora el nativo solo soporta el modo
+    // "manual" (rateMode=="auto" existe en la web vía una API externa de tasa BCV, que acá
+    // se deja afuera a propósito — sin tasa manual cargada, simplemente no se muestra "≈ Bs").
+    val rateMode: String? = null, // "manual" | "auto" | null
+    val manualRate: Double? = null,
+    val manualRateAt: String? = null
 )
+
+/** Igual que bcvRate/bcvRateSource en la web, pero solo para el modo manual (ver comentario
+ * en RestaurantConfig.rateMode): si el admin cargó una tasa manual válida, se usa esa; si no,
+ * no hay tasa y ninguna pantalla muestra la subline "≈ Bs". */
+fun manualBcvRate(config: RestaurantConfig?): Double? {
+    val rate = config?.manualRate
+    return if (config?.rateMode == "manual" && rate != null && rate > 0) rate else null
+}
+
+/** Igual que formatBs() en la web: punto de miles y coma decimal (es-VE), 2 decimales. */
+fun formatBs(n: Double): String {
+    val fmt = java.text.NumberFormat.getNumberInstance(java.util.Locale("es", "VE"))
+    fmt.minimumFractionDigits = 2
+    fmt.maximumFractionDigits = 2
+    return fmt.format(n)
+}
+
+/** Igual que bsSub()/"≈ Bs X" en la web: null si no hay tasa cargada (no se muestra nada). */
+fun bsSubline(usd: Double, rate: Double?): String? {
+    if (rate == null || rate <= 0) return null
+    return "≈ Bs " + formatBs(usd * rate)
+}
 
 // ---------------- config/license ----------------
 data class License(

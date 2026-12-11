@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.RestaurantTable
+import com.ordinirapidi.pos.data.bsSubline
+import com.ordinirapidi.pos.data.manualBcvRate
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.components.CategoryTileGrid
 import com.ordinirapidi.pos.ui.components.ProductImage
@@ -119,6 +121,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
     val subtotal = order.sumOf { it.qty * it.price }
     val tax = subtotal * taxRate
     val total = subtotal + tax
+    val bcvRate = manualBcvRate(config)
 
     AdaptiveTwoPane(
         modifier = Modifier.padding(16.dp),
@@ -260,6 +263,11 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Total", style = MaterialTheme.typography.titleSmall)
                         Text(money(total), style = MaterialTheme.typography.titleSmall)
+                    }
+                    bsSubline(total, bcvRate)?.let { bs ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Text(bs, color = Muted, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Button(

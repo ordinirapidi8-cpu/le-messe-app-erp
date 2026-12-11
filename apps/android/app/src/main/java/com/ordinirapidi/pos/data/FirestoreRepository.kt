@@ -327,7 +327,7 @@ class FirestoreRepository {
         val paymentData = mapOf(
             "tableId" to null, "tableLabel" to "Venta directa", "items" to items,
             "subtotal" to subtotal, "tax" to tax, "amount" to total, "method" to method,
-            "bcvRate" to null, "splitBill" to false,
+            "bcvRate" to manualBcvRate(config), "splitBill" to false,
             "createdAt" to FieldValue.serverTimestamp()
         )
         val ref = db.collection("payments").add(paymentData).await()

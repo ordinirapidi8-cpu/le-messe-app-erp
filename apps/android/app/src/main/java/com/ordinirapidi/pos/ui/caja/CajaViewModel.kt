@@ -6,6 +6,7 @@ import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.Order
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
+import com.ordinirapidi.pos.data.manualBcvRate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,7 +46,7 @@ class CajaViewModel : ViewModel() {
         val tax = subtotal * (restaurantConfig.value?.taxRate ?: 0.16)
         val total = subtotal + tax
         viewModelScope.launch {
-            repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = null)
+            repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = manualBcvRate(restaurantConfig.value))
             _paid.value = true
         }
     }

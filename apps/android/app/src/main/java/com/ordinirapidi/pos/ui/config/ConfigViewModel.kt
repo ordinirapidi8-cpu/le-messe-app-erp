@@ -58,6 +58,21 @@ class ConfigViewModel : ViewModel() {
         }
     }
 
+    // Igual que companyRateMode==="manual" en la web: solo guarda una fecha nueva si la tasa
+    // realmente cambió, para no "refrescar" la vigencia sin querer (ver company-settings-save-btn).
+    fun saveManualRate(rate: Double) {
+        viewModelScope.launch {
+            val current = restaurantConfig.value
+            val payload = mutableMapOf<String, Any?>("rateMode" to "manual", "manualRate" to rate)
+            if (current?.manualRate != rate || current?.rateMode != "manual") {
+                payload["manualRateAt"] = java.text.SimpleDateFormat(
+                    "yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US
+                ).format(java.util.Date())
+            }
+            repo.updateRestaurantConfig(payload)
+        }
+    }
+
     fun savePin(pin: String) {
         viewModelScope.launch { repo.updateRestaurantConfig(mapOf("closePin" to pin.ifBlank { null })) }
     }
