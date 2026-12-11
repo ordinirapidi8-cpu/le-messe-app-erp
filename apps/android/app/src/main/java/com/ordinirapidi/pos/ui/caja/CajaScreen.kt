@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -745,6 +746,10 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
         Box(
             Modifier
                 .fillMaxSize()
+                // El diálogo queda detrás de la barra de navegación del sistema (3 botones
+                // o gestos) al estar a pantalla casi completa — sin esto, "Cobrar"/"Cancelar"
+                // quedaban tapados por esa barra, invisibles aunque existieran.
+                .navigationBarsPadding()
                 .padding(12.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Surface)
