@@ -102,6 +102,16 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Correlativo de "Documento" (número de factura/cuenta-(parte)/venta directa):
+    // cualquier empleado que cobra (Caja, Dividir cuenta, Venta directa) necesita poder
+    // incrementarlo, en ambas plataformas — ver nextInvoiceNumber() en docs/index.html y
+    // FirestoreRepository.kt (nextInvoiceNumber) del lado nativo. Nunca se borra, para que
+    // el correlativo no pueda "reiniciarse" por accidente.
+    match /counters/{counterId} {
+      allow read, write: if isStaff();
+      allow delete: if false;
+    }
+
     // Impresoras registradas (comanda/factura): cualquier empleado puede leer
     // (para saber qué botones de impresión mostrar), solo admin puede agregarlas/editarlas
     match /printers/{printerId} {

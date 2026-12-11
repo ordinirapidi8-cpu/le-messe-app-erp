@@ -33,16 +33,16 @@ class CajaViewModel : ViewModel() {
     private val _paid = MutableStateFlow(false)
     val paid: StateFlow<Boolean> = _paid
 
-    // Id del payment recién creado (ver recordPayment, que devuelve paymentRef.id igual que
-    // en la web) — hace falta para armar el número de documento de la factura ("F-" + los
-    // últimos 6 caracteres), igual que lastInvoice.invoiceNo en docs/index.html.
-    private val _lastPaymentId = MutableStateFlow<String?>(null)
-    val lastPaymentId: StateFlow<String?> = _lastPaymentId
+    // Correlativo de "Documento" del cobro recién hecho (ver recordPayment, que ahora
+    // devuelve el número de nextInvoiceNumber() en vez del id del payment) — igual que
+    // lastInvoice.invoiceNo en docs/index.html, formateado con formatInvoiceNo().
+    private val _lastInvoiceNumber = MutableStateFlow<Long?>(null)
+    val lastInvoiceNumber: StateFlow<Long?> = _lastInvoiceNumber
 
     fun select(tableId: String) {
         _selected.value = tableId
         _paid.value = false
-        _lastPaymentId.value = null
+        _lastInvoiceNumber.value = null
         viewModelScope.launch { _order.value = repo.getOrder(tableId) }
     }
 
@@ -56,8 +56,8 @@ class CajaViewModel : ViewModel() {
         val total = subtotal + tax
         viewModelScope.launch {
             val bcvRate = effectiveBcvRate(restaurantConfig.value, BcvRateProvider.apiRate.value)
-            val id = repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = bcvRate, splitPayments = splitPayments)
-            _lastPaymentId.value = id
+            val invoiceNumber = repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = bcvRate, splitPayments = splitPayments)
+            _lastInvoiceNumber.value = invoiceNumber
             _paid.value = true
         }
     }
@@ -78,6 +78,6 @@ class CajaViewModel : ViewModel() {
         _paid.value = false
         _selected.value = null
         _order.value = null
-        _lastPaymentId.value = null
+        _lastInvoiceNumber.value = null
     }
 }

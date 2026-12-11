@@ -107,7 +107,7 @@ fun buildComandaText(tableLabel: String, items: List<ComandaItem>): String {
     val timeStr = SimpleDateFormat("hh:mm a", Locale("es", "VE")).format(Date())
     val header = "*COMANDA COCINA*\n$tableLabel — $timeStr\n\n"
     val body = items.joinToString("\n") { it ->
-        var row = "${it.qty}x ${it.name} [${it.station}]"
+        var row = "${it.qty}x ${it.name}"
         if (it.note.isNotBlank()) row += "\n   (${it.note})"
         row
     }

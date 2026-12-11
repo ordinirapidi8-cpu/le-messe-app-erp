@@ -66,6 +66,7 @@ import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.bsSubline
 import com.ordinirapidi.pos.data.effectiveBcvRate
 import com.ordinirapidi.pos.data.formatBs
+import com.ordinirapidi.pos.data.formatInvoiceNo
 import com.ordinirapidi.pos.print.buildFacturaText
 import com.ordinirapidi.pos.print.tryAutoPrintFactura
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
@@ -309,7 +310,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
     val selected by vm.selected.collectAsState()
     val order by vm.order.collectAsState()
     val paid by vm.paid.collectAsState()
-    val lastPaymentId by vm.lastPaymentId.collectAsState()
+    val lastInvoiceNumber by vm.lastInvoiceNumber.collectAsState()
     val config by vm.restaurantConfig.collectAsState()
     var method by remember { mutableStateOf(METHODS.first()) }
     var showQuickSale by remember { mutableStateOf(false) }
@@ -362,7 +363,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
                 }
             } else emptyList()
             factura = FacturaData(
-                invoiceNo = "F-" + (lastPaymentId?.takeLast(6)?.uppercase() ?: "------"),
+                invoiceNo = lastInvoiceNumber?.let { formatInvoiceNo(it) } ?: "--------",
                 tableLabel = tableLabel,
                 items = order?.items ?: emptyList(),
                 subtotal = subtotal, tax = tax, total = total,
@@ -877,14 +878,14 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                                 } else emptyList()
                                 scope.launch {
                                     try {
-                                        val paymentId = repo.directSale(cart, chargeMethod, payload)
+                                        val invoiceNumber = repo.directSale(cart, chargeMethod, payload)
                                         method = chargeMethod
                                         // Igual que closeQuickSale(); openFacturaModal(lastInvoice) en la web: se
                                         // cierra este diálogo y se abre el comprobante en su lugar (ver onCharged
                                         // en CajaScreen, que también intenta imprimirlo solo).
                                         onCharged(
                                             FacturaData(
-                                                invoiceNo = "F-" + paymentId.takeLast(6).uppercase(),
+                                                invoiceNo = formatInvoiceNo(invoiceNumber),
                                                 tableLabel = "Venta directa",
                                                 items = cartSnapshot,
                                                 subtotal = subtotal, tax = tax, total = total,
@@ -1052,7 +1053,7 @@ private fun SplitBillDialog(
                             } else emptyList()
                             scope.launch {
                                 try {
-                                    val paymentId = repo.recordSplitBillPayment(
+                                    val invoiceNumber = repo.recordSplitBillPayment(
                                         tableId, tableLabel, selSnapshot, remainingItems,
                                         subtotal, tax, total, chargeMethod, bcvRate, payload
                                     )
@@ -1061,7 +1062,7 @@ private fun SplitBillDialog(
                                     // una parte de la cuenta de esa mesa, no la cuenta completa.
                                     onCharged(
                                         FacturaData(
-                                            invoiceNo = "F-" + paymentId.takeLast(6).uppercase(),
+                                            invoiceNo = formatInvoiceNo(invoiceNumber),
                                             tableLabel = "$tableLabel (parte)",
                                             items = selSnapshot,
                                             subtotal = subtotal, tax = tax, total = total,

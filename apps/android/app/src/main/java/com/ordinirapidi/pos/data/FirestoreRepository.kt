@@ -13,7 +13,25 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.util.Date
+import java.util.Locale
 import java.util.UUID
+
+/** Igual que nextInvoiceNumber()/formatInvoiceNo() en docs/index.html: un correlativo real
+ * (00000001, 00000002...) para "Documento", compartido entre Caja/Dividir cuenta/Venta
+ * directa y entre web y nativo (counters/invoices vive en Firestore, no en cada app). Usa una
+ * transacción (no solo increment() + leer después) para que dos cobros al mismo tiempo, uno
+ * desde el navegador y otro desde el celular, nunca terminen usando el mismo número. */
+private suspend fun FirebaseFirestore.nextInvoiceNumber(): Long {
+    val counterRef = collection("counters").document("invoices")
+    return runTransaction { tx ->
+        val current = tx.get(counterRef).getLong("value") ?: 0L
+        val next = current + 1
+        tx.set(counterRef, mapOf("value" to next))
+        next
+    }.await()
+}
+
+fun formatInvoiceNo(n: Long): String = String.format(Locale.US, "%08d", n)
 
 /** Instancias únicas de Firebase. Por defecto habla con el proyecto REAL configurado en
  * google-services.json (uno por cliente, igual que la web app) — ya no con el Emulador,
@@ -280,20 +298,21 @@ class FirestoreRepository {
         method: String,
         bcvRate: Double?,
         splitPayments: List<Map<String, Any>>? = null
-    ): String {
+    ): Long {
+        val invoiceNumber = db.nextInvoiceNumber()
         val paymentData = mutableMapOf<String, Any?>(
             "tableId" to tableId, "tableLabel" to tableLabel, "items" to items,
             "subtotal" to subtotal, "tax" to tax, "amount" to amount, "method" to method,
-            "bcvRate" to bcvRate, "splitBill" to false,
+            "bcvRate" to bcvRate, "splitBill" to false, "invoiceNumber" to invoiceNumber,
             "createdAt" to FieldValue.serverTimestamp()
         )
         if (splitPayments != null) paymentData["splitPayments"] = splitPayments
-        val paymentRef = db.collection("payments").add(paymentData).await()
+        db.collection("payments").add(paymentData).await()
         db.collection("orders").document(tableId)
             .set(mapOf("tableId" to tableId, "items" to emptyList<OrderLine>(), "status" to "cerrado"))
             .await()
         db.collection("tables").document(tableId).update(mapOf("status" to "libre", "openedAt" to null)).await()
-        return paymentRef.id
+        return invoiceNumber
     }
 
     /** Dividir cuenta: cuando varios comensales en una misma mesa quieren pagar cada uno lo
@@ -312,22 +331,23 @@ class FirestoreRepository {
         method: String,
         bcvRate: Double?,
         splitPayments: List<Map<String, Any>>? = null
-    ): String {
+    ): Long {
+        val invoiceNumber = db.nextInvoiceNumber()
         val paymentData = mutableMapOf<String, Any?>(
             "tableId" to tableId, "tableLabel" to tableLabel, "items" to selectedItems,
             "subtotal" to subtotal, "tax" to tax, "amount" to amount, "method" to method,
-            "bcvRate" to bcvRate, "splitBill" to true,
+            "bcvRate" to bcvRate, "splitBill" to true, "invoiceNumber" to invoiceNumber,
             "createdAt" to FieldValue.serverTimestamp()
         )
         if (splitPayments != null) paymentData["splitPayments"] = splitPayments
-        val paymentRef = db.collection("payments").add(paymentData).await()
+        db.collection("payments").add(paymentData).await()
         db.collection("orders").document(tableId)
             .set(mapOf("tableId" to tableId, "items" to remainingItems, "status" to if (remainingItems.isEmpty()) "cerrado" else "enviado"))
             .await()
         if (remainingItems.isEmpty()) {
             db.collection("tables").document(tableId).update(mapOf("status" to "libre", "openedAt" to null)).await()
         }
-        return paymentRef.id
+        return invoiceNumber
     }
 
     // ---------------- Configuración (Config → Empresa / PIN / Módulo de Bar) ----------------
@@ -540,19 +560,21 @@ class FirestoreRepository {
      * vez el inventario de receta de lo vendido (en una mesa normal ese descuento ya pasó al
      * mandar a cocina; acá, como nunca pasa por cocina, es el único momento en que se
      * "consume" lo vendido). */
-    suspend fun directSale(items: List<OrderLine>, method: String, splitPayments: List<Map<String, Any>>? = null): String {
+    suspend fun directSale(items: List<OrderLine>, method: String, splitPayments: List<Map<String, Any>>? = null): Long {
         val subtotal = items.sumOf { it.qty * it.price }
         val config = db.collection("config").document("restaurant").get().await().toObject(RestaurantConfig::class.java)
         val tax = subtotal * (config?.taxRate ?: 0.16)
         val total = subtotal + tax
+        val invoiceNumber = db.nextInvoiceNumber()
         val paymentData = mutableMapOf<String, Any?>(
             "tableId" to null, "tableLabel" to "Venta directa", "items" to items,
             "subtotal" to subtotal, "tax" to tax, "amount" to total, "method" to method,
             "bcvRate" to effectiveBcvRate(config, BcvRateProvider.apiRate.value), "splitBill" to false,
+            "invoiceNumber" to invoiceNumber,
             "createdAt" to FieldValue.serverTimestamp()
         )
         if (splitPayments != null) paymentData["splitPayments"] = splitPayments
-        val ref = db.collection("payments").add(paymentData).await()
+        db.collection("payments").add(paymentData).await()
         val menuByName = db.collection("menu").get().await().documents
             .mapNotNull { it.toObject(MenuItem::class.java) }.associateBy { it.name }
         val batch = db.batch()
@@ -570,7 +592,7 @@ class FirestoreRepository {
             }
         }
         if (hasUsage) batch.commit().await()
-        return ref.id
+        return invoiceNumber
     }
 
     suspend fun signIn(email: String, password: String) =

@@ -1414,7 +1414,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc, deleteDoc,
-  addDoc, writeBatch, serverTimestamp, query, orderBy, where, getDocs, limit, increment, Timestamp
+  addDoc, writeBatch, serverTimestamp, query, orderBy, where, getDocs, limit, increment, Timestamp,
+  runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -1651,6 +1652,30 @@ function computeTotals(items) {
   const subtotal = total / (1 + TAX_RATE);
   const tax = total - subtotal;
   return { subtotal, tax, total };
+}
+
+// ---------------- Numeración de documentos (Factura/Cuenta-(parte)/Venta directa) ----------------
+// Antes "Documento" salía como "F-" + 6 caracteres al azar del id del payment en Firestore
+// (ej. "F-KVK4VJ"), que no sirve como numeración correlativa para control administrativo.
+// Ahora es un correlativo real (00000001, 00000002...) compartido por los tres cobros
+// (Caja, Dividir cuenta, Venta directa) y por las dos plataformas (ver recordPayment/
+// recordSplitBillPayment/directSale + invoiceNumber en FirestoreRepository.kt del lado
+// nativo), para que nunca se repita ni salte un número aunque cobren al mismo tiempo desde
+// el navegador y desde la app: counters/invoices se incrementa dentro de una transacción de
+// Firestore (atómica de verdad, no solo increment() + leer después, que si dos cobros caen
+// al mismo tiempo podría hacer que los dos vean "ya incrementado a 8" y usen el mismo número).
+async function nextInvoiceNumber() {
+  const counterRef = doc(db, "counters", "invoices");
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(counterRef);
+    const current = (snap.exists() && Number(snap.data().value)) || 0;
+    const next = current + 1;
+    tx.set(counterRef, { value: next }, { merge: true });
+    return next;
+  });
+}
+function formatInvoiceNo(n) {
+  return String(n).padStart(8, "0");
 }
 
 // ---------------- Tasa BCV (Bs/USD) ----------------
@@ -3163,7 +3188,7 @@ function buildComandaText(tableLabel, items) {
   const timeStr = new Date().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
   let text = `*COMANDA COCINA*\n${tableLabel} — ${timeStr}\n\n`;
   text += items.map((it) => {
-    let row = `${it.qty}x ${it.name} [${it.station}]`;
+    let row = `${it.qty}x ${it.name}`;
     if (it.note) row += `\n   (${it.note})`;
     return row;
   }).join("\n");
@@ -3177,7 +3202,6 @@ function buildComandaPrintHtml(tableLabel, items, groupName) {
   const itemsHtml = items.map((it) => `
     <div style="padding:6px 0; border-bottom:1px dashed var(--border);">
       <div style="font-weight:700; font-size:14px;">${it.qty}× ${it.name}</div>
-      <div style="font-size:11px; color:var(--muted);">${it.station}</div>
       ${it.note ? `<div style="font-size:11px; font-style:italic; margin-top:2px;">(${it.note})</div>` : ""}
     </div>
   `).join("");
@@ -5022,11 +5046,13 @@ function renderCajaDetalle() {
     } else {
       paymentData.method = cajaMethod;
     }
-    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
+    const invoiceNumber = await nextInvoiceNumber();
+    paymentData.invoiceNumber = invoiceNumber;
+    await addDoc(collection(db, "payments"), paymentData);
     await setDoc(doc(db, "orders", tableId), { tableId, items: [], status: "cerrado" });
     await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
     lastInvoice = {
-      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      invoiceNo: formatInvoiceNo(invoiceNumber),
       tableLabel, items, subtotal, tax, total, method: paymentData.method, bcvRate, paidAt,
       splitPayments: paymentData.splitPayments || null,
       cashier: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
@@ -5181,7 +5207,9 @@ async function confirmSplitBillPayment() {
     paymentData.method = splitBillMethod;
   }
   try {
-    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
+    const invoiceNumber = await nextInvoiceNumber();
+    paymentData.invoiceNumber = invoiceNumber;
+    await addDoc(collection(db, "payments"), paymentData);
     // Solo quitamos de la cuenta los ítems que se acaban de cobrar; el resto de la mesa
     // sigue pendiente para la próxima persona (o para un cobro normal al final).
     const selectedIds = new Set(selItems.map((l) => l.lineId));
@@ -5194,7 +5222,7 @@ async function confirmSplitBillPayment() {
       await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
     }
     const invoice = {
-      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      invoiceNo: formatInvoiceNo(invoiceNumber),
       tableLabel: `${tableLabel} (parte)`, items: selItems, subtotal, tax, total,
       method: paymentData.method, bcvRate, paidAt: new Date(),
       splitPayments: paymentData.splitPayments || null,
@@ -5429,7 +5457,9 @@ document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
     paymentData.method = quickSaleMethod;
   }
   try {
-    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
+    const invoiceNumber = await nextInvoiceNumber();
+    paymentData.invoiceNumber = invoiceNumber;
+    await addDoc(collection(db, "payments"), paymentData);
     // La Venta directa no pasa por cocina, así que el descuento de inventario por receta
     // se hace aquí mismo, al cobrar (es el único momento en que se "consume" lo vendido).
     const menuByName = Object.fromEntries(menu.map((m) => [m.name, m]));
@@ -5440,7 +5470,7 @@ document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
       await invBatch.commit();
     }
     lastInvoice = {
-      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      invoiceNo: formatInvoiceNo(invoiceNumber),
       tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, total, method: paymentData.method, bcvRate,
       paidAt: new Date(),
       splitPayments: paymentData.splitPayments || null,
