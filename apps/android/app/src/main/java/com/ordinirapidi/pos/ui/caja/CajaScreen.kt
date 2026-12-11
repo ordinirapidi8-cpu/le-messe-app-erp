@@ -90,13 +90,16 @@ private fun pct(rate: Double): String {
     return if (p == p.toInt().toDouble()) "${p.toInt()}" else String.format(Locale.US, "%.1f", p)
 }
 // Igual que PAYMENT_METHODS en la web (docs/index.html).
-private val METHODS = listOf("Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros")
+private val METHODS = listOf("Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Binance (USDT)", "Otros")
 
 // ---------------- Pago mixto (varios métodos/monedas en una sola cuenta) ----------------
 // Igual que PAYMENT_METHOD_CURRENCIES/newSplitLine/splitPayStatus en la web: una cuenta
 // puede pagarse con más de un método/moneda a la vez (ej. parte en US$ efectivo y el resto
 // en Bs por pago móvil). Compartido entre Caja (cobro de cuenta) y Venta directa.
-data class SplitPayLine(val method: String, val currency: String, val amount: String)
+// autoFilled: esta línea se recalcula sola con lo que falte por cobrar (ver
+// applyAutoRemaining) — pedido del usuario: "coloco 10.000 Bs en pago móvil de una cuenta
+// de 20.000 Bs y quiero que el resto se calcule solo en la siguiente opción de pago".
+data class SplitPayLine(val method: String, val currency: String, val amount: String, val autoFilled: Boolean = false)
 
 private val PAYMENT_METHOD_CURRENCIES = mapOf(
     "Efectivo" to listOf("Bs"),
@@ -105,6 +108,7 @@ private val PAYMENT_METHOD_CURRENCIES = mapOf(
     "Tarjeta crédito" to listOf("Bs", "USD"),
     "Pago móvil" to listOf("Bs"),
     "Transferencia" to listOf("Bs"),
+    "Binance (USDT)" to listOf("USD"),
     "Otros" to listOf("Bs", "USD")
 )
 
@@ -131,6 +135,21 @@ private fun splitLineUsdEquivalent(line: SplitPayLine, bcvRate: Double?): Double
 private fun splitLinesTotalUSD(lines: List<SplitPayLine>, bcvRate: Double?) =
     lines.sumOf { splitLineUsdEquivalent(it, bcvRate) }
 
+// Igual que applyAutoRemaining en la web: recalcula en el momento la línea marcada
+// autoFilled (si hay una) para que su monto sea exactamente lo que falte por cobrar del
+// total, convertido a la moneda de esa línea. Como máximo una línea es "automática" a la
+// vez (ver SplitPaymentEditor).
+private fun applyAutoRemaining(lines: List<SplitPayLine>, bcvRate: Double?, total: Double): List<SplitPayLine> {
+    val autoIdx = lines.indexOfFirst { it.autoFilled }
+    if (autoIdx < 0) return lines
+    val line = lines[autoIdx]
+    val othersUsd = lines.filterIndexed { i, _ -> i != autoIdx }.sumOf { splitLineUsdEquivalent(it, bcvRate) }
+    val remainingUsd = (total - othersUsd).coerceAtLeast(0.0)
+    val remainingInCurrency = if (line.currency == "Bs" && bcvRate != null && bcvRate > 0) remainingUsd * bcvRate else remainingUsd
+    val amountStr = if (remainingInCurrency > 0.0) String.format(Locale.US, "%.2f", remainingInCurrency) else ""
+    return lines.toMutableList().also { it[autoIdx] = line.copy(amount = amountStr) }
+}
+
 private fun splitMethodSummary(lines: List<SplitPayLine>): String {
     val methods = lines.map { it.method }.distinct()
     return if (methods.isEmpty()) "Mixto" else methods.joinToString(" + ")
@@ -156,9 +175,11 @@ private fun splitPaymentsPayload(lines: List<SplitPayLine>, bcvRate: Double?): L
         )
     }
 
-// Igual que renderCajaSplitRows/renderQsSplitRows en la web: una fila por método (selector
-// de método, moneda fija o a elegir según el método, monto, botón de quitar), el botón
-// "+ Agregar método" y la barra de estado "Cobrado: ... — falta ...".
+// Igual que splitPayGroupHtml/wireSplitPayGroups en la web: por cada línea, una tarjeta con
+// cabecera (número + quitar), los mismos botones de "Método de pago" que en modo un solo
+// método (ya no un dropdown), y moneda/monto debajo. Como mucho una línea es "resto
+// automático" (autoFilled): su monto se recalcula solo con lo que falte por cobrar cada vez
+// que cambia otra línea — pedido del usuario (ver SplitPayLine/applyAutoRemaining).
 @Composable
 private fun SplitPaymentEditor(
     lines: List<SplitPayLine>,
@@ -166,90 +187,104 @@ private fun SplitPaymentEditor(
     total: Double,
     onChange: (List<SplitPayLine>) -> Unit
 ) {
+    fun update(next: List<SplitPayLine>) {
+        onChange(applyAutoRemaining(next, bcvRate, total))
+    }
+
     Column {
         lines.forEachIndexed { idx, line ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Surface2)
+                    .padding(8.dp)
             ) {
-                var methodExpanded by remember { mutableStateOf(false) }
-                Box(Modifier.weight(1.3f)) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Surface2)
-                            .clickable { methodExpanded = true }
-                            .padding(horizontal = 8.dp, vertical = 7.dp)
-                    ) {
-                        Text(line.method, color = Light, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                    DropdownMenu(expanded = methodExpanded, onDismissRequest = { methodExpanded = false }) {
-                        METHODS.forEach { m ->
-                            DropdownMenuItem(text = { Text(m) }, onClick = {
-                                val opts = currenciesForMethod(m, bcvRate)
-                                val newCur = if (line.currency in opts) line.currency else opts.first()
-                                onChange(lines.toMutableList().also { it[idx] = line.copy(method = m, currency = newCur) })
-                                methodExpanded = false
-                            })
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Método ${idx + 1}" + if (line.autoFilled) " · resto automático" else "",
+                        color = Muted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        "✕ Quitar",
+                        color = Crit,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.clickable {
+                            val next = lines.toMutableList().also { it.removeAt(idx) }
+                            update(if (next.isEmpty()) listOf(newSplitLine(bcvRate)) else next)
                         }
-                    }
+                    )
                 }
-                val curOpts = currenciesForMethod(line.method, bcvRate)
-                if (curOpts.size <= 1) {
-                    if (bcvRate != null) {
-                        Text(
-                            if (curOpts.firstOrNull() == "USD") "US$" else "Bs",
-                            color = Muted,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                } else {
-                    var curExpanded by remember { mutableStateOf(false) }
-                    Box {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Surface2)
-                                .clickable { curExpanded = true }
-                                .padding(horizontal = 8.dp, vertical = 7.dp)
-                        ) {
-                            Text(if (line.currency == "USD") "US$" else "Bs", color = Light, style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.height(4.dp))
+                // Igual que los botones de "Método de pago" en modo un solo método: cada
+                // línea de pago mixto elige su método tocando una tarjeta, no un dropdown.
+                PaymentMethodGrid(line.method) { m ->
+                    val opts = currenciesForMethod(m, bcvRate)
+                    val newCur = if (line.currency in opts) line.currency else opts.first()
+                    update(lines.toMutableList().also { it[idx] = line.copy(method = m, currency = newCur) })
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val curOpts = currenciesForMethod(line.method, bcvRate)
+                    if (curOpts.size <= 1) {
+                        if (bcvRate != null) {
+                            Text(
+                                if (curOpts.firstOrNull() == "USD") "US$" else "Bs",
+                                color = Muted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
-                        DropdownMenu(expanded = curExpanded, onDismissRequest = { curExpanded = false }) {
-                            curOpts.forEach { c ->
-                                DropdownMenuItem(text = { Text(if (c == "USD") "US$" else "Bs") }, onClick = {
-                                    onChange(lines.toMutableList().also { it[idx] = line.copy(currency = c) })
-                                    curExpanded = false
-                                })
+                    } else {
+                        var curExpanded by remember { mutableStateOf(false) }
+                        Box {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Surface)
+                                    .clickable { curExpanded = true }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                            ) {
+                                Text(if (line.currency == "USD") "US$" else "Bs", color = Light, style = MaterialTheme.typography.labelSmall)
+                            }
+                            DropdownMenu(expanded = curExpanded, onDismissRequest = { curExpanded = false }) {
+                                curOpts.forEach { c ->
+                                    DropdownMenuItem(text = { Text(if (c == "USD") "US$" else "Bs") }, onClick = {
+                                        update(lines.toMutableList().also { it[idx] = line.copy(currency = c) })
+                                        curExpanded = false
+                                    })
+                                }
                             }
                         }
                     }
+                    OutlinedTextField(
+                        value = line.amount,
+                        onValueChange = { v ->
+                            // El usuario está escribiendo a mano: esta línea deja de ser
+                            // "resto automático" (si lo era) para no pisarse con el recálculo.
+                            update(lines.toMutableList().also { it[idx] = line.copy(amount = sanitizeAmountStr(v), autoFilled = false) })
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        placeholder = { Text("0.00") },
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
                 }
-                OutlinedTextField(
-                    value = line.amount,
-                    onValueChange = { v ->
-                        onChange(lines.toMutableList().also { it[idx] = line.copy(amount = sanitizeAmountStr(v)) })
-                    },
-                    modifier = Modifier.width(92.dp),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    placeholder = { Text("0.00") },
-                    textStyle = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    "✕",
-                    color = Crit,
-                    modifier = Modifier.clickable {
-                        val next = lines.toMutableList().also { it.removeAt(idx) }
-                        onChange(if (next.isEmpty()) listOf(newSplitLine(bcvRate)) else next)
-                    }
-                )
             }
         }
-        TextButton(onClick = { onChange(lines + newSplitLine(bcvRate)) }) {
-            Text("+ Agregar método", style = MaterialTheme.typography.labelSmall)
+        TextButton(onClick = {
+            // La línea nueva nace "resto automático"; las demás dejan de serlo (si alguna
+            // lo era) para que solo haya una línea recalculándose a la vez.
+            val frozen = lines.map { it.copy(autoFilled = false) }
+            update(frozen + newSplitLine(bcvRate).copy(autoFilled = true))
+        }) {
+            Text("+ Agregar método (resto automático)", style = MaterialTheme.typography.labelSmall)
         }
         val paid = splitLinesTotalUSD(lines, bcvRate)
         val (statusText, _, statusColor) = splitPayStatusText(paid, total, bcvRate)
