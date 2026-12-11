@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -101,21 +100,18 @@ private fun StationBoardScreen(
             Text(emptyStationsMsg, color = Muted, style = MaterialTheme.typography.bodyMedium)
             return@Column
         }
-        // LazyRow con columnas de ancho fijo (con scroll horizontal) en vez de un Row con
-        // weight(1f) por estación: así se ve igual en celular y en tablet, sea horizontal o
-        // vertical — con weight(1f), varias estaciones en un celular en vertical quedaban
-        // imposibles de leer.
-        LazyRow(
+        // Igual que renderStationBoard en la web: cada estación es una franja de ANCHO
+        // COMPLETO, una debajo de otra (se baja con el dedo para ver todas). Antes era un
+        // LazyRow de columnas angostas con scroll horizontal — se veía bien en tablet pero en
+        // celular tocaba descubrir que había que deslizar de lado para ver "Bebidas" o
+        // "Sopas", que quedaban fuera de pantalla sin ningún indicio.
+        LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(stations) { station ->
                 val stationTickets = tickets.filter { it.station == station && it.status < 3 && !it.cancelled }
-                Column(
-                    Modifier
-                        .then(if (stations.size == 1) Modifier.fillParentMaxWidth() else Modifier.width(280.dp))
-                        .fillMaxHeight()
-                ) {
+                Column(Modifier.fillMaxWidth()) {
                     // Igual que .station-header en la web: franja de color propio de la
                     // estación (no un color genérico) con ícono + nombre + conteo.
                     Row(
@@ -140,9 +136,11 @@ private fun StationBoardScreen(
                     Spacer(Modifier.height(10.dp))
                     if (stationTickets.isEmpty()) {
                         Text(emptyBoardMsg, color = Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    LazyColumn {
-                        items(stationTickets, key = { it.id }) { ticket ->
+                    } else {
+                        // Cada estación va dentro de un ítem del LazyColumn de afuera, así
+                        // que acá va un Column normal (no otro LazyColumn anidado) — la
+                        // cantidad de comandas a la vez por estación es chica.
+                        stationTickets.forEach { ticket ->
                             TicketCard(ticket, role, vm)
                         }
                     }
