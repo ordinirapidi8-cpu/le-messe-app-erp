@@ -1206,15 +1206,20 @@
       </div>
       <hr class="div" style="margin:10px 0;" />
       <div id="report-content"></div>
-      <div style="display:flex; gap:8px; margin-top:14px;">
-        <button type="button" class="btn" id="report-print-btn">🖨️ Guardar / Imprimir PDF</button>
+      <div id="report-printer-chips" class="methods-grid" style="display:none; margin:12px 0 0;"></div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button type="button" class="btn" id="report-direct-print-btn">🖨️ Imprimir reporte</button>
       </div>
-      <div class="hint" style="margin-top:4px;">En PC con impresora USB o de red instalada en Windows, usa este botón: aquí eliges la impresora.</div>
-      <div id="report-printer-chips" class="methods-grid" style="display:none; margin:8px 0 0;"></div>
+      <div class="hint" id="report-print-note" style="display:none; margin-top:6px;">✅ Reporte enviado a imprimir.</div>
+      <div class="hint" style="margin-top:4px;">Imprime directo en la tickera elegida arriba (igual que comandas y facturas): desde la app Android, o en PC con el puente de impresión local corriendo.</div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button type="button" class="btn secondary" id="report-print-btn">📄 Guardar como PDF</button>
+      </div>
+      <div class="hint" style="margin-top:4px;">Abre el diálogo de impresión de Windows: elige "Guardar como PDF" o cualquier otra impresora instalada.</div>
       <div style="display:flex; gap:8px; margin-top:8px;">
-        <button type="button" class="btn secondary" id="report-tickera-btn">📠 Imprimir en tickera</button>
+        <button type="button" class="btn secondary" id="report-tickera-btn">📠 Imprimir en tickera (RawBT)</button>
       </div>
-      <div class="hint" style="margin-top:4px;">Solo celular/tablet con la app RawBT instalada. En PC no hace nada (abre el panel de Compartir de Windows).</div>
+      <div class="hint" style="margin-top:4px;">Alternativa manual solo para celular/tablet con la app RawBT instalada.</div>
       <div style="display:flex; gap:8px; margin-top:10px;">
         <button type="button" class="btn secondary" id="reports-close-btn">Cerrar</button>
       </div>
@@ -4194,6 +4199,24 @@ document.getElementById("reports-overlay").addEventListener("click", (ev) => {
 });
 document.getElementById("report-print-btn").addEventListener("click", () => {
   window.print();
+});
+// Igual que tryAutoPrint() en Comanda/Factura: manda el reporte directo a la tickera
+// elegida arriba (red/Bluetooth/USB) sin pasar por ningún diálogo ni panel de Compartir —
+// solo funciona desde la app Android o, en PC, con el puente de impresión local corriendo
+// (y solo para impresoras "ip" en ese caso). Si falla o no aplica, deja los otros dos
+// botones (Guardar como PDF / Imprimir en tickera) como respaldo manual, igual que ya
+// pasa con Comanda/Factura.
+document.getElementById("report-direct-print-btn").addEventListener("click", async () => {
+  if (!lastReportText) return;
+  const note = document.getElementById("report-print-note");
+  note.style.display = "none";
+  const printerDoc = printers.find((p) => p.name === selectedReportPrinter) || null;
+  const printed = await tryAutoPrint(printerDoc, lastReportText);
+  note.style.color = printed ? "var(--ok)" : "var(--crit)";
+  note.textContent = printed
+    ? "✅ Reporte enviado a imprimir."
+    : "⚠️ No se pudo imprimir directo (revisa la tickera configurada en 🖨️ Impresoras). Usa \"Guardar como PDF\" o \"Imprimir en tickera\" como respaldo.";
+  note.style.display = "block";
 });
 document.getElementById("report-tickera-btn").addEventListener("click", () => {
   if (!lastReportText) return;

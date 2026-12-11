@@ -43,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
@@ -54,6 +55,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.InventoryItem
 import com.ordinirapidi.pos.data.Printer
 import com.ordinirapidi.pos.data.StaffMember
+import com.ordinirapidi.pos.print.buildReportPdf
+import com.ordinirapidi.pos.print.tryAutoPrintReporte
 import com.ordinirapidi.pos.ui.cocina.allStationList
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.Border
@@ -64,6 +67,7 @@ import com.ordinirapidi.pos.ui.theme.Ok
 import com.ordinirapidi.pos.ui.theme.Surface
 import com.ordinirapidi.pos.ui.theme.Surface2
 import com.ordinirapidi.pos.ui.theme.catColor
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
@@ -858,8 +862,14 @@ private fun PurchaseDialog(
 private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     val payments by vm.rangePayments.collectAsState()
     val config by vm.restaurantConfig.collectAsState()
+    val printers by vm.printers.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedDay by remember { mutableStateOf(java.util.Calendar.getInstance()) }
+    // Para el botón "🖨️ Imprimir reporte": null = no se ha intentado todavía, true/false =
+    // resultado del último intento (ver nota debajo del botón, igual que el note de la web).
+    var printing by remember { mutableStateOf(false) }
+    var printResult by remember { mutableStateOf<Boolean?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(selectedDay.timeInMillis) {
         val from = (selectedDay.clone() as java.util.Calendar).apply {
@@ -871,6 +881,7 @@ private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
             set(java.util.Calendar.SECOND, 59); set(java.util.Calendar.MILLISECOND, 999)
         }.time
         vm.loadRange(from, to)
+        printResult = null
     }
 
     val dayLabel = java.text.SimpleDateFormat("EEEE d 'de' MMMM, yyyy", Locale("es", "VE"))
@@ -910,6 +921,52 @@ private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         SalesSummaryBody(payments)
         Spacer(Modifier.height(16.dp))
+        // Igual que tryAutoPrint(reportPrinterDoc, lastReportText) en docs/index.html (botón
+        // "🖨️ Imprimir reporte"): manda el Corte Z directo a la tickera de tipo "factura"
+        // configurada (red/Bluetooth/USB), sin pasar por el panel de Compartir de Android.
+        Button(
+            enabled = !printing,
+            onClick = {
+                printing = true; printResult = null
+                val text = buildCorteZText(config, dayLabel, payments)
+                val printer = printers.firstOrNull { it.type == "factura" }
+                scope.launch {
+                    printResult = tryAutoPrintReporte(context, printer, text)
+                    printing = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+        ) { Text(if (printing) "Imprimiendo…" else "🖨️ Imprimir reporte") }
+        printResult?.let { ok ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (ok) "✅ Reporte enviado a imprimir."
+                else "⚠️ No se pudo imprimir directo (revisa la tickera en Configuración → Impresoras). Usa \"Guardar / Compartir PDF\" como respaldo.",
+                color = if (ok) Ok else Crit,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        // Igual que buildReportPdf(): un PDF de verdad (no el diálogo "Imprimir a PDF" de la
+        // web, acá no hay uno) que se puede guardar en Drive/Descargas o compartir, aparte de
+        // la impresión directa de arriba.
+        Button(
+            onClick = {
+                val text = buildCorteZText(config, dayLabel, payments)
+                val fileLabel = "CorteZ_" + java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(selectedDay.time)
+                val uri = buildReportPdf(context, fileLabel, "Cierre de caja diario · Corte Z — $dayLabel", text)
+                val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(android.content.Intent.createChooser(sendIntent, "Guardar o compartir PDF"))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+        ) { Text("📄 Guardar / Compartir PDF", color = Light) }
+        Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
                 val text = buildCorteZText(config, dayLabel, payments)
@@ -921,8 +978,8 @@ private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
                 context.startActivity(android.content.Intent.createChooser(sendIntent, "Compartir Corte Z"))
             },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Accent)
-        ) { Text("📤 Compartir / Imprimir") }
+            colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+        ) { Text("📤 Compartir texto (RawBT, WhatsApp, etc.)", color = Light) }
     }
 }
 

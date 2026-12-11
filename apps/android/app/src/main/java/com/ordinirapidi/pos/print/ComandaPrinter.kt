@@ -156,6 +156,26 @@ suspend fun tryAutoPrintFactura(context: Context, printer: Printer?, text: Strin
     }
 }
 
+/**
+ * Igual que tryAutoPrintComanda/tryAutoPrintFactura, pero para el Corte Z de Reportes (ver
+ * "🖨️ Imprimir reporte" en ReportesScreen, ConfigScreen.kt) — mismo tryAutoPrint(printerDoc,
+ * text) de docs/index.html, llamado ahí desde el botón "🖨️ Imprimir reporte" del modal de
+ * Reportes. Usa, igual que ya hace Factura en esta misma app nativa (ver "printers.firstOrNull
+ * { it.type == "factura" }" en CajaScreen.kt), la primera tickera de tipo "factura" registrada
+ * — la web deja elegir entre varias si hay 2+, pero la app nativa nunca lo hizo tampoco para
+ * Factura, así que Reportes sigue esa misma convención ya existente en vez de introducir una
+ * selección de impresora nueva solo para esta pantalla.
+ */
+suspend fun tryAutoPrintReporte(context: Context, printer: Printer?, text: String): Boolean {
+    if (printer == null) return false
+    return when (printer.connType) {
+        "ip" -> printer.ip?.let { ip -> printNetworkRaw(ip, (printer.port ?: 9100L).toInt(), text) } ?: false
+        "bluetooth" -> printer.mac?.let { mac -> printBluetoothRaw(context, mac, text) } ?: false
+        "usb" -> UsbPrinterBridge.printUsbRaw(context, text)
+        else -> false
+    }
+}
+
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
 private fun formatBsLocal(n: Double) = String.format(Locale("es", "VE"), "%,.2f", n)
 
