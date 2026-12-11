@@ -45,24 +45,54 @@ service cloud.firestore {
       return isStaff() && role() == 'admin';
     }
 
-    // Config general del restaurante (IVA, métodos de pago, nombre, moneda), MÁS el
-    // documento especial config/license (licencia/suscripción): ese se puede LEER con solo
-    // estar autenticado (sin depender de isStaff/licenseOk, para evitar un ciclo, y para que
-    // la app pueda mostrar el motivo exacto — vencida, suspendida, no configurada — en vez de
-    // solo errores de permiso) y NUNCA se puede escribir vía la app, ni siquiera el admin del
-    // restaurante: solo el dueño del producto la activa/renueva desde la consola de Firebase.
-    // (Un "allow write: if isAdmin()" aparte para /config/{doc} SÍ alcanzaría también a
-    // config/license —Firestore evalúa con "OR" entre match blocks que se solapan—, por eso
-    // la excepción va adentro de esta única regla y no en un match separado.)
-    match /config/{doc} {
-      allow read: if doc == 'license' ? isAuthed() : isStaff();
-      allow write: if doc == 'license' ? false : isAdmin();
+    // Admin principal (el dueño del negocio): su uid vive en config/principalAdmin, no en un
+    // campo del propio staff/{uid} — así protegerlo en la regla de /staff de abajo no
+    // depende de leer el doc que se está justamente borrando/editando. Null si todavía no lo
+    // reclamó nadie (restaurantes creados antes de que existiera esta protección).
+    function principalAdminUid() {
+      return exists(/databases/$(database)/documents/config/principalAdmin)
+        ? get(/databases/$(database)/documents/config/principalAdmin).data.uid
+        : null;
     }
 
-    // Empleados y sus roles (admin, mesero, cocina, caja)
+    // Config general del restaurante (IVA, métodos de pago, nombre, moneda), MÁS 2 documentos
+    // especiales:
+    // - config/license (licencia/suscripción): se puede LEER con solo estar autenticado (sin
+    //   depender de isStaff/licenseOk, para evitar un ciclo, y para que la app pueda mostrar
+    //   el motivo exacto — vencida, suspendida, no configurada — en vez de solo errores de
+    //   permiso) y NUNCA se puede escribir vía la app, ni siquiera el admin del restaurante:
+    //   solo el dueño del producto la activa/renueva desde la consola de Firebase.
+    // - config/principalAdmin (uid del admin principal — ver /staff/{uid} más abajo): se
+    //   puede crear UNA sola vez, por cualquier admin, y solo con su propio uid (no se puede
+    //   "nombrar" admin principal a otra persona) — así un restaurante ya en marcha (creado
+    //   antes de que existiera esto) se puede proteger sin pasar por la consola de Firebase.
+    //   Una vez creado, el doc ya existe, así que esta misma condición bloquea cualquier
+    //   update o delete posterior: queda inmutable desde la app, igual que config/license.
+    // (Un "allow write: if isAdmin()" aparte para /config/{doc} SÍ alcanzaría también a estos
+    // 2 docs —Firestore evalúa con "OR" entre match blocks que se solapan—, por eso las
+    // excepciones van adentro de esta única regla y no en un match separado.)
+    match /config/{doc} {
+      allow read: if doc == 'license' ? isAuthed() : isStaff();
+      allow write: if doc == 'license'
+        ? false
+        : doc == 'principalAdmin'
+          ? (isAdmin() &&
+             !exists(/databases/$(database)/documents/config/principalAdmin) &&
+             request.resource.data.uid == request.auth.uid)
+          : isAdmin();
+    }
+
+    // Empleados y sus roles (admin, mesero, cocina, caja). El admin principal (ver
+    // principalAdminUid() arriba) nunca pierde el rol de admin ni se puede borrar desde la
+    // app — ni siquiera él mismo, ni otro admin — para que el dueño del negocio no se quede
+    // afuera de su propio restaurante por accidente (o a propósito, si alguien más con
+    // acceso de admin lo intenta). El nombre sí se le puede seguir editando normalmente.
     match /staff/{uid} {
       allow read: if isStaff();
-      allow write: if isAdmin();
+      allow create: if isAdmin();
+      allow update: if isAdmin() &&
+        (uid != principalAdminUid() || request.resource.data.role == resource.data.role);
+      allow delete: if isAdmin() && uid != principalAdminUid();
     }
 
     // Menú: catálogo de categorías e ítems

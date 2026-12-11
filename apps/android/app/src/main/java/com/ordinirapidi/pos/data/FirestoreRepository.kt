@@ -393,6 +393,21 @@ class FirestoreRepository {
         db.collection("staff").document(uid).update("role", role).await()
     }
 
+    /** Uid del admin principal (dueño del negocio) — ver config/principalAdmin y las reglas
+     * de /staff en firestore.rules. Null si todavía nadie lo reclamó (restaurante creado
+     * antes de que existiera esta protección, o uno nuevo donde el primer admin se creó
+     * desde la web pero todavía no abrió Roles acá). Igual que principalAdminUid en
+     * docs/index.html. */
+    suspend fun principalAdminUid(): String? =
+        db.collection("config").document("principalAdmin").get().await().getString("uid")
+
+    /** Igual que el botón "👑 Marcarme como admin principal" en la web: solo funciona la
+     * PRIMERA vez (las reglas de Firestore rechazan un segundo intento, el doc ya existe),
+     * y solo con el propio uid de quien llama. */
+    suspend fun claimPrincipalAdmin(uid: String) {
+        db.collection("config").document("principalAdmin").set(mapOf("uid" to uid)).await()
+    }
+
     // ---------------- Insumos y compras (Config → Insumos y compras) ----------------
     suspend fun addInventoryItem(name: String, category: String, unit: String, min: Double, stock: Double) {
         db.collection("inventory").add(

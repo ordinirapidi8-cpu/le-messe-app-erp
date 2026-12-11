@@ -42,8 +42,25 @@ class ConfigViewModel : ViewModel() {
     private val _license = MutableStateFlow<License?>(null)
     val license: StateFlow<License?> = _license
 
+    // Uid del admin principal — ver RolesScreen/"👑 Admin principal" más abajo.
+    private val _principalAdminUid = MutableStateFlow<String?>(null)
+    val principalAdminUid: StateFlow<String?> = _principalAdminUid
+
     init {
         viewModelScope.launch { _license.value = repo.license() }
+        viewModelScope.launch { _principalAdminUid.value = repo.principalAdminUid() }
+    }
+
+    fun claimPrincipalAdmin(uid: String, onDone: (Throwable?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                repo.claimPrincipalAdmin(uid)
+                _principalAdminUid.value = uid
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e)
+            }
+        }
     }
 
     // ---------------- Empresa / PIN / Módulo de Bar ----------------

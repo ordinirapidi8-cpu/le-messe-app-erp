@@ -1928,6 +1928,10 @@ let tickets = [];
 let printers = [];
 let inventory = [];
 let staffList = [];
+// Uid del admin principal (dueño del negocio) — ver config/principalAdmin y las reglas de
+// /staff en firestore.rules. null = todavía nadie lo reclamó (restaurante creado antes de
+// que existiera esta protección); se recarga cada vez que se abre Roles de usuario.
+let principalAdminUid = null;
 let lastPurchaseRows = []; // última página de compras cargada, para poder exportarla a Excel
 let selectedTableId = null;
 let selectedCategory = null;
@@ -2036,6 +2040,10 @@ document.getElementById("setup-run-btn").addEventListener("click", async () => {
     await setDoc(doc(db, "staff", uid), {
       email, name: "Administrador", role: "admin"
     });
+    // Admin principal: este primer admin queda protegido desde el día 1 — no puede perder
+    // el rol de admin ni borrarse (ni él mismo, ni otro admin que se cree después), ver
+    // renderRolesList() y las reglas de /config/principalAdmin y /staff en firestore.rules.
+    await setDoc(doc(db, "config", "principalAdmin"), { uid });
     await setDoc(doc(db, "config", "restaurant"), {
       name, currency: "USD", taxRate: 0.16, paymentMethods: PAYMENT_METHODS_SEED,
       createdAt: serverTimestamp()
@@ -3803,6 +3811,12 @@ function renderRolesList() {
     // El propio admin que está dentro no puede quitarse su acceso ni cambiarse el rol
     // desde aquí, para no quedar bloqueado afuera por accidente.
     const isSelf = !!(currentStaff && s.id === currentStaff.uid);
+    // El admin PRINCIPAL (dueño del negocio) nunca puede perder el rol de admin ni
+    // borrarse — ni él mismo, ni ningún otro admin — ver config/principalAdmin y las
+    // reglas de /staff en firestore.rules (esto además lo hace cumplir del lado del
+    // servidor, no solo acá).
+    const isPrincipal = !!(principalAdminUid && s.id === principalAdminUid);
+    const locked = isSelf || isPrincipal;
     const row = document.createElement("div");
     row.className = "cat-manage-row";
     row.style.flexDirection = "column";
@@ -3812,11 +3826,16 @@ function renderRolesList() {
         <input type="text" class="role-name" value="${s.name || ""}" placeholder="Nombre"
           style="flex:1 1 110px; min-width:90px; padding:7px 8px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface2); color:var(--light); font-size:13px;" />
         <button type="button" class="cat-manage-icon-btn role-save-name" title="Guardar nombre">💾</button>
-        <select class="role-select" style="flex:1 1 150px;" ${isSelf ? "disabled" : ""}>${roleOptionsHtml(s.role)}</select>
+        <select class="role-select" style="flex:1 1 150px;" ${locked ? "disabled" : ""}>${roleOptionsHtml(s.role)}</select>
         <button type="button" class="cat-manage-icon-btn danger role-delete-btn" title="Quitar acceso"
-          ${isSelf ? 'disabled style="opacity:.35; cursor:not-allowed;"' : ""}>🗑️</button>
+          ${locked ? 'disabled style="opacity:.35; cursor:not-allowed;"' : ""}>🗑️</button>
       </div>
-      <div style="font-size:11px; color:var(--muted); margin-top:4px;">${s.email || ""}${isSelf ? " · (tú)" : ""}</div>
+      <div style="font-size:11px; color:var(--muted); margin-top:4px;">${s.email || ""}${isSelf ? " · (tú)" : ""}${isPrincipal ? " · 👑 Admin principal (protegido)" : ""}</div>
+      ${(!principalAdminUid && isSelf && s.role === "admin") ? `
+        <button type="button" class="btn secondary role-claim-principal-btn" style="width:auto; margin-top:6px; padding:5px 10px; font-size:11px;">
+          👑 Marcarme como admin principal
+        </button>
+      ` : ""}
     `;
     const nameInput = row.querySelector(".role-name");
     nameInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") row.querySelector(".role-save-name").click(); });
@@ -3826,7 +3845,7 @@ function renderRolesList() {
       try { await updateDoc(doc(db, "staff", s.id), { name: newName }); }
       catch (e) { showRolesError(e); }
     });
-    if (!isSelf) {
+    if (!locked) {
       row.querySelector(".role-select").addEventListener("change", async (ev) => {
         try { await updateDoc(doc(db, "staff", s.id), { role: ev.target.value }); }
         catch (e) { showRolesError(e); }
@@ -3837,6 +3856,14 @@ function renderRolesList() {
         catch (e) { showRolesError(e); }
       });
     }
+    row.querySelector(".role-claim-principal-btn")?.addEventListener("click", async () => {
+      if (!confirm("¿Marcarte como admin principal? Desde ahora tu cuenta ya no podrá perder el rol de admin ni ser borrada por nadie, ni siquiera por vos mismo, desde esta pantalla. Esto no se puede deshacer desde la app.")) return;
+      try {
+        await setDoc(doc(db, "config", "principalAdmin"), { uid: s.id });
+        principalAdminUid = s.id;
+        renderRolesList();
+      } catch (e) { showRolesError(e); }
+    });
     listEl.appendChild(row);
   });
 }
@@ -3855,13 +3882,17 @@ async function createStaffAuthUser(email, password) {
     try { await deleteApp(secondaryApp); } catch (e) { /* no-op */ }
   }
 }
-document.getElementById("roles-manage-btn").addEventListener("click", () => {
+document.getElementById("roles-manage-btn").addEventListener("click", async () => {
   document.getElementById("roles-error").style.display = "none";
   document.getElementById("roles-ok").style.display = "none";
   document.getElementById("role-new-name").value = "";
   document.getElementById("role-new-email").value = "";
   document.getElementById("role-new-password").value = "";
   document.getElementById("role-new-role").value = "mesero";
+  try {
+    const snap = await getDoc(doc(db, "config", "principalAdmin"));
+    principalAdminUid = snap.exists() ? snap.data().uid : null;
+  } catch (e) { principalAdminUid = null; }
   renderRolesList();
   document.getElementById("roles-overlay").style.display = "flex";
 });

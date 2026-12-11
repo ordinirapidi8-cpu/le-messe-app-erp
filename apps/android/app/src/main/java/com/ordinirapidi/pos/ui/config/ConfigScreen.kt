@@ -98,7 +98,7 @@ fun ConfigScreen(currentStaff: StaffMember, vm: ConfigViewModel = viewModel()) {
 
     when (section) {
         null -> ConfigMenu(onSelect = { section = it })
-        "roles" -> RolesScreen(vm, onBack = { section = null })
+        "roles" -> RolesScreen(vm, currentStaff, onBack = { section = null })
         "empresa" -> EmpresaScreen(vm, onBack = { section = null })
         "impresoras" -> ImpresorasScreen(vm, onBack = { section = null })
         "pin" -> PinScreen(vm, onBack = { section = null })
@@ -173,8 +173,13 @@ private fun roleLabel(role: String) = when (role) {
 }
 
 @Composable
-private fun RolesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+private fun RolesScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: () -> Unit) {
     val staff by vm.staff.collectAsState()
+    // Admin principal (dueño del negocio): ver config/principalAdmin y las reglas de /staff
+    // en firestore.rules, y renderRolesList()/principalAdminUid en docs/index.html — el
+    // nativo no tiene (todavía) botón de borrar cuenta, así que acá solo protege el cambio
+    // de rol, pero el servidor (Firestore) igual rechaza un borrado si alguna vez se agrega.
+    val principalAdminUid by vm.principalAdminUid.collectAsState()
     var showNew by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -183,6 +188,7 @@ private fun RolesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var editingUid by remember { mutableStateOf<String?>(null) }
+    var showClaimConfirm by remember { mutableStateOf(false) }
 
     ConfigSubScreen("Roles de usuario", onBack) {
         Text(
@@ -192,36 +198,85 @@ private fun RolesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(staff, key = { it.uid }) { member ->
+                val isPrincipal = principalAdminUid != null && member.uid == principalAdminUid
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(member.name.ifBlank { member.email }, color = Light)
-                        Text(member.email, color = Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Box {
                         Text(
-                            roleLabel(member.role),
-                            color = Accent,
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.clickable { editingUid = member.uid }
+                            member.email + if (isPrincipal) " · 👑 Admin principal" else "",
+                            color = Muted, style = MaterialTheme.typography.bodySmall
                         )
-                        DropdownMenu(expanded = editingUid == member.uid, onDismissRequest = { editingUid = null }) {
-                            ROLES.forEach { r ->
-                                DropdownMenuItem(
-                                    text = { Text(roleLabel(r)) },
-                                    onClick = {
-                                        vm.changeStaffRole(member.uid, r)
-                                        editingUid = null
-                                    }
-                                )
+                    }
+                    if (isPrincipal) {
+                        Text(roleLabel(member.role), color = Muted, style = MaterialTheme.typography.labelMedium)
+                    } else {
+                        Box {
+                            Text(
+                                roleLabel(member.role),
+                                color = Accent,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.clickable { editingUid = member.uid }
+                            )
+                            DropdownMenu(expanded = editingUid == member.uid, onDismissRequest = { editingUid = null }) {
+                                ROLES.forEach { r ->
+                                    DropdownMenuItem(
+                                        text = { Text(roleLabel(r)) },
+                                        onClick = {
+                                            vm.changeStaffRole(member.uid, r)
+                                            editingUid = null
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                // Botón para que EL admin principal se marque a sí mismo la primera vez —
+                // solo aparece mientras nadie lo haya reclamado todavía (restaurantes ya en
+                // marcha, creados antes de que existiera esta protección); igual que el botón
+                // equivalente en renderRolesList() de la web. Después de usarlo una vez,
+                // Firestore rechaza cualquier otro intento (el doc ya existe).
+                if (principalAdminUid == null && member.uid == currentStaff.uid && member.role == "admin") {
+                    Button(
+                        onClick = { showClaimConfirm = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Surface2),
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    ) { Text("👑 Marcarme como admin principal", style = MaterialTheme.typography.labelSmall) }
+                }
                 Divider()
             }
+        }
+        if (showClaimConfirm) {
+            AlertDialog(
+                onDismissRequest = { showClaimConfirm = false },
+                title = { Text("¿Marcarte como admin principal?") },
+                text = {
+                    Text(
+                        "Desde ahora tu cuenta ya no podrá perder el rol de admin ni ser borrada por nadie, " +
+                            "ni siquiera por vos mismo. Esto no se puede deshacer desde la app."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showClaimConfirm = false
+                            vm.claimPrincipalAdmin(currentStaff.uid) { err ->
+                                if (err != null) error = "No se pudo marcar: ${err.message}"
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                    ) { Text("Sí, marcarme") }
+                },
+                dismissButton = {
+                    Button(
+                        onClick = { showClaimConfirm = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                    ) { Text("Cancelar") }
+                }
+            )
         }
         Spacer(Modifier.height(10.dp))
         if (!showNew) {

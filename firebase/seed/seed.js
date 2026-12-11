@@ -149,6 +149,10 @@ async function seedAdmin() {
     role: 'admin',
     createdAt: FieldValue.serverTimestamp()
   });
+  // Admin principal: igual que en el setup inicial de la web (setup-run-btn) — este admin
+  // queda protegido desde el día 1, no puede perder el rol ni borrarse (ver
+  // firestore.rules: /config/principalAdmin y /staff).
+  await db.doc('config/principalAdmin').set({ uid: user.uid });
   console.log(`✔ Usuario admin creado: ${adminEmail}`);
   console.log(`  Contraseña temporal: ${password}  (pídele que la cambie al primer login)`);
 }
