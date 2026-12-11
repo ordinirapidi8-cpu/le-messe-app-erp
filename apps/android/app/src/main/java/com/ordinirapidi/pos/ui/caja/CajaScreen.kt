@@ -900,58 +900,63 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                         Spacer(Modifier.height(6.dp))
                         Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
                     }
-                    Spacer(Modifier.height(10.dp))
-                    val qsCanCharge = cart.isNotEmpty() && !charging &&
-                        (!splitMode || kotlin.math.abs(splitLinesTotalUSD(splitLines, bcvRate) - total) < 0.01)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = qsCanCharge,
-                            onClick = {
-                                charging = true; error = null
-                                val chargeMethod = if (splitMode) {
-                                    splitMethodSummary(splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 })
-                                } else method
-                                val payload = if (splitMode) splitPaymentsPayload(splitLines, bcvRate) else null
-                                val cartSnapshot = cart
-                                val breakdown = if (splitMode) {
-                                    splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 }.map {
-                                        it.method to (if (it.currency == "Bs") "Bs ${formatBs((it.amount.toDoubleOrNull() ?: 0.0))}" else money(it.amount.toDoubleOrNull() ?: 0.0))
-                                    }
-                                } else emptyList()
-                                scope.launch {
-                                    try {
-                                        val invoiceNumber = repo.directSale(cart, chargeMethod, payload)
-                                        method = chargeMethod
-                                        // Igual que closeQuickSale(); openFacturaModal(lastInvoice) en la web: se
-                                        // cierra este diálogo y se abre el comprobante en su lugar (ver onCharged
-                                        // en CajaScreen, que también intenta imprimirlo solo).
-                                        onCharged(
-                                            FacturaData(
-                                                invoiceNo = formatInvoiceNo(invoiceNumber),
-                                                tableLabel = "Venta directa",
-                                                items = cartSnapshot,
-                                                subtotal = subtotal, tax = tax, total = total,
-                                                method = chargeMethod, bcvRate = bcvRate,
-                                                cashier = cashierName,
-                                                splitBreakdown = breakdown
-                                            )
-                                        )
-                                    } catch (e: Exception) {
-                                        error = "No se pudo cobrar: ${e.message}"
-                                    } finally {
-                                        charging = false
-                                    }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent)
-                        ) { Text(if (charging) "Cobrando…" else "Cobrar ${money(total)}") }
-                        Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
-                            Text("Cancelar")
-                        }
-                    }
                     }
                 }
                 )
+                // Footer fijo, FUERA del scroll de "second": antes "Cobrar"/"Cancelar" vivían
+                // adentro de ese scroll, y con poco espacio asignado (varios métodos de pago,
+                // pago mixto abierto, carrito largo, etc.) quedaban fuera del área visible sin
+                // forma de llegar a ellos. Ahora siempre están a la vista, sin importar cuánto
+                // contenido haya arriba.
+                Spacer(Modifier.height(10.dp))
+                val qsCanCharge = cart.isNotEmpty() && !charging &&
+                    (!splitMode || kotlin.math.abs(splitLinesTotalUSD(splitLines, bcvRate) - total) < 0.01)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = qsCanCharge,
+                        onClick = {
+                            charging = true; error = null
+                            val chargeMethod = if (splitMode) {
+                                splitMethodSummary(splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 })
+                            } else method
+                            val payload = if (splitMode) splitPaymentsPayload(splitLines, bcvRate) else null
+                            val cartSnapshot = cart
+                            val breakdown = if (splitMode) {
+                                splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 }.map {
+                                    it.method to (if (it.currency == "Bs") "Bs ${formatBs((it.amount.toDoubleOrNull() ?: 0.0))}" else money(it.amount.toDoubleOrNull() ?: 0.0))
+                                }
+                            } else emptyList()
+                            scope.launch {
+                                try {
+                                    val invoiceNumber = repo.directSale(cart, chargeMethod, payload)
+                                    method = chargeMethod
+                                    // Igual que closeQuickSale(); openFacturaModal(lastInvoice) en la web: se
+                                    // cierra este diálogo y se abre el comprobante en su lugar (ver onCharged
+                                    // en CajaScreen, que también intenta imprimirlo solo).
+                                    onCharged(
+                                        FacturaData(
+                                            invoiceNo = formatInvoiceNo(invoiceNumber),
+                                            tableLabel = "Venta directa",
+                                            items = cartSnapshot,
+                                            subtotal = subtotal, tax = tax, total = total,
+                                            method = chargeMethod, bcvRate = bcvRate,
+                                            cashier = cashierName,
+                                            splitBreakdown = breakdown
+                                        )
+                                    )
+                                } catch (e: Exception) {
+                                    error = "No se pudo cobrar: ${e.message}"
+                                } finally {
+                                    charging = false
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                    ) { Text(if (charging) "Cobrando…" else "Cobrar ${money(total)}") }
+                    Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                        Text("Cancelar")
+                    }
+                }
             }
         }
     }
