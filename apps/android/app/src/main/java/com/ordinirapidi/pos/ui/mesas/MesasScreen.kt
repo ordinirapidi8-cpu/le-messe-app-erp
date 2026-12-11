@@ -577,9 +577,16 @@ private fun ProductCard(
     }
     var catMenuExpanded by remember { mutableStateOf(false) }
 
+    // La web usa un alto fijo acá (.menu-card-admin, 268px) porque en un <div> de CSS Grid
+    // calcular el alto de cada fila A PARTIR del contenido podía fallar distinto según el
+    // zoom/tamaño de fuente y encimar una tarjeta con la de la fila siguiente (ver el
+    // comentario de esa clase en docs/index.html) — un problema específico de ese layout.
+    // LazyVerticalGrid no mide así: cada tarjeta ya se mide según su propio contenido, sin
+    // ese riesgo. Copiar el mismo truco acá no evitaba nada y además dejaba un margen vacío
+    // grande en las tarjetas sin descripción (no todas necesitan el mismo alto), así que acá
+    // la tarjeta simplemente crece según lo que tenga adentro.
     Column(
         Modifier
-            .height(if (isAdmin) 268.dp else 216.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Surface)
             .border(1.dp, Border, RoundedCornerShape(14.dp))
