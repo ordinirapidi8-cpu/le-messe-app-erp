@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -151,11 +152,14 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
 
     AdaptiveTwoPane(
         modifier = Modifier.padding(16.dp),
+        // En la web, #mesas-layout es siempre .mode-floor O .mode-order (nunca los dos a la
+        // vez, ni en PC/tablet: no hay media query que cambie eso) — el selector
+        // switch-floor-btn/switch-order-btn manda a cualquier ancho. Por eso acá el
+        // breakpoint del modo "lado a lado" se deja fuera de rango a propósito: siempre que
+        // haya firstLabel/secondLabel se usa el selector tipo pestaña, nunca el Row.
+        breakpoint = 100000.dp,
         firstWeight = 2f,
         secondWeight = 1.3f,
-        // En celular vertical, igual que switch-floor-btn/switch-order-btn en la web: una
-        // sección a la vez a pantalla completa (antes se apilaban las dos repartiendo un
-        // alto fijo, y el Menú — con sus tarjetas de producto — quedaba sin espacio real).
         firstLabel = "🗺️ Mesas",
         secondLabel = "📋 Menú",
         first = {
@@ -218,134 +222,251 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
             }
         },
         second = {
-            // Todo el contenido del pedido (categorías, tarjetas de producto, cuenta) va
-            // dentro de un scroll propio con alto acotado en la grilla de productos — antes
-            // la grilla pedía "weight(1f)" contra un alto ya repartido con la grilla de
-            // mesas, así que apenas el resto del contenido (barra de admin, categorías)
-            // ocupaba más que su parte, la grilla de productos quedaba con alto cero
-            // (invisible, como si las categorías "no abrieran"). Con scroll propio, el
-            // Menú siempre se ve completo, sin importar cuántas categorías o líneas tenga
-            // la cuenta.
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            // Pedido de la mesa seleccionada
+            // Pedido de la mesa seleccionada (encabezado común, igual que #pedido-title).
             Text(
                 "Pedido — ${selectedTable?.label ?: selectedId}",
                 style = MaterialTheme.typography.titleMedium
             )
             Spacer(Modifier.height(10.dp))
-            // Igual que menu-admin-bar en la web: solo visible para admin, arriba de la
-            // grilla de categorías del pedido.
-            if (isAdmin) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { editingProduct = null; showProductForm = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
-                    ) { Text("➕ Nuevo producto", style = MaterialTheme.typography.labelMedium) }
-                    Button(
-                        onClick = { showCategoryManage = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Surface2)
-                    ) { Text("🗂️ Categorías", color = Light, style = MaterialTheme.typography.labelMedium) }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-            // Igual que .cat-grid/.cat-chip en la web: bloques de color de 3 columnas con
-            // ícono + nombre + conteo (ya no los FilterChip chicos).
-            CategoryTileGrid(
-                categories = categories,
-                counts = categories.associateWith { c -> menu.count { it.category == c } },
-                selected = activeCategory,
-                countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
-                onSelect = { selectedCategory = it }
-            )
-            Spacer(Modifier.height(10.dp))
-            // Igual que .menu-grid/.menu-card en la web: tarjetas con foto, precio (+ Bs),
-            // selector de categoría y Editar/Borrar para admin — antes acá había una lista
-            // simple de filas con solo ✏️/🗑️ chiquitos, que no se parecía a la WebView.
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 118.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.heightIn(max = 460.dp)
-            ) {
-                items(menu.filter { it.category == activeCategory }, key = { it.id }) { item: MenuItem ->
-                    ProductCard(
-                        item = item,
-                        isAdmin = isAdmin,
-                        bcvRate = bcvRate,
-                        categories = categories,
-                        onAdd = { vm.addItem(item) },
-                        onPhotoPicked = { dataUrl -> vm.updateMenuItemImage(item.id, dataUrl) },
-                        onMoveCategory = { newCat ->
-                            vm.saveMenuItem(item.id, item.name, newCat, item.station, item.price, item.description, item.image)
-                        },
-                        onEdit = { editingProduct = item; showProductForm = true },
-                        onDelete = { deletingProduct = item }
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Card {
-                Column(Modifier.padding(12.dp)) {
-                    if (order.isEmpty()) {
-                        Text(
-                            "Sin ítems todavía.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Muted
-                        )
-                    } else {
-                        order.forEachIndexed { index, line ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+            // Igual que .pedido-body en la web: en PC/tablet horizontal (≥860px allá, 860dp
+            // acá) categorías+productos van a la izquierda y la cuenta queda fija a la
+            // derecha con su propio scroll (#order-lines) — así el total y "Enviar a cocina"
+            // siempre se ven, sin importar cuántos ítems tenga el pedido. En celular (angosto)
+            // todo se apila en una sola columna con scroll propio, como antes.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                if (maxWidth >= 860.dp) {
+                    Row(Modifier.fillMaxSize()) {
+                        Column(Modifier.weight(1.3f).fillMaxHeight()) {
+                            if (isAdmin) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { editingProduct = null; showProductForm = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                                    ) { Text("➕ Nuevo producto", style = MaterialTheme.typography.labelMedium) }
+                                    Button(
+                                        onClick = { showCategoryManage = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                                    ) { Text("🗂️ Categorías", color = Light, style = MaterialTheme.typography.labelMedium) }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                            }
+                            CategoryTileGrid(
+                                categories = categories,
+                                counts = categories.associateWith { c -> menu.count { it.category == c } },
+                                selected = activeCategory,
+                                countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
+                                onSelect = { selectedCategory = it }
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 150.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text("${line.qty}× ${line.name}")
-                                Row {
-                                    Text(money(line.qty * line.price))
-                                    Spacer(Modifier.width(8.dp))
+                                items(menu.filter { it.category == activeCategory }, key = { it.id }) { item: MenuItem ->
+                                    ProductCard(
+                                        item = item,
+                                        isAdmin = isAdmin,
+                                        bcvRate = bcvRate,
+                                        categories = categories,
+                                        onAdd = { vm.addItem(item) },
+                                        onPhotoPicked = { dataUrl -> vm.updateMenuItemImage(item.id, dataUrl) },
+                                        onMoveCategory = { newCat ->
+                                            vm.saveMenuItem(item.id, item.name, newCat, item.station, item.price, item.description, item.image)
+                                        },
+                                        onEdit = { editingProduct = item; showProductForm = true },
+                                        onDelete = { deletingProduct = item }
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.width(360.dp).fillMaxHeight()) {
+                            Card(Modifier.fillMaxHeight()) {
+                                Column(Modifier.padding(12.dp).fillMaxHeight()) {
+                                    if (order.isEmpty()) {
+                                        Text(
+                                            "Sin ítems todavía.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Muted
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                    } else {
+                                        LazyColumn(Modifier.weight(1f)) {
+                                            items(order.size) { index ->
+                                                val line = order[index]
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("${line.qty}× ${line.name}")
+                                                    Row {
+                                                        Text(money(line.qty * line.price))
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(
+                                                            "✕",
+                                                            color = Crit,
+                                                            modifier = Modifier.clickable { vm.removeLine(index) }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Divider(Modifier.padding(vertical = 8.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Subtotal"); Text(money(subtotal))
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("IVA (${pct(taxRate)}%)"); Text(money(tax))
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Total", style = MaterialTheme.typography.titleSmall)
+                                        Text(money(total), style = MaterialTheme.typography.titleSmall)
+                                    }
+                                    bsSubline(total, bcvRate)?.let { bs ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            Text(bs, color = Muted, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    Button(
+                                        onClick = { vm.sendToKitchen(selectedTable?.label ?: selectedId) },
+                                        enabled = order.isNotEmpty(),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                                    ) {
+                                        Text("Enviar a cocina →")
+                                    }
+                                    if (lastSent != null) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "Pedido de $lastSent enviado a cocina.",
+                                            color = Ok,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Celular: todo apilado en una sola columna con scroll propio — antes la
+                    // grilla de productos pedía "weight(1f)" contra un alto ya repartido con
+                    // la grilla de mesas, así que apenas el resto del contenido (barra de
+                    // admin, categorías) ocupaba más que su parte, la grilla quedaba con alto
+                    // cero (invisible, como si las categorías "no abrieran"). Con scroll
+                    // propio, el Menú siempre se ve completo.
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        if (isAdmin) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { editingProduct = null; showProductForm = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                                ) { Text("➕ Nuevo producto", style = MaterialTheme.typography.labelMedium) }
+                                Button(
+                                    onClick = { showCategoryManage = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                                ) { Text("🗂️ Categorías", color = Light, style = MaterialTheme.typography.labelMedium) }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        CategoryTileGrid(
+                            categories = categories,
+                            counts = categories.associateWith { c -> menu.count { it.category == c } },
+                            selected = activeCategory,
+                            countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
+                            onSelect = { selectedCategory = it }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 118.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.heightIn(max = 460.dp)
+                        ) {
+                            items(menu.filter { it.category == activeCategory }, key = { it.id }) { item: MenuItem ->
+                                ProductCard(
+                                    item = item,
+                                    isAdmin = isAdmin,
+                                    bcvRate = bcvRate,
+                                    categories = categories,
+                                    onAdd = { vm.addItem(item) },
+                                    onPhotoPicked = { dataUrl -> vm.updateMenuItemImage(item.id, dataUrl) },
+                                    onMoveCategory = { newCat ->
+                                        vm.saveMenuItem(item.id, item.name, newCat, item.station, item.price, item.description, item.image)
+                                    },
+                                    onEdit = { editingProduct = item; showProductForm = true },
+                                    onDelete = { deletingProduct = item }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Card {
+                            Column(Modifier.padding(12.dp)) {
+                                if (order.isEmpty()) {
                                     Text(
-                                        "✕",
-                                        color = Crit,
-                                        modifier = Modifier.clickable { vm.removeLine(index) }
+                                        "Sin ítems todavía.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Muted
+                                    )
+                                } else {
+                                    order.forEachIndexed { index, line ->
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("${line.qty}× ${line.name}")
+                                            Row {
+                                                Text(money(line.qty * line.price))
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    "✕",
+                                                    color = Crit,
+                                                    modifier = Modifier.clickable { vm.removeLine(index) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Divider(Modifier.padding(vertical = 8.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Subtotal"); Text(money(subtotal))
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("IVA (${pct(taxRate)}%)"); Text(money(tax))
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Total", style = MaterialTheme.typography.titleSmall)
+                                    Text(money(total), style = MaterialTheme.typography.titleSmall)
+                                }
+                                bsSubline(total, bcvRate)?.let { bs ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        Text(bs, color = Muted, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Button(
+                                    onClick = { vm.sendToKitchen(selectedTable?.label ?: selectedId) },
+                                    enabled = order.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                                ) {
+                                    Text("Enviar a cocina →")
+                                }
+                                if (lastSent != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        "Pedido de $lastSent enviado a cocina.",
+                                        color = Ok,
+                                        style = MaterialTheme.typography.bodySmall
                                     )
                                 }
                             }
                         }
                     }
-                    Divider(Modifier.padding(vertical = 8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Subtotal"); Text(money(subtotal))
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("IVA (${pct(taxRate)}%)"); Text(money(tax))
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Total", style = MaterialTheme.typography.titleSmall)
-                        Text(money(total), style = MaterialTheme.typography.titleSmall)
-                    }
-                    bsSubline(total, bcvRate)?.let { bs ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            Text(bs, color = Muted, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = { vm.sendToKitchen(selectedTable?.label ?: selectedId) },
-                        enabled = order.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
-                    ) {
-                        Text("Enviar a cocina →")
-                    }
-                    if (lastSent != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Pedido de $lastSent enviado a cocina.",
-                            color = Ok,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
                 }
-            }
             }
         }
     )
