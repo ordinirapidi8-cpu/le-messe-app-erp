@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -21,9 +23,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.ordinirapidi.pos.R
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.StaffMember
 import kotlinx.coroutines.launch
@@ -42,7 +46,13 @@ fun LoginScreen(onSignedIn: (StaffMember) -> Unit) {
             modifier = Modifier.widthIn(max = 360.dp).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Restaurant POS", style = MaterialTheme.typography.headlineSmall)
+            Image(
+                painter = painterResource(R.drawable.logo_restpos),
+                contentDescription = null,
+                modifier = Modifier.size(96.dp)
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("RestPOS", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Inicia sesión con tu usuario de personal",
