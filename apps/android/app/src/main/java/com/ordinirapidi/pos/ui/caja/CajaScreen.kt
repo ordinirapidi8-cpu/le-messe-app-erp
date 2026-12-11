@@ -801,13 +801,21 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                 breakpoint = 480.dp,
                 firstWeight = 1.3f,
                 secondWeight = 1f,
+                // En celular (angosto, menos de 480dp) repartir el alto 1.3:1 entre
+                // productos/categorías y carrito/pago dejaba a cada mitad con SU PROPIO
+                // scroll interno, a ciegas de cuánto contenido tenía la otra — con 8
+                // categorías + varios métodos de pago, cada mitad terminaba cortada a medio
+                // renglón, sin ningún indicio visual de que hiciera falta scrollear esa
+                // mitad en particular (se veía igual que "cramped"/roto). Con
+                // stackedScrollTogether, "first" y "second" van en UN solo scroll
+                // compartido, uno debajo del otro — no compiten por una fracción fija de
+                // alto, cada uno ocupa lo que necesita y el conjunto se scrollea entero.
+                stackedScrollTogether = true,
                 first = {
-                    // Scroll propio en vez de "weight(1f)" contra el alto ya repartido con
-                    // "second": podía dejar la grilla de categorías recortada a mitad de la
-                    // última fila — se veía la tarjeta de color pero sin ícono/texto/conteo,
-                    // porque esos quedaban debajo del borde recortado (mismo problema que en
-                    // Mesas). El título ya va en el encabezado de arriba, no acá.
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    // El título ya va en el encabezado de arriba, no acá. Ya NO lleva su
+                    // propio weight()/verticalScroll(): con stackedScrollTogether eso lo
+                    // maneja AdaptiveTwoPane para "first" y "second" juntos.
+                    Column(Modifier.fillMaxWidth()) {
                     // Igual que en el Menú de Mesas: las tarjetas de producto van ANTES que
                     // la grilla de categorías (pedido del usuario, igual que en la web).
                     LazyVerticalGrid(
@@ -847,7 +855,9 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                     }
                 },
                 second = {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    // Tampoco lleva ya su propio weight()/verticalScroll() — ver comentario
+                    // en "first" de más arriba.
+                    Column(Modifier.fillMaxWidth()) {
                     Text("Cuenta", style = MaterialTheme.typography.titleSmall, color = Light)
                     Spacer(Modifier.height(6.dp))
                     if (cart.isEmpty()) {

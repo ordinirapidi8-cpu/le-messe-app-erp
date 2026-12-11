@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.runtime.Composable
@@ -60,6 +62,15 @@ fun AdaptiveTwoPane(
     // crecer mucho, en vez de depender de este weight) y "second" se queda con TODO el
     // alto restante.
     firstWrapsContent: Boolean = false,
+    // También solo afecta el modo apilado: en vez de repartir el alto disponible entre
+    // "first" y "second" (cada uno con su propio scroll interno, a ciegas de cuánto
+    // contenido tiene el otro — en Venta directa eso dejaba categorías y métodos de pago
+    // cortados a la mitad, sin forma obvia de notar que había que scrollear cada mitad por
+    // separado), con stackedScrollTogether=true "first" y "second" van uno debajo del otro
+    // en UN solo scroll compartido, cada uno a su alto natural. Quien llama con esto en true
+    // no debe poner su propio verticalScroll()/weight() dentro de first/second (ya scrollea
+    // el conjunto), solo heightIn(max=...) en listas largas si hace falta un tope interno.
+    stackedScrollTogether: Boolean = false,
     first: @Composable ColumnScope.() -> Unit,
     second: @Composable ColumnScope.() -> Unit
 ) {
@@ -107,6 +118,16 @@ fun AdaptiveTwoPane(
                 Column(Modifier.weight(1f).fillMaxWidth()) {
                     if (currentShowFirst) first() else second()
                 }
+            }
+        } else if (stackedScrollTogether) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                first()
+                Spacer(Modifier.height(16.dp))
+                second()
             }
         } else if (firstWrapsContent) {
             Column(Modifier.fillMaxSize()) {
