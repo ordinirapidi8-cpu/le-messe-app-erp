@@ -938,7 +938,15 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                 Spacer(Modifier.height(10.dp))
                 val qsCanCharge = cart.isNotEmpty() && !charging &&
                     (!splitMode || kotlin.math.abs(splitLinesTotalUSD(splitLines, bcvRate) - total) < 0.01)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Además de .navigationBarsPadding() (que en tu captura anterior seguía sin
+                // despejar la barra — el inset que debería reportar la ventana del diálogo
+                // seguía dando 0 pese a WindowCompat.setDecorFitsSystemWindows), un margen
+                // fijo de 28dp acá abajo: no depende de que ese inset se calcule bien, así
+                // que da un respiro garantizado pase lo que pase con esa API en tu equipo.
+                Row(
+                    Modifier.padding(bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Button(
                         enabled = qsCanCharge,
                         onClick = {
