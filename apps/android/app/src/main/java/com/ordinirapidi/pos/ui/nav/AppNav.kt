@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -48,6 +50,8 @@ import com.ordinirapidi.pos.ui.cocina.BarScreen
 import com.ordinirapidi.pos.ui.cocina.CocinaScreen
 import com.ordinirapidi.pos.ui.login.LoginScreen
 import com.ordinirapidi.pos.ui.mesas.MesasScreen
+import com.ordinirapidi.pos.ui.theme.Accent
+import com.ordinirapidi.pos.ui.theme.Muted
 import kotlinx.coroutines.delay
 
 private sealed class Dest(val route: String, val label: String, val icon: ImageVector, val roles: Set<String>) {
@@ -181,7 +185,18 @@ private fun AuthenticatedNav(repo: FirestoreRepository, currentStaff: StaffMembe
                             }
                         },
                         icon = { Icon(dest.icon, contentDescription = dest.label) },
-                        label = { Text(dest.label) }
+                        label = { Text(dest.label) },
+                        // Igual que .tab-btn.active { color: var(--accent) } en la web: solo
+                        // cambia el color del ícono/texto, sin la "píldora" de fondo que trae
+                        // por defecto Material3 (que salía en un morado que no es de la
+                        // paleta, porque nunca se definió secondaryContainer en el tema).
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Accent,
+                            selectedTextColor = Accent,
+                            indicatorColor = Color.Transparent,
+                            unselectedIconColor = Muted,
+                            unselectedTextColor = Muted
+                        )
                     )
                 }
             }

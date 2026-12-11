@@ -29,6 +29,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Divider
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -154,7 +155,13 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
                     FilterChip(
                         selected = cat == activeCategory,
                         onClick = { selectedCategory = cat },
-                        label = { Text(cat) }
+                        label = { Text(cat) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Accent,
+                            selectedLabelColor = Color.White,
+                            containerColor = Surface2,
+                            labelColor = Muted
+                        )
                     )
                 }
             }
