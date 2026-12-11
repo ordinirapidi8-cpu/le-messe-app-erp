@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import com.ordinirapidi.pos.R
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.StaffMember
+import com.ordinirapidi.pos.ui.theme.Light
+import com.ordinirapidi.pos.ui.theme.Muted
 import kotlinx.coroutines.launch
 
 @Composable
@@ -52,11 +54,12 @@ fun LoginScreen(onSignedIn: (StaffMember) -> Unit) {
                 modifier = Modifier.size(96.dp)
             )
             Spacer(Modifier.height(12.dp))
-            Text("RestPOS", style = MaterialTheme.typography.headlineSmall)
+            Text("RestPOS", style = MaterialTheme.typography.headlineSmall, color = Light)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Inicia sesión con tu usuario de personal",
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted
             )
             Spacer(Modifier.height(24.dp))
             OutlinedTextField(

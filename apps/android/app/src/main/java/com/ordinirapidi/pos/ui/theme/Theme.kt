@@ -1,8 +1,14 @@
 package com.ordinirapidi.pos.ui.theme
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+// Alias: este archivo ya define "val Surface = Color(...)" para el color de fondo de
+// tarjetas (igual que --surface en la web); importar el composable de Material3 con el
+// mismo nombre "Surface" sería confuso de leer aunque Kotlin lo resuelva bien por contexto.
+import androidx.compose.material3.Surface as Material3Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 // Misma paleta EXACTA que la web (ver docs/index.html → :root), para que el POS y el
@@ -70,5 +76,15 @@ private val AppColors = darkColorScheme(
 
 @Composable
 fun RestaurantPOSTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = AppColors, content = content)
+    // Un Text()/Icon() sin "color" explícito toma LocalContentColor, que por defecto es
+    // NEGRO — y MaterialTheme() por sí solo no lo cambia, solo deja disponibles los colores
+    // del tema para quien los pida a mano. Sin un Surface() de por medio (como aquí faltaba),
+    // ese texto sin color quedaba negro sobre el fondo casi negro del tema: invisible, aunque
+    // "Light" ya estuviera bien definido como onBackground. Con Surface(color = background),
+    // Material3 calcula el contentColor correcto (onBackground = Light) para toda la app.
+    MaterialTheme(colorScheme = AppColors) {
+        Material3Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            content()
+        }
+    }
 }
