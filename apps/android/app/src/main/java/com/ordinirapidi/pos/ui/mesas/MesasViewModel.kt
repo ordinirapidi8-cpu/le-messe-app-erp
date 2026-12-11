@@ -35,6 +35,19 @@ class MesasViewModel : ViewModel() {
     var selectedTableId by mutableStateOf("m1")
         private set
 
+    // Igual que selectedZone/ZONES en la web: el salón se divide en "Comedor"/"Patio" y el
+    // grid de mesas muestra solo la zona activa.
+    var selectedZone by mutableStateOf("Comedor")
+        private set
+
+    fun selectZone(zone: String) {
+        selectedZone = zone
+    }
+
+    fun addTable() {
+        viewModelScope.launch { repo.addTable(selectedZone) }
+    }
+
     private val _draftOrders = MutableStateFlow<Map<String, List<OrderLine>>>(emptyMap())
     val draftOrders: StateFlow<Map<String, List<OrderLine>>> = _draftOrders
 

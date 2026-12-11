@@ -117,6 +117,24 @@ class FirestoreRepository {
         db.collection("tables").document(tableId).update("status", status).await()
     }
 
+    /** Igual que addTable()/"add-table-btn" en la web (docs/index.html): el número de la
+     * mesa nueva es el mayor número ya usado en CUALQUIER zona, más uno (no reinicia por
+     * zona), para que nunca se repita "Mesa 3" en Comedor y en Patio a la vez. */
+    suspend fun addTable(zone: String) {
+        val snap = db.collection("tables").get().await()
+        val nums = snap.documents.mapNotNull { doc ->
+            Regex("(\\d+)").find(doc.getString("label") ?: "")?.groupValues?.get(1)?.toIntOrNull()
+        }
+        val nextNum = (nums.maxOrNull() ?: 0) + 1
+        db.collection("tables").add(
+            mapOf(
+                "label" to "Mesa $nextNum",
+                "status" to "libre",
+                "zone" to zone.ifBlank { "Comedor" }
+            )
+        ).await()
+    }
+
     suspend fun getOrder(tableId: String): Order? {
         val snap = db.collection("orders").document(tableId).get().await()
         return snap.toObject(Order::class.java)

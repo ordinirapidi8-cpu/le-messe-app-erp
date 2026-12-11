@@ -60,6 +60,9 @@ import com.ordinirapidi.pos.ui.theme.TableFreshBorder
 import com.ordinirapidi.pos.ui.theme.catColor
 import java.util.Locale
 
+// Igual que ZONES=["Comedor","Patio"] en la web (docs/index.html).
+private val ZONES = listOf("Comedor", "Patio")
+
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
 private fun pct(rate: Double): String {
     val p = rate * 100
@@ -96,7 +99,7 @@ private fun tableStyle(table: RestaurantTable): TableStyle {
 }
 
 @Composable
-fun MesasScreen(vm: MesasViewModel = viewModel()) {
+fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
     val tables by vm.tables.collectAsState()
     val menu by vm.menu.collectAsState()
     val drafts by vm.draftOrders.collectAsState()
@@ -104,6 +107,8 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
     val config by vm.restaurantConfig.collectAsState()
     var selectedCategory by remember { mutableStateOf<String?>(null) }
 
+    val selectedZone = vm.selectedZone
+    val zoneTables = tables.filter { (it.zone.ifBlank { "Comedor" }) == selectedZone }
     val selectedId = vm.selectedTableId
     val selectedTable = tables.find { it.id == selectedId }
     val categories = menu.map { it.category }.distinct()
@@ -119,15 +124,42 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
         firstWeight = 2f,
         secondWeight = 1.3f,
         first = {
-            // Plano del salón
-            Text("Salón principal", style = MaterialTheme.typography.titleMedium)
+            // Igual que .zone-tab en la web: el salón se divide en Comedor/Patio, con la
+            // cantidad de mesas de cada uno junto al nombre; "+ Mesa" solo para admin
+            // (igual que add-table-btn, que la web solo muestra si isAdminNow).
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZONES.forEach { zone ->
+                        val count = tables.count { (it.zone.ifBlank { "Comedor" }) == zone }
+                        FilterChip(
+                            selected = zone == selectedZone,
+                            onClick = { vm.selectZone(zone) },
+                            label = { Text("$zone ($count)") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Accent,
+                                selectedLabelColor = Color.White,
+                                containerColor = Surface2,
+                                labelColor = Muted
+                            )
+                        )
+                    }
+                }
+                if (role == "admin") {
+                    FilledIconButton(onClick = { vm.addTable() }) {
+                        Icon(Icons.Filled.Add, contentDescription = "Agregar mesa")
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 76.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(tables, key = { it.id }) { table ->
+                items(zoneTables, key = { it.id }) { table ->
                     val isSelected = table.id == selectedId
                     val style = tableStyle(table)
                     Column(

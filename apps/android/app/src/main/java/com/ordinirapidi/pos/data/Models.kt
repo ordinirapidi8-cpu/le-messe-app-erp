@@ -19,7 +19,10 @@ data class RestaurantTable(
     @DocumentId val id: String = "",
     val label: String = "",
     val status: String = "libre", // libre | ocupada | cuenta
-    val openedAt: Timestamp? = null
+    val openedAt: Timestamp? = null,
+    // Igual que ZONES=["Comedor","Patio"] en la web: si el documento no trae "zone" (mesas
+    // viejas creadas antes de este campo), se asume "Comedor" — mismo fallback que la web.
+    val zone: String = "Comedor"
 )
 
 // ---------------- menu ----------------

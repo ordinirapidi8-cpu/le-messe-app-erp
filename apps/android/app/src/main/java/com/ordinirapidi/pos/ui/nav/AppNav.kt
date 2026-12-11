@@ -244,7 +244,7 @@ private fun AuthenticatedNav(repo: FirestoreRepository, currentStaff: StaffMembe
             startDestination = tabs.first().route,
             modifier = Modifier.padding(padding)
         ) {
-            composable(Dest.Mesas.route) { MesasScreen() }
+            composable(Dest.Mesas.route) { MesasScreen(role = currentStaff.role) }
             composable(Dest.Cocina.route) { CocinaScreen(role = currentStaff.role) }
             composable(Dest.Bar.route) { BarScreen(role = currentStaff.role) }
             composable(Dest.Caja.route) { CajaScreen() }
