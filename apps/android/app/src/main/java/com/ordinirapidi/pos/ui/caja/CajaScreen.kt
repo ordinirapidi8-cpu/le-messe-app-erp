@@ -3,6 +3,8 @@ package com.ordinirapidi.pos.ui.caja
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +74,11 @@ private fun pct(rate: Double): String {
     val p = rate * 100
     return if (p == p.toInt().toDouble()) "${p.toInt()}" else String.format(Locale.US, "%.1f", p)
 }
-private val METHODS = listOf("Efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros")
+// Igual que PAYMENT_METHODS en la web (docs/index.html): antes acá faltaba "Dólar
+// efectivo" (cobro en dólares físicos, distinto de "Tarjeta crédito" que si admite Bs/US$).
+// "Pago mixto" (dividir una cuenta entre varios métodos/monedas) queda afuera por ahora —
+// es una función aparte, no solo un método más de esta lista.
+private val METHODS = listOf("Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros")
 
 @Composable
 fun CajaScreen(vm: CajaViewModel = viewModel()) {
@@ -323,6 +329,12 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                 firstWeight = 1.3f,
                 secondWeight = 1f,
                 first = {
+                    // Scroll propio en vez de "weight(1f)" contra el alto ya repartido con
+                    // "second": dentro de un diálogo (alto acotado a 620dp) ese reparto podía
+                    // dejar la grilla de categorías recortada a mitad de la última fila — se
+                    // veía la tarjeta de color pero sin ícono/texto/conteo, porque esos
+                    // quedaban debajo del borde recortado (mismo problema que en Mesas).
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Text("🛍️ Venta directa", style = MaterialTheme.typography.titleMedium, color = Light)
                     Text(
                         "Para un cliente que no va a ocupar mesa: cobra de una vez, sin pasar por cocina.",
@@ -340,7 +352,7 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                     )
                     Spacer(Modifier.height(10.dp))
                     LazyVerticalGrid(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.heightIn(max = 260.dp),
                         columns = GridCells.Adaptive(minSize = 140.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -363,14 +375,16 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                             }
                         }
                     }
+                    }
                 },
                 second = {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Text("Cuenta", style = MaterialTheme.typography.titleSmall, color = Light)
                     Spacer(Modifier.height(6.dp))
                     if (cart.isEmpty()) {
                         Text("Sin ítems todavía.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     } else {
-                        LazyColumn(Modifier.weight(1f)) {
+                        LazyColumn(Modifier.heightIn(max = 180.dp)) {
                             items(cart.size) { index ->
                                 val line = cart[index]
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -430,6 +444,7 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                         Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
                             Text("Cancelar")
                         }
+                    }
                     }
                 }
             )
