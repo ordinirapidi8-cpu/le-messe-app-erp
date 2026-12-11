@@ -2620,10 +2620,8 @@ function startTableDrag(cell, t, ev) {
 // El plano de mesas no tiene un tamaño fijo de cuadro: se calcula según el espacio
 // disponible del cajón (que nunca se achica) y cuántas mesas hay en la zona que se está
 // viendo. Con pocas mesas, cada cuadro crece para aprovechar el espacio; con muchas, se
-// achica lo necesario para que todas quepan. Pero las mesas están en posiciones fijas (%),
-// no en una cuadrícula ordenada: si dos quedaron cerca una de otra (como las movió el
-// admin), el tamaño no puede superar esa distancia real o se encimarían.
-function computeTableCellSize(canvas, zoneTables) {
+// achica lo necesario para que todas quepan.
+function computeIdealTableSize(canvas, zoneTables) {
   const n = Math.max(1, zoneTables.length || 1);
   const w = canvas.clientWidth || 320;
   const h = canvas.clientHeight || 320;
@@ -2631,22 +2629,30 @@ function computeTableCellSize(canvas, zoneTables) {
   // cuántas mesas hay (punto de partida: más grande si hay pocas mesas).
   const cols = Math.max(1, Math.ceil(Math.sqrt((n * w) / h)));
   const rows = Math.max(1, Math.ceil(n / cols));
-  let size = Math.min(w / cols, h / rows) * 0.8;
-
-  // Tope real: la menor distancia (en píxeles, según el tamaño actual del cajón) entre
-  // cualquier par de mesas de esta zona. El tamaño nunca puede superar eso.
-  let minDist = Infinity;
-  for (let i = 0; i < zoneTables.length; i++) {
-    const [x1, y1] = tablePos(zoneTables[i]);
-    for (let j = i + 1; j < zoneTables.length; j++) {
-      const [x2, y2] = tablePos(zoneTables[j]);
-      const dx = ((x1 - x2) / 100) * w;
-      const dy = ((y1 - y2) / 100) * h;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < minDist) minDist = dist;
-    }
-  }
-  if (minDist < Infinity) size = Math.min(size, minDist * 0.92);
+  return Math.min(w / cols, h / rows) * 0.8;
+}
+// Las mesas están en posiciones fijas (%), no en una cuadrícula ordenada: si una mesa
+// quedó cerca de otra (recién creada con una posición al azar que cayó encima de otra, o
+// movida a propósito para fusionarlas), el tamaño de ESA mesa no puede superar la
+// distancia real hasta su vecina más cercana o se encimarían. Importante: el tope se
+// calcula mesa por mesa, no una sola vez para toda la zona — si no, una sola pareja que
+// quedó cerca (aunque sea apenas 1 de 12 mesas) achicaba las 12, incluso las que estaban
+// bien separadas del resto.
+function computeTableCellSize(canvas, zoneTables, table, idealSize) {
+  const w = canvas.clientWidth || 320;
+  const h = canvas.clientHeight || 320;
+  const [x1, y1] = tablePos(table);
+  let nearestDist = Infinity;
+  zoneTables.forEach((other) => {
+    if (other === table) return;
+    const [x2, y2] = tablePos(other);
+    const dx = ((x1 - x2) / 100) * w;
+    const dy = ((y1 - y2) / 100) * h;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < nearestDist) nearestDist = dist;
+  });
+  let size = idealSize;
+  if (nearestDist < Infinity) size = Math.min(size, nearestDist * 0.92);
 
   return Math.round(Math.max(56, Math.min(190, size)));
 }
@@ -2671,11 +2677,12 @@ function renderMesas() {
   });
 
   const zoneTables = tables.filter((t) => (t.zone || "Comedor") === selectedZone);
-  const cellSize = computeTableCellSize(canvas, zoneTables);
-  const lblSize = Math.round(Math.max(10.5, Math.min(18, cellSize * 0.145)));
-  const stSize = Math.round(Math.max(9, Math.min(13, cellSize * 0.11)));
+  const idealTableSize = computeIdealTableSize(canvas, zoneTables);
   zoneTables.forEach((t) => {
     const [px, py] = tablePos(t);
+    const cellSize = computeTableCellSize(canvas, zoneTables, t, idealTableSize);
+    const lblSize = Math.round(Math.max(10.5, Math.min(18, cellSize * 0.145)));
+    const stSize = Math.round(Math.max(9, Math.min(13, cellSize * 0.11)));
     const cell = document.createElement("div");
     cell.className = "table-cell " + tableColorClass(t) + (t.id === selectedTableId ? " selected" : "");
     cell.style.left = px + "%";
