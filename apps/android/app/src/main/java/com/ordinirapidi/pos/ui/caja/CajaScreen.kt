@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,12 +54,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.BcvRateProvider
 import com.ordinirapidi.pos.data.FirestoreRepository
@@ -743,6 +747,19 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // CLAVE: la ventana propia del Dialog, por defecto, no le avisa a Compose que hay
+        // que "respetar" la barra de navegación (decorFitsSystemWindows = true de fábrica),
+        // así que WindowInsets.navigationBars adentro de este Dialog reportaba 0 — por eso
+        // .navigationBarsPadding() de abajo no hacía nada (confirmado: el botón "Cobrar"
+        // seguía asomando a medias detrás de la barra). Hay que decirle explícitamente a
+        // ESTA ventana (la del diálogo, no la de la Activity) que no de por hecho ese
+        // espacio, para que el inset deje de ser 0 y el padding sí tenga efecto.
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            if (dialogWindow != null) {
+                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
