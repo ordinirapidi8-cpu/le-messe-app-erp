@@ -5,6 +5,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -151,6 +153,11 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
         modifier = Modifier.padding(16.dp),
         firstWeight = 2f,
         secondWeight = 1.3f,
+        // En celular vertical, igual que switch-floor-btn/switch-order-btn en la web: una
+        // sección a la vez a pantalla completa (antes se apilaban las dos repartiendo un
+        // alto fijo, y el Menú — con sus tarjetas de producto — quedaba sin espacio real).
+        firstLabel = "🗺️ Mesas",
+        secondLabel = "📋 Menú",
         first = {
             // Igual que .zone-tab en la web: el salón se divide en Comedor/Patio, con la
             // cantidad de mesas de cada uno junto al nombre; "+ Mesa" solo para admin
@@ -211,6 +218,15 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
             }
         },
         second = {
+            // Todo el contenido del pedido (categorías, tarjetas de producto, cuenta) va
+            // dentro de un scroll propio con alto acotado en la grilla de productos — antes
+            // la grilla pedía "weight(1f)" contra un alto ya repartido con la grilla de
+            // mesas, así que apenas el resto del contenido (barra de admin, categorías)
+            // ocupaba más que su parte, la grilla de productos quedaba con alto cero
+            // (invisible, como si las categorías "no abrieran"). Con scroll propio, el
+            // Menú siempre se ve completo, sin importar cuántas categorías o líneas tenga
+            // la cuenta.
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             // Pedido de la mesa seleccionada
             Text(
                 "Pedido — ${selectedTable?.label ?: selectedId}",
@@ -249,7 +265,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                 columns = GridCells.Adaptive(minSize = 118.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.heightIn(max = 460.dp)
             ) {
                 items(menu.filter { it.category == activeCategory }, key = { it.id }) { item: MenuItem ->
                     ProductCard(
@@ -329,6 +345,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                         )
                     }
                 }
+            }
             }
         }
     )
