@@ -40,7 +40,6 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:screenOrientation="landscape"
             android:theme="@style/Theme.RestaurantPOS">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
