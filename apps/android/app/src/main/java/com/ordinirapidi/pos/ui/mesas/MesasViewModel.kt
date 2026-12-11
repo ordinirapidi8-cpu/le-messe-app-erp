@@ -1,19 +1,26 @@
 package com.ordinirapidi.pos.ui.mesas
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ordinirapidi.pos.data.ComboItem
 import com.ordinirapidi.pos.data.FirestoreRepository
+import com.ordinirapidi.pos.data.InventoryItem
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
+import com.ordinirapidi.pos.data.RecipeLine
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
+import com.ordinirapidi.pos.data.manualBcvRate
 import com.ordinirapidi.pos.print.buildComandaText
+import com.ordinirapidi.pos.print.buildCuentaText
 import com.ordinirapidi.pos.print.groupOrderForPrinters
 import com.ordinirapidi.pos.print.tryAutoPrintComanda
+import com.ordinirapidi.pos.print.tryAutoPrintFactura
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +44,11 @@ class MesasViewModel : ViewModel() {
     val restaurantConfig: StateFlow<RestaurantConfig?> =
         repo.restaurantConfig().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    // Insumos del inventario, para el selector de "Receta" del formulario de producto (ver
+    // #recipe-rows en la web).
+    val inventory: StateFlow<List<InventoryItem>> =
+        repo.inventory().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     var selectedTableId by mutableStateOf("m1")
         private set
 
@@ -55,12 +67,73 @@ class MesasViewModel : ViewModel() {
 
     // ---------------- Menú: productos y categorías (igual que menu-admin-bar en la web,
     // visible solo para admin arriba de la grilla de categorías del pedido) ----------------
-    fun saveMenuItem(id: String?, name: String, category: String, station: String, price: Double, description: String, image: String?) {
-        viewModelScope.launch { repo.saveMenuItem(id, name, category, station, price, description, image) }
+    fun saveMenuItem(
+        id: String?,
+        name: String,
+        category: String,
+        station: String,
+        price: Double,
+        description: String,
+        image: String?,
+        recipe: List<RecipeLine> = emptyList(),
+        isCombo: Boolean = false,
+        comboItems: List<ComboItem> = emptyList()
+    ) {
+        viewModelScope.launch {
+            repo.saveMenuItem(id, name, category, station, price, description, image, recipe, isCombo, comboItems)
+        }
     }
 
     fun deleteMenuItem(id: String) {
         viewModelScope.launch { repo.deleteMenuItem(id) }
+    }
+
+    // ---------------- Mesas: eliminar / mover-fusionar (igual que deleteTable()/
+    // confirmMoveTableSelection() en la web) ----------------
+    fun deleteTable(tableId: String) {
+        viewModelScope.launch {
+            repo.deleteTable(tableId)
+            if (selectedTableId == tableId) selectedTableId = ""
+        }
+    }
+
+    fun mergeTables(primaryId: String, sourceIds: List<String>) {
+        viewModelScope.launch {
+            repo.mergeTables(primaryId, sourceIds)
+            if (sourceIds.contains(selectedTableId)) selectedTableId = primaryId
+        }
+    }
+
+    // ---------------- Mesas: "Dar la cuenta" (ticket no fiscal con el monto a pagar, para
+    // que el cliente lo vea sin tener que ir a Caja a preguntar — ver buildCuentaText) ----------------
+    fun darLaCuenta(tableId: String, tableLabel: String, context: Context) {
+        viewModelScope.launch {
+            val order = repo.getOrder(tableId)
+            val items = order?.items.orEmpty()
+            if (items.isEmpty()) {
+                Toast.makeText(context, "Esta mesa todavía no tiene un pedido enviado.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val taxRate = restaurantConfig.value?.taxRate ?: 0.16
+            val subtotal = items.sumOf { it.qty * it.price }
+            val tax = subtotal * taxRate
+            val total = subtotal + tax
+            val dateStr = java.text.SimpleDateFormat("dd/MM/yyyy hh:mm a", java.util.Locale("es", "VE")).format(java.util.Date())
+            val text = buildCuentaText(
+                restaurantName = restaurantConfig.value?.name?.ifBlank { null } ?: "Restaurant ERP",
+                tableLabel = tableLabel,
+                dateStr = dateStr,
+                items = items,
+                subtotal = subtotal,
+                tax = tax,
+                total = total,
+                bcvRate = manualBcvRate(restaurantConfig.value)
+            )
+            val printer = repo.printers().first().firstOrNull { it.type == "factura" }
+            val ok = tryAutoPrintFactura(context, printer, text)
+            val msg = if (ok) "🧾 Cuenta enviada a imprimir." else "No se pudo imprimir la cuenta automáticamente (revisa la tickera configurada en Config → Impresoras)."
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        }
     }
 
     fun updateMenuItemImage(id: String, image: String?) {

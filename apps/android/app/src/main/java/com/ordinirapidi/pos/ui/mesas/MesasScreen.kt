@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,7 +64,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.ImageUtil
+import com.ordinirapidi.pos.data.InventoryItem
 import com.ordinirapidi.pos.data.MenuItem
+import com.ordinirapidi.pos.data.RecipeLine
 import com.ordinirapidi.pos.data.RestaurantTable
 import com.ordinirapidi.pos.data.bsSubline
 import com.ordinirapidi.pos.data.manualBcvRate
@@ -128,6 +131,7 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
     val context = LocalContext.current
     val tables by vm.tables.collectAsState()
     val menu by vm.menu.collectAsState()
+    val inventory by vm.inventory.collectAsState()
     val drafts by vm.draftOrders.collectAsState()
     val lastSent by vm.lastSent.collectAsState()
     val config by vm.restaurantConfig.collectAsState()
@@ -144,6 +148,11 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
     var showProductForm by remember { mutableStateOf(false) }
     var showCategoryManage by remember { mutableStateOf(false) }
     var deletingProduct by remember { mutableStateOf<MenuItem?>(null) }
+    // Igual que el menú de acciones por mesa en la web (del-pill "✕" eliminar, move-pill "🔀"
+    // mover/fusionar): la app nativa no tenía ninguna de las dos todavía, solo "+ Mesa".
+    var tableActionsFor by remember { mutableStateOf<RestaurantTable?>(null) }
+    var mergingTable by remember { mutableStateOf<RestaurantTable?>(null) }
+    var deletingTable by remember { mutableStateOf<RestaurantTable?>(null) }
     val order = drafts[selectedId].orEmpty()
     val taxRate = config?.taxRate ?: 0.16
     val subtotal = order.sumOf { it.qty * it.price }
@@ -202,22 +211,40 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                 items(zoneTables, key = { it.id }) { table ->
                     val isSelected = table.id == selectedId
                     val style = tableStyle(table)
-                    Column(
-                        Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(style.bg)
-                            .border(
-                                if (isSelected) 3.dp else 2.dp,
-                                if (isSelected) Light else style.border,
-                                RoundedCornerShape(14.dp)
+                    Box(Modifier.aspectRatio(1f)) {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(style.bg)
+                                .border(
+                                    if (isSelected) 3.dp else 2.dp,
+                                    if (isSelected) Light else style.border,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable { vm.selectTable(table.id) }
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(table.label, color = style.text, style = MaterialTheme.typography.titleSmall)
+                            Text(style.label, color = style.text, style = MaterialTheme.typography.labelSmall)
+                        }
+                        // Igual que el del-pill/move-pill de la web: acciones de la mesa
+                        // (dar la cuenta, mover/fusionar, eliminar — admin) sin tener que
+                        // entrar primero al pedido. Antes la única acción posible acá era
+                        // "+ Mesa" para crear; no había forma de borrar, fusionar ni dar la
+                        // cuenta desde la app nativa.
+                        if (isAdmin || table.status != "libre") {
+                            Text(
+                                "⋮",
+                                color = style.text,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .clickable { tableActionsFor = table }
+                                    .padding(4.dp)
                             )
-                            .clickable { vm.selectTable(table.id) }
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(table.label, color = style.text, style = MaterialTheme.typography.titleSmall)
-                        Text(style.label, color = style.text, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
@@ -251,14 +278,11 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                 }
                                 Spacer(Modifier.height(10.dp))
                             }
-                            CategoryTileGrid(
-                                categories = categories,
-                                counts = categories.associateWith { c -> menu.count { it.category == c } },
-                                selected = activeCategory,
-                                countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
-                                onSelect = { selectedCategory = it }
-                            )
-                            Spacer(Modifier.height(10.dp))
+                            // Las tarjetas de producto van arriba y las categorías debajo (antes
+                            // era al revés): con la categoría ya elegida, lo que el mesero toca
+                            // a cada rato son los productos, así que quedan en la parte de la
+                            // pantalla más cómoda de alcanzar; cambiar de categoría es algo que
+                            // se hace una vez cada tanto.
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = 150.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -274,13 +298,24 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                         onAdd = { vm.addItem(item) },
                                         onPhotoPicked = { dataUrl -> vm.updateMenuItemImage(item.id, dataUrl) },
                                         onMoveCategory = { newCat ->
-                                            vm.saveMenuItem(item.id, item.name, newCat, item.station, item.price, item.description, item.image)
+                                            vm.saveMenuItem(
+                                                item.id, item.name, newCat, item.station, item.price, item.description, item.image,
+                                                recipe = item.recipe, isCombo = item.isCombo, comboItems = item.comboItems
+                                            )
                                         },
                                         onEdit = { editingProduct = item; showProductForm = true },
                                         onDelete = { deletingProduct = item }
                                     )
                                 }
                             }
+                            Spacer(Modifier.height(10.dp))
+                            CategoryTileGrid(
+                                categories = categories,
+                                counts = categories.associateWith { c -> menu.count { it.category == c } },
+                                selected = activeCategory,
+                                countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
+                                onSelect = { selectedCategory = it }
+                            )
                         }
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.width(360.dp).fillMaxHeight()) {
@@ -390,14 +425,8 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                             }
                             Spacer(Modifier.height(10.dp))
                         }
-                        CategoryTileGrid(
-                            categories = categories,
-                            counts = categories.associateWith { c -> menu.count { it.category == c } },
-                            selected = activeCategory,
-                            countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
-                            onSelect = { selectedCategory = it }
-                        )
-                        Spacer(Modifier.height(10.dp))
+                        // Igual que arriba (layout ancho): las tarjetas de producto van antes
+                        // que las categorías, no después.
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 118.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -413,13 +442,24 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                     onAdd = { vm.addItem(item) },
                                     onPhotoPicked = { dataUrl -> vm.updateMenuItemImage(item.id, dataUrl) },
                                     onMoveCategory = { newCat ->
-                                        vm.saveMenuItem(item.id, item.name, newCat, item.station, item.price, item.description, item.image)
+                                        vm.saveMenuItem(
+                                                item.id, item.name, newCat, item.station, item.price, item.description, item.image,
+                                                recipe = item.recipe, isCombo = item.isCombo, comboItems = item.comboItems
+                                            )
                                     },
                                     onEdit = { editingProduct = item; showProductForm = true },
                                     onDelete = { deletingProduct = item }
                                 )
                             }
                         }
+                        Spacer(Modifier.height(10.dp))
+                        CategoryTileGrid(
+                            categories = categories,
+                            counts = categories.associateWith { c -> menu.count { it.category == c } },
+                            selected = activeCategory,
+                            countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
+                            onSelect = { selectedCategory = it }
+                        )
                         Spacer(Modifier.height(8.dp))
                         Card {
                             Column(Modifier.padding(12.dp)) {
@@ -508,8 +548,14 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
         ProductFormDialog(
             initial = editingProduct,
             categories = categories,
-            onSave = { name, category, station, price, description ->
-                vm.saveMenuItem(editingProduct?.id, name, category, station, price, description, editingProduct?.image)
+            inventory = inventory,
+            onSave = { name, category, station, price, description, recipe ->
+                vm.saveMenuItem(
+                    editingProduct?.id, name, category, station, price, description, editingProduct?.image,
+                    recipe = recipe,
+                    isCombo = editingProduct?.isCombo ?: false,
+                    comboItems = editingProduct?.comboItems ?: emptyList()
+                )
                 showProductForm = false; editingProduct = null
             },
             onImagePicked = { dataUrl -> editingProduct?.id?.let { vm.updateMenuItemImage(it, dataUrl) } },
@@ -545,6 +591,183 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                 }
             }
         )
+    }
+
+    // Igual que table-action-overlay en la web, pero con las acciones que faltaban acá:
+    // dar la cuenta, mover/fusionar y (admin) eliminar la mesa.
+    val actionsFor = tableActionsFor
+    if (actionsFor != null) {
+        AlertDialog(
+            onDismissRequest = { tableActionsFor = null },
+            title = { Text("Mesa: ${actionsFor.label}") },
+            text = {
+                Column {
+                    if (actionsFor.status != "libre") {
+                        Text(
+                            "🧾 Dar la cuenta (imprimir)",
+                            color = Light,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    vm.darLaCuenta(actionsFor.id, actionsFor.label, context)
+                                    tableActionsFor = null
+                                }
+                                .padding(vertical = 10.dp)
+                        )
+                        Text(
+                            "🔀 Mover / fusionar mesa",
+                            color = Light,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    mergingTable = actionsFor
+                                    tableActionsFor = null
+                                }
+                                .padding(vertical = 10.dp)
+                        )
+                    }
+                    if (isAdmin) {
+                        Text(
+                            "🗑️ Eliminar mesa",
+                            color = Crit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    deletingTable = actionsFor
+                                    tableActionsFor = null
+                                }
+                                .padding(vertical = 10.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                Button(onClick = { tableActionsFor = null }, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    val toDeleteTable = deletingTable
+    if (toDeleteTable != null) {
+        AlertDialog(
+            onDismissRequest = { deletingTable = null },
+            title = { Text("¿Eliminar ${toDeleteTable.label}?") },
+            text = { Text("Esta acción no se puede deshacer.") },
+            confirmButton = {
+                Button(
+                    onClick = { vm.deleteTable(toDeleteTable.id); deletingTable = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = Crit)
+                ) { Text("Eliminar") }
+            },
+            dismissButton = {
+                Button(onClick = { deletingTable = null }, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    val toMerge = mergingTable
+    if (toMerge != null) {
+        MergeTableDialog(
+            fromTable = toMerge,
+            allTables = tables,
+            onConfirm = { targetIds -> vm.mergeTables(targetIds.first(), listOf(toMerge.id) + targetIds.drop(1)); mergingTable = null },
+            onDismiss = { mergingTable = null }
+        )
+    }
+}
+
+// Igual que openMoveTableModal()/renderMoveTableList() en la web: lista de las demás mesas con
+// checkbox, en el orden en que se van marcando — la primera marcada es la que se queda con la
+// cuenta final; marcar más de una fusiona varias a la vez (ej. se juntaron dos mesas de una
+// familia grande).
+@Composable
+private fun MergeTableDialog(
+    fromTable: RestaurantTable,
+    allTables: List<RestaurantTable>,
+    onConfirm: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selection by remember { mutableStateOf(listOf<String>()) }
+    val others = allTables.filter { it.id != fromTable.id }
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Surface)
+                .padding(16.dp)
+        ) {
+            Column {
+                Text(
+                    "¿Con cuál mesa se junta/muda lo que hay en ${fromTable.label}?",
+                    style = MaterialTheme.typography.titleSmall, color = Light
+                )
+                Spacer(Modifier.height(10.dp))
+                // Alto acotado directo (no weight()): este Column no es fillMaxSize, así que
+                // weight() acá le daría a LazyColumn una altura "infinita" para medir — el
+                // mismo problema que tenía el botón "Cobrar" de Caja (ver nota en CajaScreen).
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(others, key = { it.id }) { t ->
+                        val checked = selection.contains(t.id)
+                        val order = selection.indexOf(t.id)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selection = if (checked) selection - t.id else selection + t.id
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = {
+                                selection = if (checked) selection - t.id else selection + t.id
+                            })
+                            Column {
+                                Text(
+                                    t.label + if (checked) " (${order + 1})" else "",
+                                    color = Light,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    if (t.status == "libre") "Libre" else "Ocupada",
+                                    color = Muted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                    if (others.isEmpty()) {
+                        item { Text("No hay otra mesa a la cual mover.", color = Muted) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                val btnLabel = when {
+                    selection.isEmpty() -> "Selecciona al menos una mesa"
+                    selection.size == 1 -> {
+                        val t = others.find { it.id == selection.first() }
+                        if (t != null && t.status == "libre") "Mover a ${t.label}" else "Fusionar con ${t?.label ?: ""}"
+                    }
+                    else -> "Fusionar ${selection.size + 1} mesas"
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onConfirm(selection) },
+                        enabled = selection.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                    ) { Text(btnLabel) }
+                    Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                        Text("Cancelar")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -716,14 +939,20 @@ private fun ProductCard(
     }
 }
 
-// Igual que product-modal-overlay en la web (sin receta/combo todavía — ver Fase 2): nombre,
-// categoría, estación, precio, descripción, y acá además la foto en el mismo paso (en la web
-// va aparte, con un botón 📷 en cada tarjeta ya creada).
+private data class RecipeRowState(val inventoryId: String, val qty: String)
+
+private fun MenuItem.toRecipeRows(): List<RecipeRowState> =
+    recipe.map { RecipeRowState(it.inventoryId, if (it.qty > 0) String.format(Locale.US, "%.2f", it.qty).trimEnd('0').trimEnd('.') else "") }
+
+// Igual que product-modal-overlay en la web (sin combo todavía — eso se arma solo desde la
+// web): nombre, categoría, estación, precio, descripción, receta y, acá además, la foto en el
+// mismo paso (en la web va aparte, con un botón 📷 en cada tarjeta ya creada).
 @Composable
 private fun ProductFormDialog(
     initial: MenuItem?,
     categories: List<String>,
-    onSave: (name: String, category: String, station: String, price: Double, description: String) -> Unit,
+    inventory: List<InventoryItem>,
+    onSave: (name: String, category: String, station: String, price: Double, description: String, recipe: List<RecipeLine>) -> Unit,
     onImagePicked: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -734,6 +963,10 @@ private fun ProductFormDialog(
     var station by remember(initial) { mutableStateOf(initial?.station ?: "") }
     var price by remember(initial) { mutableStateOf(if (initial != null) String.format(Locale.US, "%.2f", initial.price) else "") }
     var description by remember(initial) { mutableStateOf(initial?.description ?: "") }
+    // Igual que #recipe-rows en la web: insumos del inventario que se descuentan al vender 1
+    // unidad de este producto (ver aggregateIngredientUsage() allá, y el mismo descuento
+    // acá en sendOrderToKitchen()/directSale()). Antes el formulario nativo no tenía esto.
+    var recipeRows by remember(initial) { mutableStateOf(initial?.toRecipeRows() ?: emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var uploading by remember { mutableStateOf(false) }
 
@@ -830,6 +1063,82 @@ private fun ProductFormDialog(
                         value = description, onValueChange = { description = it },
                         label = { Text("Descripción (qué trae)") }, modifier = Modifier.fillMaxWidth()
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Receta (insumos que descuenta del inventario al vender 1 unidad)",
+                        color = Light, style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val sortedInventory = remember(inventory) { inventory.sortedBy { it.name } }
+                    recipeRows.forEachIndexed { idx, row ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            var invExpanded by remember { mutableStateOf(false) }
+                            val selectedInv = sortedInventory.find { it.id == row.inventoryId }
+                            Box(Modifier.weight(1.4f)) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Surface2)
+                                        .clickable { invExpanded = true }
+                                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        selectedInv?.name ?: "— elegir insumo —",
+                                        color = Light, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                DropdownMenu(expanded = invExpanded, onDismissRequest = { invExpanded = false }) {
+                                    if (sortedInventory.isEmpty()) {
+                                        DropdownMenuItem(text = { Text("— sin insumos cargados —") }, onClick = { invExpanded = false })
+                                    }
+                                    sortedInventory.forEach { inv ->
+                                        DropdownMenuItem(text = { Text(inv.name) }, onClick = {
+                                            recipeRows = recipeRows.toMutableList().also { it[idx] = row.copy(inventoryId = inv.id) }
+                                            invExpanded = false
+                                        })
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = row.qty,
+                                onValueChange = { v ->
+                                    val cleaned = v.replace(",", ".").filter { it.isDigit() || it == '.' }
+                                    recipeRows = recipeRows.toMutableList().also { it[idx] = row.copy(qty = cleaned) }
+                                },
+                                modifier = Modifier.width(80.dp),
+                                singleLine = true,
+                                placeholder = { Text("Cant.") },
+                                textStyle = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                selectedInv?.unit ?: "",
+                                color = Muted, style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.width(28.dp)
+                            )
+                            Text(
+                                "✕", color = Crit,
+                                modifier = Modifier.clickable {
+                                    recipeRows = recipeRows.toMutableList().also { it.removeAt(idx) }
+                                }
+                            )
+                        }
+                    }
+                    TextButton(onClick = {
+                        val firstFree = sortedInventory.firstOrNull { inv -> recipeRows.none { it.inventoryId == inv.id } }
+                        recipeRows = recipeRows + RecipeRowState(firstFree?.id ?: "", "")
+                    }) {
+                        Text("➕ Agregar insumo a la receta", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Text(
+                        "Opcional. Se descuenta al enviar el pedido a cocina (o al cobrar en Venta directa).",
+                        color = Muted, style = MaterialTheme.typography.labelSmall
+                    )
                     if (error != null) {
                         Spacer(Modifier.height(6.dp))
                         Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
@@ -843,7 +1152,15 @@ private fun ProductFormDialog(
                                     name.isBlank() -> error = "Escribe un nombre."
                                     category.isBlank() -> error = "Escribe una categoría."
                                     p == null || p < 0 -> error = "Escribe un precio válido."
-                                    else -> onSave(name.trim(), category.trim(), station.trim(), p, description.trim())
+                                    else -> {
+                                        val recipe = recipeRows.mapNotNull { row ->
+                                            val qty = row.qty.toDoubleOrNull()
+                                            if (row.inventoryId.isNotBlank() && qty != null && qty > 0) {
+                                                RecipeLine(row.inventoryId, qty)
+                                            } else null
+                                        }
+                                        onSave(name.trim(), category.trim(), station.trim(), p, description.trim(), recipe)
+                                    }
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)

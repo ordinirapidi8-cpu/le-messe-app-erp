@@ -211,6 +211,45 @@ fun buildFacturaText(
     return sb.toString()
 }
 
+/**
+ * "Dar la cuenta": un ticket NO fiscal con lo que hay pedido en la mesa y el monto a pagar,
+ * para que el mesero se lo entregue al cliente antes de ir a Caja a cobrar — así el cliente ve
+ * cuánto le toca sin tener que preguntar. No lleva número de documento ni se guarda como
+ * payment (a diferencia de buildFacturaText, que es el comprobante de un cobro ya hecho). Esta
+ * función no existía antes en ninguna de las dos plataformas (ni web ni nativa): es una función
+ * nueva, no un puerto de algo que la web ya tuviera.
+ */
+fun buildCuentaText(
+    restaurantName: String,
+    tableLabel: String,
+    dateStr: String,
+    items: List<OrderLine>,
+    subtotal: Double,
+    tax: Double,
+    total: Double,
+    bcvRate: Double?
+): String {
+    val sb = StringBuilder()
+    sb.append("$restaurantName\n")
+    sb.append("--------------------------------\n")
+    sb.append("CUENTA — $tableLabel\n$dateStr\n")
+    sb.append("--------------------------------\n")
+    sb.append(items.joinToString("\n") { "${it.qty}x ${it.name} ${money(it.qty * it.price)}" })
+    sb.append("\n--------------------------------\n")
+    if (bcvRate != null && bcvRate > 0) {
+        sb.append("Subtotal: Bs ${formatBsLocal(subtotal * bcvRate)}\n")
+        sb.append("IVA (16%): Bs ${formatBsLocal(tax * bcvRate)}\n")
+        sb.append("TOTAL A PAGAR: Bs ${formatBsLocal(total * bcvRate)}\n")
+        sb.append("TOTAL US$: ${money(total)}\n")
+    } else {
+        sb.append("Subtotal: ${money(subtotal)}\n")
+        sb.append("IVA (16%): ${money(tax)}\n")
+        sb.append("TOTAL A PAGAR: ${money(total)}\n")
+    }
+    sb.append("\nEsto no es una factura. Presenta este ticket en caja para pagar.")
+    return sb.toString()
+}
+
 private suspend fun printNetworkRaw(ip: String, port: Int, text: String): Boolean =
     withContext(Dispatchers.IO) {
         try {

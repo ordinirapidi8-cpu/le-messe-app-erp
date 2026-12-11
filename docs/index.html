@@ -758,8 +758,10 @@
                   <button type="button" class="floor-edit-btn" id="add-product-btn">➕ Nuevo producto</button>
                   <button type="button" class="floor-edit-btn" id="manage-categories-btn" style="margin-left:8px;">🗂️ Categorías</button>
                 </div>
-                <div class="cat-grid" id="category-chips"></div>
+                <!-- Las tarjetas de producto van antes que las categorías (no después): con
+                     la categoría ya elegida, lo que se toca a cada rato son los productos. -->
                 <div class="menu-grid" id="menu-list"></div>
+                <div class="cat-grid" id="category-chips"></div>
               </div>
               <div class="order-card pedido-cart-area">
                 <div id="order-lines"><div class="empty-note">Sin ítems todavía.</div></div>

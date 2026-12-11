@@ -541,8 +541,13 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
         // el FAB sin que haga falta ocultarlo a propósito. El Dialog de Compose NO se
         // comporta igual acá (el FAB seguía encima, visible y tocable, con el diálogo
         // abierto) — por eso hay que ocultarlo explícitamente mientras hay un diálogo abierto
-        // (Venta directa o el comprobante de factura).
-        if (!showQuickSale && factura == null) {
+        // (Venta directa o el comprobante de factura). La web también lo oculta apenas hay
+        // una cuenta seleccionada (updateQuickSaleFabVisibility: fab.style.display = "none"
+        // si cajaSelected) — acá faltaba ese caso, y por eso el FAB quedaba flotando ENCIMA
+        // del panel de detalle (tapando el bloque "Cobrado: ... — falta ..." del pago mixto
+        // y, en pantallas chicas, hasta el botón "Cobrar") en vez de desaparecer al elegir
+        // una mesa, como pasa en la web.
+        if (!showQuickSale && factura == null && selected == null) {
             ExtendedFloatingActionButton(
                 onClick = { showQuickSale = true },
                 containerColor = Accent,

@@ -117,6 +117,53 @@ class FirestoreRepository {
         db.collection("tables").document(tableId).update("status", status).await()
     }
 
+    /** Igual que deleteTable(t) en la web: borra la mesa sin más (no revisa si tiene una
+     * cuenta abierta — el aviso de "no se puede deshacer" lo muestra quien llama antes de
+     * confirmar, igual que el confirm() de la web). */
+    suspend fun deleteTable(tableId: String) {
+        db.collection("tables").document(tableId).delete().await()
+    }
+
+    /** Igual que confirmMoveTableSelection() en la web (docs/index.html): junta en [primaryId]
+     * los ítems de su propia cuenta más los de cada mesa de [sourceIds] (la mesa de origen que
+     * se estaba moviendo, más cualquier otra marcada para fusionar), deja esas mesas de origen
+     * libres y "muda" los tickets de cocina/bar que ya estaban en curso para que el tablero de
+     * Cocina siga mostrando la mesa correcta. */
+    suspend fun mergeTables(primaryId: String, sourceIds: List<String>) {
+        if (sourceIds.isEmpty()) return
+        val primarySnap = db.collection("orders").document(primaryId).get().await()
+        val primaryItems = primarySnap.toObject(Order::class.java)?.items ?: emptyList()
+        val mergedItems = primaryItems.toMutableList()
+        sourceIds.forEach { srcId ->
+            val snap = db.collection("orders").document(srcId).get().await()
+            mergedItems += snap.toObject(Order::class.java)?.items ?: emptyList()
+        }
+
+        val batch = db.batch()
+        batch.set(
+            db.collection("orders").document(primaryId),
+            mapOf("tableId" to primaryId, "items" to mergedItems, "status" to if (mergedItems.isNotEmpty()) "enviado" else "sin_pedido")
+        )
+        sourceIds.forEach { srcId ->
+            batch.set(db.collection("orders").document(srcId), mapOf("tableId" to srcId, "items" to emptyList<OrderLine>(), "status" to "trasladado"))
+            batch.update(db.collection("tables").document(srcId), mapOf("status" to "libre", "openedAt" to null))
+        }
+        val primaryTable = db.collection("tables").document(primaryId).get().await()
+        if (primaryTable.getString("status") == "libre") {
+            batch.update(db.collection("tables").document(primaryId), mapOf("status" to "ocupada", "openedAt" to FieldValue.serverTimestamp()))
+        }
+        val sourceSet = sourceIds.toSet()
+        val tickets = db.collection("kitchenTickets").get().await()
+        tickets.documents.forEach { tk ->
+            val tkTableId = tk.getString("tableId")
+            if (tkTableId != null && sourceSet.contains(tkTableId)) {
+                val primaryLabel = primaryTable.getString("label") ?: primaryId
+                batch.update(tk.reference, mapOf("tableId" to primaryId, "tableLabel" to primaryLabel))
+            }
+        }
+        batch.commit().await()
+    }
+
     /** Igual que addTable()/"add-table-btn" en la web (docs/index.html): el número de la
      * mesa nueva es el mayor número ya usado en CUALQUIER zona, más uno (no reinicia por
      * zona), para que nunca se repita "Mesa 3" en Comedor y en Patio a la vez. */
@@ -193,6 +240,23 @@ class FirestoreRepository {
         val orderRef = db.collection("orders").document(tableId)
         batch.set(orderRef, mapOf("tableId" to tableId, "items" to existingItems + linesWithId, "status" to "enviado"))
         batch.update(db.collection("tables").document(tableId), "status", "ocupada")
+
+        // Igual que aggregateIngredientUsage()/applyInventoryUsageToBatch() en la web: al
+        // mandar el pedido a cocina se descuenta del inventario la receta de cada línea
+        // vendida (esto faltaba acá — directSale() ya lo hacía para Venta directa, pero una
+        // mesa normal nunca pasaba por ese descuento).
+        linesWithId.forEach { line ->
+            val recipe = menuByName[line.name]?.recipe ?: emptyList()
+            recipe.forEach { r ->
+                if (r.inventoryId.isNotEmpty() && r.qty > 0) {
+                    batch.update(
+                        db.collection("inventory").document(r.inventoryId),
+                        "stock", FieldValue.increment(-(r.qty * line.qty))
+                    )
+                }
+            }
+        }
+
         batch.commit().await()
     }
 
@@ -354,8 +418,12 @@ class FirestoreRepository {
 
     // ---------------- Menú: productos y categorías (Mesas → pestaña Menú) ----------------
     /** Igual que saveProduct() en la web: crea o actualiza (si se pasa id) un producto del
-     * menú. La receta (insumos) se deja para más adelante — acá solo nombre/categoría/
-     * estación/precio/descripción/foto, como el resto de "pulido visual". */
+     * menú, con su receta (insumos que descuenta del inventario al venderse — ver
+     * aggregateIngredientUsage() en la web y el descuento en sendOrderToKitchen()/directSale()
+     * acá). [isCombo]/[comboItems] no tienen editor propio en la app nativa todavía (se arman
+     * solo desde la web); se reciben acá para que editar un producto desde la app no los borre
+     * por accidente (antes esta función siempre mandaba isCombo=false, comboItems=[] sin
+     * importar lo que el producto ya tuviera). */
     suspend fun saveMenuItem(
         id: String?,
         name: String,
@@ -363,12 +431,17 @@ class FirestoreRepository {
         station: String,
         price: Double,
         description: String,
-        image: String?
+        image: String?,
+        recipe: List<RecipeLine> = emptyList(),
+        isCombo: Boolean = false,
+        comboItems: List<ComboItem> = emptyList()
     ) {
         val data = mapOf(
             "name" to name, "category" to category, "station" to station,
             "price" to price, "description" to description, "image" to image,
-            "isCombo" to false, "comboItems" to emptyList<Any>()
+            "isCombo" to isCombo,
+            "comboItems" to comboItems.map { mapOf("name" to it.name, "qty" to it.qty, "station" to it.station) },
+            "recipe" to recipe.map { mapOf("inventoryId" to it.inventoryId, "qty" to it.qty) }
         )
         if (id.isNullOrBlank()) {
             db.collection("menu").add(data).await()
