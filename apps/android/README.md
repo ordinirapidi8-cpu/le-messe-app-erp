@@ -85,6 +85,20 @@ el mismo backend mientras se pone al día (ver "Estado actual" más abajo).
    ese documento exista y esté "activa" (ver `/firebase/README.md`, sección
    "Licencia / suscripción").
 
+## Versión de Gradle (importante)
+
+Este proyecto trae su propio **Gradle Wrapper** (`gradlew`, `gradlew.bat`,
+`gradle/wrapper/`), fijado en la versión **8.10.2** — compatible con el
+Android Gradle Plugin 8.7.2 que usa este proyecto (ver `build.gradle.kts`
+raíz). **No dejes que Android Studio reemplace el wrapper por una versión
+más nueva** (por ejemplo si te ofrece "Update Gradle" con una 9.x): AGP 8.x
+no funciona con Gradle 9.6 o superior — el build falla con un error del
+estilo `Failed to apply plugin 'com.android.internal.application' ... relies
+on 'org.gradle.api.problems.internal.InternalProblems'`, porque esa versión
+de Gradle eliminó una API interna que AGP 8.x todavía usa. Si ves ese error,
+revisa que `gradle/wrapper/gradle-wrapper.properties` siga apuntando a
+`gradle-8.10.2-bin.zip` y no a una 9.x.
+
 ## Primer arranque (en Android Studio)
 
 1. Instala Android Studio (incluye el SDK y un emulador de Android).
