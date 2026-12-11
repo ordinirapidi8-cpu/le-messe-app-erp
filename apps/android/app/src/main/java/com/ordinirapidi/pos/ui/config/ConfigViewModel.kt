@@ -123,19 +123,6 @@ class ConfigViewModel : ViewModel() {
         viewModelScope.launch { repo.deletePrinter(id) }
     }
 
-    // ---------------- Menú: productos y categorías ----------------
-    fun saveMenuItem(id: String?, name: String, category: String, station: String, price: Double, description: String, image: String?) {
-        viewModelScope.launch { repo.saveMenuItem(id, name, category, station, price, description, image) }
-    }
-
-    fun deleteMenuItem(id: String) {
-        viewModelScope.launch { repo.deleteMenuItem(id) }
-    }
-
-    fun deleteCategory(category: String, moveTarget: String?) {
-        viewModelScope.launch { repo.deleteCategory(category, moveTarget) }
-    }
-
     // ---------------- Ventas / Reportes ----------------
     private val _rangePayments = MutableStateFlow<List<Payment>>(emptyList())
     val rangePayments: StateFlow<List<Payment>> = _rangePayments

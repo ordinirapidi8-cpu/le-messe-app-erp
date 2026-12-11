@@ -48,6 +48,29 @@ class MesasViewModel : ViewModel() {
         viewModelScope.launch { repo.addTable(selectedZone) }
     }
 
+    // ---------------- Menú: productos y categorías (igual que menu-admin-bar en la web,
+    // visible solo para admin arriba de la grilla de categorías del pedido) ----------------
+    fun saveMenuItem(id: String?, name: String, category: String, station: String, price: Double, description: String, image: String?) {
+        viewModelScope.launch { repo.saveMenuItem(id, name, category, station, price, description, image) }
+    }
+
+    fun deleteMenuItem(id: String) {
+        viewModelScope.launch { repo.deleteMenuItem(id) }
+    }
+
+    fun updateMenuItemImage(id: String, image: String?) {
+        viewModelScope.launch { repo.updateMenuItemImage(id, image) }
+    }
+
+    fun renameCategory(oldName: String, newName: String) {
+        viewModelScope.launch { repo.renameCategory(oldName, newName) }
+    }
+
+    /** moveTarget null = borra también los productos de esa categoría. */
+    fun deleteCategory(category: String, moveTarget: String?) {
+        viewModelScope.launch { repo.deleteCategory(category, moveTarget) }
+    }
+
     private val _draftOrders = MutableStateFlow<Map<String, List<OrderLine>>>(emptyMap())
     val draftOrders: StateFlow<Map<String, List<OrderLine>>> = _draftOrders
 

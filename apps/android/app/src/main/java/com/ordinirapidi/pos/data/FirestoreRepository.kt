@@ -377,17 +377,36 @@ class FirestoreRepository {
         db.collection("menu").document(id).delete().await()
     }
 
-    /** Igual que deleteCategory() en la web: antes de borrar la categoría, mueve sus
-     * productos a moveTarget (o los deja sin categoría "" si no se da ninguna). */
+    /** Igual que deleteCategory() en la web: moveTarget null = borra también los productos
+     * de esa categoría; moveTarget con nombre = los mueve a esa otra categoría en vez de
+     * borrarlos. */
     suspend fun deleteCategory(category: String, moveTarget: String?) {
         val snap = db.collection("menu").whereEqualTo("category", category).get().await()
         if (!snap.isEmpty) {
             val batch = db.batch()
             snap.documents.forEach { doc ->
-                batch.update(doc.reference, "category", moveTarget ?: "")
+                if (moveTarget == null) batch.delete(doc.reference)
+                else batch.update(doc.reference, "category", moveTarget)
             }
             batch.commit().await()
         }
+    }
+
+    /** Igual que renameCategory() en la web: cambia el nombre de categoría en todos sus
+     * productos de una vez (batch). */
+    suspend fun renameCategory(oldName: String, newName: String) {
+        val snap = db.collection("menu").whereEqualTo("category", oldName).get().await()
+        if (!snap.isEmpty) {
+            val batch = db.batch()
+            snap.documents.forEach { doc -> batch.update(doc.reference, "category", newName) }
+            batch.commit().await()
+        }
+    }
+
+    /** Igual que menuImageInput.addEventListener("change", ...) en la web: solo actualiza el
+     * campo image (foto ya comprimida a data URL en el cliente, ver ImageUtil.kt). */
+    suspend fun updateMenuItemImage(id: String, image: String?) {
+        db.collection("menu").document(id).update("image", image).await()
     }
 
     // ---------------- Ventas / Reportes (Config → Ventas, Reportes) ----------------
