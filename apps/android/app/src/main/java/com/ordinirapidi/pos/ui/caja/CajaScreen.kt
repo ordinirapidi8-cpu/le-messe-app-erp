@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.BcvRateProvider
 import com.ordinirapidi.pos.data.FirestoreRepository
@@ -379,6 +380,11 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
         modifier = Modifier.padding(16.dp),
         firstWeight = 1f,
         secondWeight = 1.5f,
+        // En celular vertical, "Cuentas por cobrar" ya no reparte un porcentaje fijo del
+        // alto (quedaba un cajón medio vacío con 1 sola mesa): se ajusta a su contenido,
+        // con un tope (ver heightIn más abajo en el LazyColumn) para cuando se acumulan
+        // varias mesas, y "Cuenta" se queda con todo el alto que sobra.
+        firstWrapsContent = true,
         first = {
             // Igual que .cuentas-col en la web: tarjeta propia (fondo Surface, borde,
             // esquinas redondeadas), con el título "💳 Cuentas por cobrar" + contador en
@@ -386,7 +392,6 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
             // mensaje: quedaba un título suelto sobre el fondo negro).
             Column(
                 Modifier
-                    .fillMaxHeight()
                     .clip(RoundedCornerShape(16.dp))
                     .background(Surface)
                     .border(1.dp, Border, RoundedCornerShape(16.dp))
@@ -415,7 +420,11 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
                         style = MaterialTheme.typography.bodySmall
                     )
                 } else {
-                    LazyColumn(Modifier.weight(1f)) {
+                    // Tope de alto (en vez de weight(1f), que estiraba esto a ocupar todo
+                    // el cajón aunque hubiera 1 sola mesa): con pocas mesas el cajón se
+                    // ajusta a esa cantidad; al acumularse varias, crece hasta este tope y
+                    // de ahí en adelante esta lista scrollea sola.
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(cuentas, key = { it.id }) { table ->
                             val isSel = table.id == selected
                             // Igual que .cuenta-row/.st en la web: la etiqueta a la izquierda
@@ -723,32 +732,60 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    // Igual que .qs-box en la web pero a pantalla casi completa (acá el celular es mucho
+    // más chico que el modal de 480px de la web: con el tope anterior de 620dp la grilla de
+    // productos y el carrito quedaban muy apretados) — usePlatformDefaultWidth=false para
+    // que el Dialog no limite el ancho a su default de plataforma, y fillMaxSize() con un
+    // margen chico (12dp) en vez de heightIn(max=...), para que ocupe casi toda la pantalla
+    // en vez de un recuadro centrado.
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Box(
             Modifier
-                .fillMaxWidth()
-                .heightIn(max = 620.dp)
+                .fillMaxSize()
+                .padding(12.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Surface)
                 .padding(16.dp)
         ) {
-            AdaptiveTwoPane(
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("🛍️ Venta directa", style = MaterialTheme.typography.titleMedium, color = Light)
+                        Text(
+                            "Para un cliente que no va a ocupar mesa: cobra de una vez, sin pasar por cocina.",
+                            color = Muted, style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    // Botón de cerrar explícito (igual que "✕ Salir" en caja-close-btn de la
+                    // web): vuelve a Cuentas por cobrar — onDismiss ya hace exactamente eso
+                    // (showQuickSale = false en CajaScreen), igual que "Cancelar" de abajo.
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Surface2)
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("✕", color = Muted, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                AdaptiveTwoPane(
+                modifier = Modifier.weight(1f),
                 breakpoint = 480.dp,
                 firstWeight = 1.3f,
                 secondWeight = 1f,
                 first = {
                     // Scroll propio en vez de "weight(1f)" contra el alto ya repartido con
-                    // "second": dentro de un diálogo (alto acotado a 620dp) ese reparto podía
-                    // dejar la grilla de categorías recortada a mitad de la última fila — se
-                    // veía la tarjeta de color pero sin ícono/texto/conteo, porque esos
-                    // quedaban debajo del borde recortado (mismo problema que en Mesas).
+                    // "second": podía dejar la grilla de categorías recortada a mitad de la
+                    // última fila — se veía la tarjeta de color pero sin ícono/texto/conteo,
+                    // porque esos quedaban debajo del borde recortado (mismo problema que en
+                    // Mesas). El título ya va en el encabezado de arriba, no acá.
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    Text("🛍️ Venta directa", style = MaterialTheme.typography.titleMedium, color = Light)
-                    Text(
-                        "Para un cliente que no va a ocupar mesa: cobra de una vez, sin pasar por cocina.",
-                        color = Muted, style = MaterialTheme.typography.bodySmall
-                    )
-                    Spacer(Modifier.height(10.dp))
                     // Igual que en el Menú de Mesas: las tarjetas de producto van ANTES que
                     // la grilla de categorías (pedido del usuario, igual que en la web).
                     LazyVerticalGrid(
@@ -909,7 +946,8 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
                     }
                     }
                 }
-            )
+                )
+            }
         }
     }
 }

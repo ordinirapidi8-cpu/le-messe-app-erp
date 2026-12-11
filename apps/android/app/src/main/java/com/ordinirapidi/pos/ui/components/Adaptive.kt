@@ -51,6 +51,15 @@ fun AdaptiveTwoPane(
     // se pasa [showFirst], el componente sigue manejando su propio estado como antes.
     showFirst: Boolean? = null,
     onShowFirstChange: ((Boolean) -> Unit)? = null,
+    // Solo afecta el modo apilado (celular en vertical, sin firstLabel/secondLabel): por
+    // defecto "first" y "second" se reparten el alto disponible según firstWeight/
+    // secondWeight, aunque "first" tenga poco contenido (ej. 1 sola mesa en Cuentas por
+    // cobrar) — eso dejaba un cajón con mucho espacio vacío. Con firstWrapsContent=true,
+    // "first" se ajusta a su propio contenido (y ya no se encoge/estira con weight — por
+    // eso debe manejar su propio límite de alto máximo con Modifier.heightIn si puede
+    // crecer mucho, en vez de depender de este weight) y "second" se queda con TODO el
+    // alto restante.
+    firstWrapsContent: Boolean = false,
     first: @Composable ColumnScope.() -> Unit,
     second: @Composable ColumnScope.() -> Unit
 ) {
@@ -98,6 +107,12 @@ fun AdaptiveTwoPane(
                 Column(Modifier.weight(1f).fillMaxWidth()) {
                     if (currentShowFirst) first() else second()
                 }
+            }
+        } else if (firstWrapsContent) {
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxWidth()) { first() }
+                Spacer(Modifier.height(16.dp))
+                Column(Modifier.weight(1f).fillMaxWidth()) { second() }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
