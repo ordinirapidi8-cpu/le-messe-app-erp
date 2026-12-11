@@ -153,6 +153,12 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
     var tableActionsFor by remember { mutableStateOf<RestaurantTable?>(null) }
     var mergingTable by remember { mutableStateOf<RestaurantTable?>(null) }
     var deletingTable by remember { mutableStateOf<RestaurantTable?>(null) }
+    // Igual que openTableOrder()/openTableActionModal() en la web: tocar una mesa libre manda
+    // derecho al Menú a pedir; tocar una ocupada pregunta primero si se quiere seguir
+    // pidiendo (antes acá tocar cualquier mesa solo la "seleccionaba" sin cambiar de pestaña,
+    // así que había que tocar "📋 Menú" aparte para llegar al pedido).
+    var showMenuPane by remember { mutableStateOf(false) }
+    var continuingOrderFor by remember { mutableStateOf<RestaurantTable?>(null) }
     val order = drafts[selectedId].orEmpty()
     val taxRate = config?.taxRate ?: 0.16
     val subtotal = order.sumOf { it.qty * it.price }
@@ -172,6 +178,8 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
         secondWeight = 1.3f,
         firstLabel = "🗺️ Mesas",
         secondLabel = "📋 Menú",
+        showFirst = !showMenuPane,
+        onShowFirstChange = { showMenuPane = !it },
         first = {
             // Igual que .zone-tab en la web: el salón se divide en Comedor/Patio, con la
             // cantidad de mesas de cada uno junto al nombre; "+ Mesa" solo para admin
@@ -222,7 +230,14 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                     if (isSelected) Light else style.border,
                                     RoundedCornerShape(14.dp)
                                 )
-                                .clickable { vm.selectTable(table.id) }
+                                .clickable {
+                                    if (table.status == "libre") {
+                                        vm.selectTable(table.id)
+                                        showMenuPane = true
+                                    } else {
+                                        continuingOrderFor = table
+                                    }
+                                }
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -677,6 +692,38 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
             allTables = tables,
             onConfirm = { targetIds -> vm.mergeTables(targetIds.first(), listOf(toMerge.id) + targetIds.drop(1)); mergingTable = null },
             onDismiss = { mergingTable = null }
+        )
+    }
+
+    // Igual que table-action-overlay en la web para una mesa ocupada: antes de poder agregar
+    // más ítems hay que confirmar "Seguir pidiendo" (tocar la mesa ya no selecciona en
+    // silencio, pregunta primero).
+    val toContinue = continuingOrderFor
+    if (toContinue != null) {
+        AlertDialog(
+            onDismissRequest = { continuingOrderFor = null },
+            title = { Text("Mesa: ${toContinue.label}") },
+            text = {
+                Text(
+                    if (toContinue.status == "cuenta") "Esta mesa pidió la cuenta. ¿Quieres seguir pidiendo?"
+                    else "Esta mesa ya tiene un pedido abierto. ¿Quieres agregar más?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.selectTable(toContinue.id)
+                        showMenuPane = true
+                        continuingOrderFor = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) { Text("➕ Seguir pidiendo") }
+            },
+            dismissButton = {
+                Button(onClick = { continuingOrderFor = null }, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                    Text("Cancelar")
+                }
+            }
         )
     }
 }

@@ -45,6 +45,12 @@ fun AdaptiveTwoPane(
     secondWeight: Float = 1f,
     firstLabel: String? = null,
     secondLabel: String? = null,
+    // Para que quien llama pueda mandar a la segunda pestaña desde afuera (ej. tocar una
+    // mesa en Mesas y que eso mande directo a "📋 Menú", igual que openTableOrder()/
+    // goToOrder() en la web) en vez de que el selector de pestañas sea 100% interno. Si no
+    // se pasa [showFirst], el componente sigue manejando su propio estado como antes.
+    showFirst: Boolean? = null,
+    onShowFirstChange: ((Boolean) -> Unit)? = null,
     first: @Composable ColumnScope.() -> Unit,
     second: @Composable ColumnScope.() -> Unit
 ) {
@@ -56,12 +62,17 @@ fun AdaptiveTwoPane(
                 Column(Modifier.weight(secondWeight).fillMaxHeight()) { second() }
             }
         } else if (firstLabel != null && secondLabel != null) {
-            var showFirst by remember { mutableStateOf(true) }
+            var internalShowFirst by remember { mutableStateOf(true) }
+            val currentShowFirst = showFirst ?: internalShowFirst
+            fun setShowFirst(v: Boolean) {
+                internalShowFirst = v
+                onShowFirstChange?.invoke(v)
+            }
             Column(Modifier.fillMaxSize()) {
                 Row {
                     FilterChip(
-                        selected = showFirst,
-                        onClick = { showFirst = true },
+                        selected = currentShowFirst,
+                        onClick = { setShowFirst(true) },
                         label = { androidx.compose.material3.Text(firstLabel) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Accent,
@@ -72,8 +83,8 @@ fun AdaptiveTwoPane(
                     )
                     Spacer(Modifier.width(8.dp))
                     FilterChip(
-                        selected = !showFirst,
-                        onClick = { showFirst = false },
+                        selected = !currentShowFirst,
+                        onClick = { setShowFirst(false) },
                         label = { androidx.compose.material3.Text(secondLabel) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Accent,
@@ -85,7 +96,7 @@ fun AdaptiveTwoPane(
                 }
                 Spacer(Modifier.height(10.dp))
                 Column(Modifier.weight(1f).fillMaxWidth()) {
-                    if (showFirst) first() else second()
+                    if (currentShowFirst) first() else second()
                 }
             }
         } else {
