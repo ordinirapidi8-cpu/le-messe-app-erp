@@ -296,18 +296,35 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                         LazyColumn(Modifier.weight(1f)) {
                                             items(order.size) { index ->
                                                 val line = order[index]
-                                                Row(
-                                                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Text("${line.qty}× ${line.name}")
-                                                    Row {
-                                                        Text(money(line.qty * line.price))
-                                                        Spacer(Modifier.width(8.dp))
+                                                Column(Modifier.padding(vertical = 4.dp)) {
+                                                    Row(
+                                                        Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text("${line.qty}× ${line.name}")
+                                                        Row {
+                                                            Text(money(line.qty * line.price))
+                                                            Spacer(Modifier.width(8.dp))
+                                                            // Igual que .dec/.rm en la web: "−" quita una unidad
+                                                            // (y la línea entera si llega a 0), "✕" quita todo.
+                                                            Text(
+                                                                "−",
+                                                                color = Muted,
+                                                                modifier = Modifier.clickable { vm.decrementLine(index) }
+                                                            )
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(
+                                                                "✕",
+                                                                color = Crit,
+                                                                modifier = Modifier.clickable { vm.removeLine(index) }
+                                                            )
+                                                        }
+                                                    }
+                                                    if (line.description.isNotBlank()) {
                                                         Text(
-                                                            "✕",
-                                                            color = Crit,
-                                                            modifier = Modifier.clickable { vm.removeLine(index) }
+                                                            line.description,
+                                                            color = Muted,
+                                                            style = MaterialTheme.typography.labelSmall
                                                         )
                                                     }
                                                 }
@@ -413,18 +430,33 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
                                     )
                                 } else {
                                     order.forEachIndexed { index, line ->
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text("${line.qty}× ${line.name}")
-                                            Row {
-                                                Text(money(line.qty * line.price))
-                                                Spacer(Modifier.width(8.dp))
+                                        Column(Modifier.padding(vertical = 2.dp)) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text("${line.qty}× ${line.name}")
+                                                Row {
+                                                    Text(money(line.qty * line.price))
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text(
+                                                        "−",
+                                                        color = Muted,
+                                                        modifier = Modifier.clickable { vm.decrementLine(index) }
+                                                    )
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text(
+                                                        "✕",
+                                                        color = Crit,
+                                                        modifier = Modifier.clickable { vm.removeLine(index) }
+                                                    )
+                                                }
+                                            }
+                                            if (line.description.isNotBlank()) {
                                                 Text(
-                                                    "✕",
-                                                    color = Crit,
-                                                    modifier = Modifier.clickable { vm.removeLine(index) }
+                                                    line.description,
+                                                    color = Muted,
+                                                    style = MaterialTheme.typography.labelSmall
                                                 )
                                             }
                                         }

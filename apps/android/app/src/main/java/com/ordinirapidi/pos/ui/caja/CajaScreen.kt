@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,12 +28,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Divider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +60,7 @@ import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.data.bsSubline
+import com.ordinirapidi.pos.data.formatBs
 import com.ordinirapidi.pos.data.manualBcvRate
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.components.CategoryTileGrid
@@ -66,6 +74,7 @@ import com.ordinirapidi.pos.ui.theme.Muted
 import com.ordinirapidi.pos.ui.theme.Ok
 import com.ordinirapidi.pos.ui.theme.Surface
 import com.ordinirapidi.pos.ui.theme.Surface2
+import com.ordinirapidi.pos.ui.theme.Warn
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -74,11 +83,182 @@ private fun pct(rate: Double): String {
     val p = rate * 100
     return if (p == p.toInt().toDouble()) "${p.toInt()}" else String.format(Locale.US, "%.1f", p)
 }
-// Igual que PAYMENT_METHODS en la web (docs/index.html): antes acá faltaba "Dólar
-// efectivo" (cobro en dólares físicos, distinto de "Tarjeta crédito" que si admite Bs/US$).
-// "Pago mixto" (dividir una cuenta entre varios métodos/monedas) queda afuera por ahora —
-// es una función aparte, no solo un método más de esta lista.
+// Igual que PAYMENT_METHODS en la web (docs/index.html).
 private val METHODS = listOf("Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros")
+
+// ---------------- Pago mixto (varios métodos/monedas en una sola cuenta) ----------------
+// Igual que PAYMENT_METHOD_CURRENCIES/newSplitLine/splitPayStatus en la web: una cuenta
+// puede pagarse con más de un método/moneda a la vez (ej. parte en US$ efectivo y el resto
+// en Bs por pago móvil). Compartido entre Caja (cobro de cuenta) y Venta directa.
+data class SplitPayLine(val method: String, val currency: String, val amount: String)
+
+private val PAYMENT_METHOD_CURRENCIES = mapOf(
+    "Efectivo" to listOf("Bs"),
+    "Dólar efectivo" to listOf("USD"),
+    "Tarjeta débito" to listOf("Bs"),
+    "Tarjeta crédito" to listOf("Bs", "USD"),
+    "Pago móvil" to listOf("Bs"),
+    "Transferencia" to listOf("Bs"),
+    "Otros" to listOf("Bs", "USD")
+)
+
+private fun currenciesForMethod(method: String, bcvRate: Double?): List<String> {
+    if (bcvRate == null) return listOf("USD")
+    return PAYMENT_METHOD_CURRENCIES[method] ?: listOf("Bs", "USD")
+}
+
+private fun newSplitLine(bcvRate: Double?, method: String = METHODS.first()) =
+    SplitPayLine(method, currenciesForMethod(method, bcvRate).first(), "")
+
+// Acepta coma o punto como separador decimal (el teclado numérico puede escribir coma).
+private fun sanitizeAmountStr(raw: String): String {
+    val s = raw.trim()
+    return if (s.contains(",") && s.contains(".")) s.replace(".", "").replace(",", ".")
+    else s.replace(",", ".")
+}
+
+private fun splitLineUsdEquivalent(line: SplitPayLine, bcvRate: Double?): Double {
+    val amt = line.amount.toDoubleOrNull() ?: 0.0
+    return if (line.currency == "Bs") (if (bcvRate != null && bcvRate > 0) amt / bcvRate else 0.0) else amt
+}
+
+private fun splitLinesTotalUSD(lines: List<SplitPayLine>, bcvRate: Double?) =
+    lines.sumOf { splitLineUsdEquivalent(it, bcvRate) }
+
+private fun splitMethodSummary(lines: List<SplitPayLine>): String {
+    val methods = lines.map { it.method }.distinct()
+    return if (methods.isEmpty()) "Mixto" else methods.joinToString(" + ")
+}
+
+// Texto/color del indicador "Cobrado: ... de ... — falta ...", igual que splitPayStatus en
+// la web (incluye el equivalente en Bs de lo que falta, si hay tasa BCV).
+private fun splitPayStatusText(paid: Double, total: Double, bcvRate: Double?): Triple<String, Boolean, Color> {
+    val matches = kotlin.math.abs(paid - total) < 0.01
+    if (matches) return Triple("Cobrado: ${money(paid)} de ${money(total)} ✓", true, Ok)
+    val remaining = (total - paid).coerceAtLeast(0.0)
+    val remainingBs = if (bcvRate != null) " (≈ Bs ${formatBs(remaining * bcvRate)})" else ""
+    return Triple("Cobrado: ${money(paid)} de ${money(total)} — falta ${money(remaining)}$remainingBs", false, Warn)
+}
+
+private fun splitPaymentsPayload(lines: List<SplitPayLine>, bcvRate: Double?): List<Map<String, Any>> =
+    lines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 }.map {
+        mapOf(
+            "method" to it.method,
+            "currency" to it.currency,
+            "amount" to (it.amount.toDoubleOrNull() ?: 0.0),
+            "usdEquivalent" to splitLineUsdEquivalent(it, bcvRate)
+        )
+    }
+
+// Igual que renderCajaSplitRows/renderQsSplitRows en la web: una fila por método (selector
+// de método, moneda fija o a elegir según el método, monto, botón de quitar), el botón
+// "+ Agregar método" y la barra de estado "Cobrado: ... — falta ...".
+@Composable
+private fun SplitPaymentEditor(
+    lines: List<SplitPayLine>,
+    bcvRate: Double?,
+    total: Double,
+    onChange: (List<SplitPayLine>) -> Unit
+) {
+    Column {
+        lines.forEachIndexed { idx, line ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                var methodExpanded by remember { mutableStateOf(false) }
+                Box(Modifier.weight(1.3f)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Surface2)
+                            .clickable { methodExpanded = true }
+                            .padding(horizontal = 8.dp, vertical = 7.dp)
+                    ) {
+                        Text(line.method, color = Light, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                    DropdownMenu(expanded = methodExpanded, onDismissRequest = { methodExpanded = false }) {
+                        METHODS.forEach { m ->
+                            DropdownMenuItem(text = { Text(m) }, onClick = {
+                                val opts = currenciesForMethod(m, bcvRate)
+                                val newCur = if (line.currency in opts) line.currency else opts.first()
+                                onChange(lines.toMutableList().also { it[idx] = line.copy(method = m, currency = newCur) })
+                                methodExpanded = false
+                            })
+                        }
+                    }
+                }
+                val curOpts = currenciesForMethod(line.method, bcvRate)
+                if (curOpts.size <= 1) {
+                    if (bcvRate != null) {
+                        Text(
+                            if (curOpts.firstOrNull() == "USD") "US$" else "Bs",
+                            color = Muted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                } else {
+                    var curExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Surface2)
+                                .clickable { curExpanded = true }
+                                .padding(horizontal = 8.dp, vertical = 7.dp)
+                        ) {
+                            Text(if (line.currency == "USD") "US$" else "Bs", color = Light, style = MaterialTheme.typography.labelSmall)
+                        }
+                        DropdownMenu(expanded = curExpanded, onDismissRequest = { curExpanded = false }) {
+                            curOpts.forEach { c ->
+                                DropdownMenuItem(text = { Text(if (c == "USD") "US$" else "Bs") }, onClick = {
+                                    onChange(lines.toMutableList().also { it[idx] = line.copy(currency = c) })
+                                    curExpanded = false
+                                })
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = line.amount,
+                    onValueChange = { v ->
+                        onChange(lines.toMutableList().also { it[idx] = line.copy(amount = sanitizeAmountStr(v)) })
+                    },
+                    modifier = Modifier.width(92.dp),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    placeholder = { Text("0.00") },
+                    textStyle = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "✕",
+                    color = Crit,
+                    modifier = Modifier.clickable {
+                        val next = lines.toMutableList().also { it.removeAt(idx) }
+                        onChange(if (next.isEmpty()) listOf(newSplitLine(bcvRate)) else next)
+                    }
+                )
+            }
+        }
+        TextButton(onClick = { onChange(lines + newSplitLine(bcvRate)) }) {
+            Text("+ Agregar método", style = MaterialTheme.typography.labelSmall)
+        }
+        val paid = splitLinesTotalUSD(lines, bcvRate)
+        val (statusText, _, statusColor) = splitPayStatusText(paid, total, bcvRate)
+        Text(
+            statusText,
+            color = statusColor,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(statusColor.copy(alpha = 0.15f))
+                .padding(horizontal = 10.dp, vertical = 7.dp)
+        )
+    }
+}
 
 @Composable
 fun CajaScreen(vm: CajaViewModel = viewModel()) {
@@ -89,6 +269,16 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
     val config by vm.restaurantConfig.collectAsState()
     var method by remember { mutableStateOf(METHODS.first()) }
     var showQuickSale by remember { mutableStateOf(false) }
+    var splitMode by remember { mutableStateOf(false) }
+    var splitLines by remember { mutableStateOf(listOf<SplitPayLine>()) }
+
+    // Al cambiar de mesa seleccionada, el método/Pago mixto vuelve a su estado inicial —
+    // igual que selectCuenta en la web, que reinicia cajaMethod/cajaSplitMode/cajaSplitLines.
+    LaunchedEffect(selected) {
+        method = METHODS.first()
+        splitMode = false
+        splitLines = emptyList()
+    }
 
     val cuentas = tables.filter { it.status != "libre" }
     val taxRate = config?.taxRate ?: 0.16
@@ -141,7 +331,10 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                     LazyColumn(Modifier.weight(1f)) {
                         items(cuentas, key = { it.id }) { table ->
                             val isSel = table.id == selected
-                            Column(
+                            // Igual que .cuenta-row/.st en la web: la etiqueta a la izquierda
+                            // y el estado como píldora a la derecha (en mayúsculas), no dos
+                            // líneas de texto apiladas.
+                            Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .padding(bottom = 8.dp)
@@ -149,10 +342,23 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                                     .background(if (isSel) AccentSoft else Surface2)
                                     .border(1.dp, if (isSel) Accent else Border, RoundedCornerShape(10.dp))
                                     .clickable { vm.select(table.id) }
-                                    .padding(12.dp)
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(table.label, style = MaterialTheme.typography.titleSmall)
-                                Text(table.status, style = MaterialTheme.typography.bodySmall, color = Muted)
+                                Text(
+                                    table.status.uppercase(Locale.US),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSel) Accent else Muted,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .then(
+                                            if (isSel) Modifier.border(1.dp, Accent, RoundedCornerShape(20.dp))
+                                            else Modifier.background(Surface).border(1.dp, Border, RoundedCornerShape(20.dp))
+                                        )
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                )
                             }
                         }
                     }
@@ -229,12 +435,46 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text("Método de pago", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Método de pago", style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = {
+                            splitMode = !splitMode
+                            if (splitMode && splitLines.isEmpty()) splitLines = listOf(newSplitLine(bcvRate))
+                        }) {
+                            Text(
+                                if (splitMode) "Un solo método" else "➗ Pago mixto",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
-                    PaymentMethodGrid(method) { method = it }
+                    if (splitMode) {
+                        SplitPaymentEditor(
+                            lines = splitLines,
+                            bcvRate = bcvRate,
+                            total = total,
+                            onChange = { splitLines = it }
+                        )
+                    } else {
+                        PaymentMethodGrid(method) { method = it }
+                    }
                     Spacer(Modifier.height(16.dp))
+                    val canCharge = !splitMode || kotlin.math.abs(splitLinesTotalUSD(splitLines, bcvRate) - total) < 0.01
                     Button(
-                        onClick = { vm.charge(method) },
+                        onClick = {
+                            if (splitMode) {
+                                val summary = splitMethodSummary(splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 })
+                                method = summary
+                                vm.charge(summary, splitPaymentsPayload(splitLines, bcvRate))
+                            } else {
+                                vm.charge(method)
+                            }
+                        },
+                        enabled = canCharge,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent)
                     ) {
@@ -281,6 +521,8 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
     var category by remember(categories) { mutableStateOf(categories.firstOrNull()) }
     var cart by remember { mutableStateOf(listOf<OrderLine>()) }
     var method by remember { mutableStateOf(METHODS.first()) }
+    var splitMode by remember { mutableStateOf(false) }
+    var splitLines by remember { mutableStateOf(listOf<SplitPayLine>()) }
     var charging by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
@@ -302,6 +544,15 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
 
     fun removeLine(index: Int) {
         cart = cart.toMutableList().also { it.removeAt(index) }
+    }
+
+    // Igual que decrementQuickSaleLine en la web: quita una unidad (la línea entera si
+    // llega a 0), a diferencia de removeLine que quita todo de una vez.
+    fun decrementLine(index: Int) {
+        cart = cart.toMutableList().also {
+            val line = it[index]
+            if (line.qty > 1) it[index] = line.copy(qty = line.qty - 1) else it.removeAt(index)
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -392,6 +643,8 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                                     Row {
                                         Text(money(line.qty * line.price), color = Light, style = MaterialTheme.typography.bodySmall)
                                         Spacer(Modifier.width(8.dp))
+                                        Text("−", color = Muted, modifier = Modifier.clickable { decrementLine(index) })
+                                        Spacer(Modifier.width(8.dp))
                                         Text("✕", color = Crit, modifier = Modifier.clickable { removeLine(index) })
                                     }
                                 }
@@ -415,22 +668,53 @@ private fun QuickSaleDialog(onDismiss: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Método de pago", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Método de pago", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = {
+                            splitMode = !splitMode
+                            if (splitMode && splitLines.isEmpty()) splitLines = listOf(newSplitLine(bcvRate))
+                        }) {
+                            Text(
+                                if (splitMode) "Un solo método" else "➗ Pago mixto",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
-                    PaymentMethodGrid(method) { method = it }
+                    if (splitMode) {
+                        SplitPaymentEditor(
+                            lines = splitLines,
+                            bcvRate = bcvRate,
+                            total = total,
+                            onChange = { splitLines = it }
+                        )
+                    } else {
+                        PaymentMethodGrid(method) { method = it }
+                    }
                     if (error != null) {
                         Spacer(Modifier.height(6.dp))
                         Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
                     }
                     Spacer(Modifier.height(10.dp))
+                    val qsCanCharge = cart.isNotEmpty() && !charging &&
+                        (!splitMode || kotlin.math.abs(splitLinesTotalUSD(splitLines, bcvRate) - total) < 0.01)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            enabled = cart.isNotEmpty() && !charging,
+                            enabled = qsCanCharge,
                             onClick = {
                                 charging = true; error = null
+                                val chargeMethod = if (splitMode) {
+                                    splitMethodSummary(splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 })
+                                } else method
+                                val payload = if (splitMode) splitPaymentsPayload(splitLines, bcvRate) else null
                                 scope.launch {
                                     try {
-                                        repo.directSale(cart, method)
+                                        repo.directSale(cart, chargeMethod, payload)
+                                        method = chargeMethod
                                         done = true
                                     } catch (e: Exception) {
                                         error = "No se pudo cobrar: ${e.message}"

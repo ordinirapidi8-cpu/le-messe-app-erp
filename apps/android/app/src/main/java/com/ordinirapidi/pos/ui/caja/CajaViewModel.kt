@@ -37,7 +37,7 @@ class CajaViewModel : ViewModel() {
         viewModelScope.launch { _order.value = repo.getOrder(tableId) }
     }
 
-    fun charge(method: String) {
+    fun charge(method: String, splitPayments: List<Map<String, Any>>? = null) {
         val tableId = _selected.value ?: return
         val items = _order.value?.items ?: return
         if (items.isEmpty()) return
@@ -46,7 +46,7 @@ class CajaViewModel : ViewModel() {
         val tax = subtotal * (restaurantConfig.value?.taxRate ?: 0.16)
         val total = subtotal + tax
         viewModelScope.launch {
-            repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = manualBcvRate(restaurantConfig.value))
+            repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = manualBcvRate(restaurantConfig.value), splitPayments = splitPayments)
             _paid.value = true
         }
     }
