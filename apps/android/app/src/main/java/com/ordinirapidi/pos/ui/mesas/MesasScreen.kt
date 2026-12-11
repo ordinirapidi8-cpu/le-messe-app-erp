@@ -57,9 +57,14 @@ import com.ordinirapidi.pos.ui.theme.Ok
 import com.ordinirapidi.pos.ui.theme.Surface2
 import com.ordinirapidi.pos.ui.theme.TableFresh
 import com.ordinirapidi.pos.ui.theme.TableFreshBorder
+import com.ordinirapidi.pos.ui.theme.catColor
 import java.util.Locale
 
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
+private fun pct(rate: Double): String {
+    val p = rate * 100
+    return if (p == p.toInt().toDouble()) "${p.toInt()}" else String.format(Locale.US, "%.1f", p)
+}
 
 // Mismo umbral que elapsedMinutes()/tableColorClass() en docs/index.html: una mesa
 // "ocupada" cambia de color según cuánto lleva abierta (recién abierta / un rato /
@@ -96,6 +101,7 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
     val menu by vm.menu.collectAsState()
     val drafts by vm.draftOrders.collectAsState()
     val lastSent by vm.lastSent.collectAsState()
+    val config by vm.restaurantConfig.collectAsState()
     var selectedCategory by remember { mutableStateOf<String?>(null) }
 
     val selectedId = vm.selectedTableId
@@ -103,8 +109,9 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
     val categories = menu.map { it.category }.distinct()
     val activeCategory = selectedCategory ?: categories.firstOrNull()
     val order = drafts[selectedId].orEmpty()
+    val taxRate = config?.taxRate ?: 0.16
     val subtotal = order.sumOf { it.qty * it.price }
-    val tax = subtotal * 0.16
+    val tax = subtotal * taxRate
     val total = subtotal + tax
 
     AdaptiveTwoPane(
@@ -152,12 +159,15 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(categories) { cat ->
+                    // Igual que .cat-chip en la web: cada categoría tiene su propio color
+                    // sólido (no solo Accent), asignado por su posición en la lista.
+                    val color = catColor(categories.indexOf(cat))
                     FilterChip(
                         selected = cat == activeCategory,
                         onClick = { selectedCategory = cat },
                         label = { Text(cat) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Accent,
+                            selectedContainerColor = color,
                             selectedLabelColor = Color.White,
                             containerColor = Surface2,
                             labelColor = Muted
@@ -213,7 +223,7 @@ fun MesasScreen(vm: MesasViewModel = viewModel()) {
                         Text("Subtotal"); Text(money(subtotal))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("IVA (16%)"); Text(money(tax))
+                        Text("IVA (${pct(taxRate)}%)"); Text(money(tax))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Total", style = MaterialTheme.typography.titleSmall)

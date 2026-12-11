@@ -96,7 +96,8 @@ data class RestaurantConfig(
     val taxRate: Double = 0.16,
     val paymentMethods: List<String> = emptyList(),
     val closePin: String? = null,
-    val barStations: List<String> = listOf("Bebidas")
+    val barStations: List<String> = listOf("Bebidas"),
+    val barEnabled: Boolean = false
 )
 
 // ---------------- config/license ----------------
@@ -132,6 +133,19 @@ data class InventoryItem(
     val unit: String = "",
     val min: Double = 0.0,
     val stock: Double = 0.0
+)
+
+// ---------------- purchaseOrders ----------------
+data class PurchaseOrder(
+    @DocumentId val id: String = "",
+    val itemId: String = "",
+    val itemName: String = "",
+    val quantity: Double = 0.0,
+    val unit: String = "",
+    val totalCost: Double = 0.0,
+    val supplier: String? = null,
+    val createdAt: Timestamp? = null,
+    val createdBy: String = "-"
 )
 
 // ---------------- payments ----------------

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Kitchen
 import androidx.compose.material.icons.filled.LocalBar
 import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TableRestaurant
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,29 +46,40 @@ import androidx.navigation.compose.rememberNavController
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.License
 import com.ordinirapidi.pos.data.LicenseState
+import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.StaffMember
 import com.ordinirapidi.pos.ui.caja.CajaScreen
 import com.ordinirapidi.pos.ui.cocina.BarScreen
 import com.ordinirapidi.pos.ui.cocina.CocinaScreen
+import com.ordinirapidi.pos.ui.config.ConfigScreen
 import com.ordinirapidi.pos.ui.login.LoginScreen
 import com.ordinirapidi.pos.ui.mesas.MesasScreen
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.Muted
 import kotlinx.coroutines.delay
 
-private sealed class Dest(val route: String, val label: String, val icon: ImageVector, val roles: Set<String>) {
-    object Mesas : Dest("mesas", "Mesas", Icons.Filled.TableRestaurant, setOf("admin", "mesero"))
-    object Cocina : Dest("cocina", "Cocina", Icons.Filled.Kitchen, setOf("admin", "mesero", "cocina"))
-    object Bar : Dest("bar", "Bar", Icons.Filled.LocalBar, setOf("admin", "mesero", "bar"))
-    object Caja : Dest("caja", "Caja", Icons.Filled.PointOfSale, setOf("admin", "caja"))
+// La pestaña de Cocina se llama siempre "Pedidos" en la barra (igual que data-view="cocina"
+// con texto "Pedidos" en la web), aunque la pantalla y la ruta sigan llamándose "cocina".
+private sealed class Dest(val route: String, val label: String, val icon: ImageVector) {
+    object Mesas : Dest("mesas", "Mesas", Icons.Filled.TableRestaurant)
+    object Cocina : Dest("cocina", "Pedidos", Icons.Filled.Kitchen)
+    object Bar : Dest("bar", "Bar", Icons.Filled.LocalBar)
+    object Caja : Dest("caja", "Caja", Icons.Filled.PointOfSale)
+    object Config : Dest("config", "Config.", Icons.Filled.Settings)
 }
 
-private val allTabs = listOf(Dest.Mesas, Dest.Cocina, Dest.Bar, Dest.Caja)
-
-// Mismas reglas que getAllowedTabViews() en docs/index.html: cada rol solo ve sus pestañas.
-// Rol desconocido/sin asignar → acceso mínimo (solo Mesas), igual que la web app.
-private fun allowedTabsFor(role: String?): List<Dest> =
-    allTabs.filter { role != null && role in it.roles }.ifEmpty { listOf(Dest.Mesas) }
+// Mismas reglas que getAllowedTabViews() + applyRoleTabVisibility() en docs/index.html: cada
+// rol ve solo sus propias pestañas; "Bar" solo existe como pestaña aparte si el Módulo de Bar
+// está encendido en Configuración (si no, sus pedidos se ven junto con los de Cocina, en
+// "Pedidos"); "Config." es solo para admin. Rol desconocido/sin asignar → acceso mínimo.
+private fun allowedTabsFor(role: String?, barOn: Boolean): List<Dest> = when (role) {
+    "admin" -> listOfNotNull(Dest.Mesas, Dest.Cocina, Dest.Bar.takeIf { barOn }, Dest.Caja, Dest.Config)
+    "mesero" -> listOfNotNull(Dest.Mesas, Dest.Cocina, Dest.Bar.takeIf { barOn })
+    "cocina" -> listOf(Dest.Cocina)
+    "bar" -> if (barOn) listOf(Dest.Bar) else listOf(Dest.Cocina)
+    "caja" -> listOf(Dest.Caja)
+    else -> listOf(Dest.Mesas)
+}
 
 @Composable
 fun AppNav() {
@@ -154,8 +167,26 @@ private fun LicenseBlockedScreen(reason: String, license: License?, onLogout: ()
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuthenticatedNav(repo: FirestoreRepository, currentStaff: StaffMember, onSignOut: () -> Unit) {
-    val tabs = allowedTabsFor(currentStaff.role)
+    val config by repo.restaurantConfig().collectAsState(initial = null as RestaurantConfig?)
+    val tabs = allowedTabsFor(currentStaff.role, config?.barEnabled == true)
     val navController = rememberNavController()
+
+    // Si cambia el set de pestañas permitidas (ej. se encendió/apagó el Módulo de Bar
+    // mientras la app estaba abierta, o la config recién terminó de cargar) y la pantalla
+    // actual ya no es válida, manda a la primera pestaña disponible — igual que
+    // applyRoleTabVisibility() en la web, que reactiva la primera pestaña visible cuando la
+    // activa deja de estarlo.
+    LaunchedEffect(tabs) {
+        val currentRoute = navController.currentBackStackEntry?.destination?.route
+        if (tabs.isNotEmpty() && currentRoute !in tabs.map { it.route }) {
+            navController.navigate(tabs.first().route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -211,6 +242,7 @@ private fun AuthenticatedNav(repo: FirestoreRepository, currentStaff: StaffMembe
             composable(Dest.Cocina.route) { CocinaScreen(role = currentStaff.role) }
             composable(Dest.Bar.route) { BarScreen(role = currentStaff.role) }
             composable(Dest.Caja.route) { CajaScreen() }
+            composable(Dest.Config.route) { ConfigScreen(currentStaff = currentStaff) }
         }
     }
 }

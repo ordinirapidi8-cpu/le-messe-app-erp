@@ -12,14 +12,20 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Divider
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -29,23 +35,37 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ordinirapidi.pos.data.FirestoreRepository
+import com.ordinirapidi.pos.data.MenuItem
+import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.AccentSoft
 import com.ordinirapidi.pos.ui.theme.Border
+import com.ordinirapidi.pos.ui.theme.Crit
+import com.ordinirapidi.pos.ui.theme.Light
 import com.ordinirapidi.pos.ui.theme.Muted
 import com.ordinirapidi.pos.ui.theme.Ok
+import com.ordinirapidi.pos.ui.theme.Surface
 import com.ordinirapidi.pos.ui.theme.Surface2
+import com.ordinirapidi.pos.ui.theme.catColor
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
+private fun pct(rate: Double): String {
+    val p = rate * 100
+    return if (p == p.toInt().toDouble()) "${p.toInt()}" else String.format(Locale.US, "%.1f", p)
+}
 private val METHODS = listOf("Efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros")
 
 @Composable
@@ -54,13 +74,17 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
     val selected by vm.selected.collectAsState()
     val order by vm.order.collectAsState()
     val paid by vm.paid.collectAsState()
+    val config by vm.restaurantConfig.collectAsState()
     var method by remember { mutableStateOf(METHODS.first()) }
+    var showQuickSale by remember { mutableStateOf(false) }
 
     val cuentas = tables.filter { it.status != "libre" }
+    val taxRate = config?.taxRate ?: 0.16
     val subtotal = order?.items?.sumOf { it.qty * it.price } ?: 0.0
-    val tax = subtotal * 0.16
+    val tax = subtotal * taxRate
     val total = subtotal + tax
 
+    Box(Modifier.fillMaxSize()) {
     AdaptiveTwoPane(
         modifier = Modifier.padding(16.dp),
         firstWeight = 1f,
@@ -121,7 +145,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
                         Text("Subtotal"); Text(money(subtotal))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("IVA (16%)"); Text(money(tax))
+                        Text("IVA (${pct(taxRate)}%)"); Text(money(tax))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Total", style = MaterialTheme.typography.titleMedium)
@@ -143,6 +167,190 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
             }
         }
     )
+
+        // Igual que .fab-quick-sale en la web: un botón flotante en la esquina para cobrar
+        // de una vez a alguien que no va a ocupar mesa, sin pasar por cocina.
+        ExtendedFloatingActionButton(
+            onClick = { showQuickSale = true },
+            containerColor = Accent,
+            contentColor = Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            icon = { Text("🛍️") },
+            text = { Text("Venta directa") }
+        )
+    }
+
+    if (showQuickSale) {
+        QuickSaleDialog(onDismiss = { showQuickSale = false })
+    }
+}
+
+@Composable
+private fun QuickSaleDialog(onDismiss: () -> Unit) {
+    val repo = remember { FirestoreRepository() }
+    val scope = rememberCoroutineScope()
+    val menu by repo.menu().collectAsState(initial = emptyList())
+    val config by repo.restaurantConfig().collectAsState(initial = null)
+    val categories = menu.map { it.category }.distinct()
+    var category by remember(categories) { mutableStateOf(categories.firstOrNull()) }
+    var cart by remember { mutableStateOf(listOf<OrderLine>()) }
+    var method by remember { mutableStateOf(METHODS.first()) }
+    var charging by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf(false) }
+
+    val taxRate = config?.taxRate ?: 0.16
+    val subtotal = cart.sumOf { it.qty * it.price }
+    val tax = subtotal * taxRate
+    val total = subtotal + tax
+
+    fun addItem(item: MenuItem) {
+        val idx = cart.indexOfFirst { it.name == item.name }
+        cart = if (idx >= 0) {
+            cart.toMutableList().also { it[idx] = it[idx].copy(qty = it[idx].qty + 1) }
+        } else {
+            cart + OrderLine(name = item.name, qty = 1, price = item.price, description = item.description)
+        }
+    }
+
+    fun removeLine(index: Int) {
+        cart = cart.toMutableList().also { it.removeAt(index) }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Surface)
+                .padding(16.dp)
+        ) {
+            if (done) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Venta registrada", style = MaterialTheme.typography.titleLarge, color = Ok)
+                    Spacer(Modifier.height(8.dp))
+                    Text("${money(total)} · $method", color = Light)
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                        Text("Cerrar")
+                    }
+                }
+            } else {
+            AdaptiveTwoPane(
+                breakpoint = 480.dp,
+                firstWeight = 1.3f,
+                secondWeight = 1f,
+                first = {
+                    Text("🛍️ Venta directa", style = MaterialTheme.typography.titleMedium, color = Light)
+                    Text(
+                        "Para un cliente que no va a ocupar mesa: cobra de una vez, sin pasar por cocina.",
+                        color = Muted, style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    // Igual que .cat-chip en la web: cada categoría con su propio color.
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(categories) { cat ->
+                            val color = catColor(categories.indexOf(cat))
+                            FilterChip(
+                                selected = cat == category,
+                                onClick = { category = cat },
+                                label = { Text(cat) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = color, selectedLabelColor = Color.White,
+                                    containerColor = Surface2, labelColor = Muted
+                                )
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    LazyVerticalGrid(
+                        modifier = Modifier.weight(1f),
+                        columns = GridCells.Adaptive(minSize = 140.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(menu.filter { it.category == category }) { item ->
+                            Column(
+                                Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Surface2)
+                                    .clickable { addItem(item) }
+                                    .padding(10.dp)
+                            ) {
+                                Text(item.name, color = Light, style = MaterialTheme.typography.labelMedium)
+                                Text(money(item.price), color = Accent, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                },
+                second = {
+                    Text("Cuenta", style = MaterialTheme.typography.titleSmall, color = Light)
+                    Spacer(Modifier.height(6.dp))
+                    if (cart.isEmpty()) {
+                        Text("Sin ítems todavía.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(cart.size) { index ->
+                                val line = cart[index]
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${line.qty}× ${line.name}", color = Light, style = MaterialTheme.typography.bodySmall)
+                                    Row {
+                                        Text(money(line.qty * line.price), color = Light, style = MaterialTheme.typography.bodySmall)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("✕", color = Crit, modifier = Modifier.clickable { removeLine(index) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Divider(Modifier.padding(vertical = 8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Subtotal", color = Muted); Text(money(subtotal), color = Light)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("IVA (${pct(taxRate)}%)", color = Muted); Text(money(tax), color = Light)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Total", style = MaterialTheme.typography.titleSmall, color = Light)
+                        Text(money(total), style = MaterialTheme.typography.titleSmall, color = Accent)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Método de pago", color = Muted, style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(6.dp))
+                    PaymentMethodGrid(method) { method = it }
+                    if (error != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = cart.isNotEmpty() && !charging,
+                            onClick = {
+                                charging = true; error = null
+                                scope.launch {
+                                    try {
+                                        repo.directSale(cart, method)
+                                        done = true
+                                    } catch (e: Exception) {
+                                        error = "No se pudo cobrar: ${e.message}"
+                                    } finally {
+                                        charging = false
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                        ) { Text(if (charging) "Cobrando…" else "Cobrar ${money(total)}") }
+                        Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                            Text("Cancelar")
+                        }
+                    }
+                }
+            )
+            }
+        }
+    }
 }
 
 @Composable

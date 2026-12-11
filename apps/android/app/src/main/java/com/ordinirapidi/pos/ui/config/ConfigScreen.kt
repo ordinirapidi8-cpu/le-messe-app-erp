@@ -1,0 +1,658 @@
+package com.ordinirapidi.pos.ui.config
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Divider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ordinirapidi.pos.data.InventoryItem
+import com.ordinirapidi.pos.data.StaffMember
+import com.ordinirapidi.pos.ui.cocina.allStationList
+import com.ordinirapidi.pos.ui.theme.Accent
+import com.ordinirapidi.pos.ui.theme.Border
+import com.ordinirapidi.pos.ui.theme.Crit
+import com.ordinirapidi.pos.ui.theme.Light
+import com.ordinirapidi.pos.ui.theme.Muted
+import com.ordinirapidi.pos.ui.theme.Ok
+import com.ordinirapidi.pos.ui.theme.Surface
+import com.ordinirapidi.pos.ui.theme.Surface2
+import com.ordinirapidi.pos.ui.theme.catColor
+import java.util.Locale
+
+private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
+
+private data class ConfigItem(
+    val key: String,
+    val icon: String,
+    val title: String,
+    val subtitle: String
+)
+
+// Mismo orden y textos que #config-menu en la web (docs/index.html → view-config).
+private val CONFIG_ITEMS = listOf(
+    ConfigItem("roles", "👥", "Roles de usuario", "Crear cuentas del equipo y asignar su rol"),
+    ConfigItem("empresa", "🏢", "Empresa", "Nombre, RIF, dirección, teléfono y tasa BCV"),
+    ConfigItem("impresoras", "🖨️", "Impresoras", "Tickeras de cocina, bar y caja"),
+    ConfigItem("pin", "🔑", "PIN de cierre de mesas", "Código para cerrar una mesa sin cobrar"),
+    ConfigItem("ventas", "📊", "Ventas", "Resumen de ventas por día, semana o mes"),
+    ConfigItem("bar", "🍸", "Módulo de Bar", "Pestaña y tablero separados de Cocina para el bar"),
+    ConfigItem("insumos", "📦", "Insumos y compras", "Inventario de ingredientes y registro de compras"),
+    ConfigItem("reportes", "🧾", "Reportes", "Cierre de caja diario (Corte Z) para imprimir"),
+    ConfigItem("licencia", "📄", "Licencia", "Plan, estado y vencimiento de tu suscripción")
+)
+
+@Composable
+fun ConfigScreen(currentStaff: StaffMember, vm: ConfigViewModel = viewModel()) {
+    var section by remember { mutableStateOf<String?>(null) }
+
+    when (section) {
+        null -> ConfigMenu(onSelect = { section = it })
+        "roles" -> RolesScreen(vm, onBack = { section = null })
+        "empresa" -> EmpresaScreen(vm, onBack = { section = null })
+        "impresoras" -> ImpresorasScreen(vm, onBack = { section = null })
+        "pin" -> PinScreen(vm, onBack = { section = null })
+        "ventas" -> VentasScreen(vm, onBack = { section = null })
+        "bar" -> BarModuloScreen(vm, onBack = { section = null })
+        "insumos" -> InsumosScreen(vm, currentStaff, onBack = { section = null })
+        "reportes" -> ReportesScreen(vm, onBack = { section = null })
+        "licencia" -> LicenciaScreen(vm, onBack = { section = null })
+    }
+}
+
+@Composable
+private fun ConfigMenu(onSelect: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text("⚙️ Configuración", style = MaterialTheme.typography.titleMedium, color = Light)
+        Spacer(Modifier.height(14.dp))
+        LazyColumn {
+            items(CONFIG_ITEMS) { item ->
+                val color = catColor(CONFIG_ITEMS.indexOf(item))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Surface2)
+                        .clickable { onSelect(item.key) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(color),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(item.icon, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title, color = Light, style = MaterialTheme.typography.titleSmall)
+                        Text(item.subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfigSubScreen(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Volver", tint = Light)
+            }
+            Spacer(Modifier.width(4.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Light)
+        }
+        Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+// ---------------- Roles de usuario ----------------
+private val ROLES = listOf("admin", "mesero", "cocina", "bar", "caja")
+private fun roleLabel(role: String) = when (role) {
+    "admin" -> "🛡️ Administrador"
+    "mesero" -> "🧑‍🍳 Mesero"
+    "cocina" -> "🍳 Cocina"
+    "bar" -> "🍸 Bar"
+    "caja" -> "💳 Caja"
+    else -> role
+}
+
+@Composable
+private fun RolesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+    val staff by vm.staff.collectAsState()
+    var showNew by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("mesero") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var editingUid by remember { mutableStateOf<String?>(null) }
+
+    ConfigSubScreen("Roles de usuario", onBack) {
+        Text(
+            "Crea una cuenta para cada persona del equipo y asígnale un rol. Cada rol solo ve y puede usar su propio módulo.",
+            color = Muted, style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            items(staff, key = { it.uid }) { member ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(member.name.ifBlank { member.email }, color = Light)
+                        Text(member.email, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Box {
+                        Text(
+                            roleLabel(member.role),
+                            color = Accent,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.clickable { editingUid = member.uid }
+                        )
+                        DropdownMenu(expanded = editingUid == member.uid, onDismissRequest = { editingUid = null }) {
+                            ROLES.forEach { r ->
+                                DropdownMenuItem(
+                                    text = { Text(roleLabel(r)) },
+                                    onClick = {
+                                        vm.changeStaffRole(member.uid, r)
+                                        editingUid = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                Divider()
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (!showNew) {
+            Button(onClick = { showNew = true }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                Text("+ Nueva cuenta")
+            }
+        } else {
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Correo") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Contraseña") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ROLES.forEach { r ->
+                    FilterChip(
+                        selected = role == r,
+                        onClick = { role = r },
+                        label = { Text(r, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Accent, selectedLabelColor = Color.White,
+                            containerColor = Surface2, labelColor = Muted
+                        )
+                    )
+                }
+            }
+            if (error != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !saving && email.isNotBlank() && password.length >= 6 && name.isNotBlank(),
+                    onClick = {
+                        saving = true; error = null
+                        vm.createStaff(email.trim(), password, name.trim(), role) { err ->
+                            saving = false
+                            if (err == null) {
+                                showNew = false; email = ""; password = ""; name = ""; role = "mesero"
+                            } else {
+                                error = "No se pudo crear la cuenta: ${err.message}"
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) { Text(if (saving) "Creando…" else "Crear cuenta") }
+                Button(onClick = { showNew = false }, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                    Text("Cancelar")
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Empresa ----------------
+@Composable
+private fun EmpresaScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+    val config by vm.restaurantConfig.collectAsState()
+    var name by remember(config) { mutableStateOf(config?.name ?: "") }
+    var rif by remember(config) { mutableStateOf(config?.rif ?: "") }
+    var address by remember(config) { mutableStateOf(config?.address ?: "") }
+    var phone by remember(config) { mutableStateOf(config?.phone ?: "") }
+    var taxRate by remember(config) { mutableStateOf((((config?.taxRate ?: 0.16) * 100))) }
+    var saved by remember { mutableStateOf(false) }
+
+    ConfigSubScreen("Empresa", onBack) {
+        OutlinedTextField(value = name, onValueChange = { name = it; saved = false }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value = rif, onValueChange = { rif = it; saved = false }, label = { Text("RIF") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value = address, onValueChange = { address = it; saved = false }, label = { Text("Dirección") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value = phone, onValueChange = { phone = it; saved = false }, label = { Text("Teléfono") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = taxRate.toString(), onValueChange = { taxRate = it.toDoubleOrNull() ?: taxRate; saved = false },
+            label = { Text("IVA (%)") }, modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = { vm.saveCompany(name, rif, address, phone, taxRate); saved = true },
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+        ) { Text("Guardar") }
+        if (saved) {
+            Spacer(Modifier.height(8.dp))
+            Text("Guardado.", color = Ok, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+// ---------------- Impresoras ----------------
+@Composable
+private fun ImpresorasScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+    val printers by vm.printers.collectAsState()
+    ConfigSubScreen("Impresoras", onBack) {
+        Text(
+            "El emparejamiento por IP/Bluetooth se hace por ahora desde la versión web; acá puedes ver las ya configuradas.",
+            color = Muted, style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(10.dp))
+        if (printers.isEmpty()) {
+            Text("Sin impresoras registradas.", color = Muted)
+        }
+        LazyColumn {
+            items(printers, key = { it.id }) { p ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text(p.name, color = Light)
+                        Text(if (p.type == "factura") "Facturas/reportes" else "Comandas", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (p.stations.contains("Bebidas")) Text("🍸 Bar", color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+                Divider()
+            }
+        }
+    }
+}
+
+// ---------------- PIN de cierre de mesas ----------------
+@Composable
+private fun PinScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+    val config by vm.restaurantConfig.collectAsState()
+    var pin by remember(config) { mutableStateOf(config?.closePin ?: "") }
+    var saved by remember { mutableStateOf(false) }
+    ConfigSubScreen("PIN de cierre de mesas", onBack) {
+        Text(
+            "Se pide este código para cerrar una mesa sin cobrar (ej. un cliente que se va sin consumir).",
+            color = Muted, style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = pin, onValueChange = { pin = it; saved = false }, label = { Text("PIN") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { vm.savePin(pin); saved = true }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text("Guardar")
+        }
+        if (saved) {
+            Spacer(Modifier.height(8.dp))
+            Text("Guardado.", color = Ok, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+// ---------------- Ventas ----------------
+@Composable
+private fun VentasScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+    var range by remember { mutableStateOf("Hoy") }
+    val payments by vm.rangePayments.collectAsState()
+
+    androidx.compose.runtime.LaunchedEffect(range) {
+        val (from, to) = when (range) {
+            "Semana" -> startOfWeek() to endOfToday()
+            "Mes" -> startOfMonth() to endOfToday()
+            else -> startOfToday() to endOfToday()
+        }
+        vm.loadRange(from, to)
+    }
+
+    ConfigSubScreen("Ventas", onBack) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Hoy", "Semana", "Mes").forEach { r ->
+                FilterChip(
+                    selected = range == r,
+                    onClick = { range = r },
+                    label = { Text(r) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Accent, selectedLabelColor = Color.White,
+                        containerColor = Surface2, labelColor = Muted
+                    )
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        SalesSummaryBody(payments)
+    }
+}
+
+@Composable
+private fun SalesSummaryBody(payments: List<com.ordinirapidi.pos.data.Payment>) {
+    val subtotal = payments.sumOf { it.subtotal }
+    val tax = payments.sumOf { it.tax }
+    val total = payments.sumOf { it.amount }
+    val byMethod = payments.groupBy { it.method }.mapValues { (_, v) -> v.sumOf { it.amount } }
+        .entries.sortedByDescending { it.value }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Cantidad de ventas", color = Muted); Text("${payments.size}", color = Light)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Subtotal", color = Muted); Text(money(subtotal), color = Light)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("IVA", color = Muted); Text(money(tax), color = Light)
+    }
+    Divider(Modifier.padding(vertical = 8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("TOTAL", style = MaterialTheme.typography.titleMedium, color = Light)
+        Text(money(total), style = MaterialTheme.typography.titleMedium, color = Accent)
+    }
+    Spacer(Modifier.height(14.dp))
+    Text("Por método de pago", color = Muted, style = MaterialTheme.typography.labelMedium)
+    Spacer(Modifier.height(6.dp))
+    if (byMethod.isEmpty()) {
+        Text("Sin ventas registradas.", color = Muted, style = MaterialTheme.typography.bodySmall)
+    } else {
+        byMethod.forEach { (m, v) ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(m, color = Light); Text(money(v), color = Light)
+            }
+        }
+    }
+}
+
+// ---------------- Módulo de Bar ----------------
+@Composable
+private fun BarModuloScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+    val config by vm.restaurantConfig.collectAsState()
+    val menu by vm.menu.collectAsState()
+    var enabled by remember(config) { mutableStateOf(config?.barEnabled ?: false) }
+    var selected by remember(config) { mutableStateOf((config?.barStations?.takeIf { it.isNotEmpty() } ?: listOf("Bebidas")).toSet()) }
+
+    ConfigSubScreen("Módulo de Bar", onBack) {
+        Text(
+            "Cuando está encendido, el bar prepara sus pedidos aparte de la cocina, en su propia pestaña. Apagado, sus pedidos se ven junto con los de cocina en \"Pedidos\".",
+            color = Muted, style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(
+                checked = enabled, onCheckedChange = { enabled = it },
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Accent)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(if (enabled) "Habilitado" else "Apagado", color = Light)
+        }
+        if (enabled) {
+            Spacer(Modifier.height(14.dp))
+            Text("Estaciones que son del Bar (el resto queda en Cocina)", color = Muted, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(6.dp))
+            allStationList(menu).forEach { station ->
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        selected = if (station in selected) selected - station else selected + station
+                    },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = station in selected,
+                        onCheckedChange = { checked -> selected = if (checked) selected + station else selected - station },
+                        colors = CheckboxDefaults.colors(checkedColor = Accent)
+                    )
+                    Text(station, color = Light)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = { vm.saveBarModule(enabled, selected.toList()) },
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+        ) { Text("Guardar") }
+    }
+}
+
+// ---------------- Insumos y compras ----------------
+@Composable
+private fun InsumosScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: () -> Unit) {
+    val inventory by vm.inventory.collectAsState()
+    var purchaseTarget by remember { mutableStateOf<InventoryItem?>(null) }
+    var showNew by remember { mutableStateOf(false) }
+
+    ConfigSubScreen("Insumos y compras", onBack) {
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            items(inventory, key = { it.id }) { item ->
+                val low = item.stock <= item.min
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(item.name, color = Light)
+                        Text(
+                            "${item.stock} ${item.unit} · mínimo ${item.min}",
+                            color = if (low) Crit else Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Button(
+                        onClick = { purchaseTarget = item },
+                        colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                    ) { Text("+ Compra", color = Accent) }
+                }
+                Divider()
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (!showNew) {
+            Button(onClick = { showNew = true }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                Text("+ Nuevo insumo")
+            }
+        } else {
+            NewInventoryItemForm(vm) { showNew = false }
+        }
+    }
+
+    val target = purchaseTarget
+    if (target != null) {
+        PurchaseDialog(
+            item = target,
+            createdBy = currentStaff.name.ifBlank { currentStaff.email },
+            onDismiss = { purchaseTarget = null },
+            onSave = { qty, cost, supplier ->
+                vm.registerPurchase(target, qty, cost, supplier, currentStaff.name.ifBlank { currentStaff.email })
+                purchaseTarget = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun NewInventoryItemForm(vm: ConfigViewModel, onDone: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf("") }
+    var min by remember { mutableStateOf("") }
+    var stock by remember { mutableStateOf("") }
+    Column {
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Categoría") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(value = unit, onValueChange = { unit = it }, label = { Text("Unidad (kg, L, unidad…)") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = stock, onValueChange = { stock = it }, label = { Text("Stock inicial") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = min, onValueChange = { min = it }, label = { Text("Mínimo") }, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = name.isNotBlank(),
+                onClick = {
+                    vm.addInventoryItem(name.trim(), category.trim(), unit.trim(), min.toDoubleOrNull() ?: 0.0, stock.toDoubleOrNull() ?: 0.0)
+                    onDone()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+            ) { Text("Guardar") }
+            Button(onClick = onDone, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) { Text("Cancelar") }
+        }
+    }
+}
+
+@Composable
+private fun PurchaseDialog(
+    item: InventoryItem,
+    createdBy: String,
+    onDismiss: () -> Unit,
+    onSave: (Double, Double, String?) -> Unit
+) {
+    var qty by remember { mutableStateOf("") }
+    var cost by remember { mutableStateOf("") }
+    var supplier by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface).padding(16.dp)
+    ) {
+        Column {
+            Text("Registrar compra: ${item.name}", style = MaterialTheme.typography.titleSmall, color = Light)
+            Text("Stock actual: ${item.stock} ${item.unit}", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = qty, onValueChange = { qty = it }, label = { Text("Cantidad comprada") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(value = cost, onValueChange = { cost = it }, label = { Text("Costo total (US$)") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(value = supplier, onValueChange = { supplier = it }, label = { Text("Proveedor (opcional)") }, modifier = Modifier.fillMaxWidth())
+            if (error != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val q = qty.toDoubleOrNull(); val c = cost.toDoubleOrNull()
+                        if (q == null || q <= 0 || c == null || c < 0) {
+                            error = "Ingresa una cantidad válida y un costo."
+                        } else {
+                            onSave(q, c, supplier.trim().ifBlank { null })
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) { Text("Guardar") }
+                Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) { Text("Cancelar") }
+            }
+        }
+    }
+}
+
+// ---------------- Reportes (Corte Z) ----------------
+@Composable
+private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+    val payments by vm.rangePayments.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadRange(startOfToday(), endOfToday()) }
+    ConfigSubScreen("Cierre de caja diario · Corte Z", onBack) {
+        Text(
+            "Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.",
+            color = Muted, style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(12.dp))
+        SalesSummaryBody(payments)
+    }
+}
+
+// ---------------- Licencia ----------------
+@Composable
+private fun LicenciaScreen(vm: ConfigViewModel, onBack: () -> Unit) {
+    val license by vm.license.collectAsState()
+    ConfigSubScreen("Licencia", onBack) {
+        if (license == null) {
+            Text("Sin información de licencia.", color = Muted)
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Plan", color = Muted); Text(license?.plan ?: "-", color = Light)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Estado", color = Muted)
+                Text(license?.status ?: "-", color = if (license?.status == "activa") Ok else Crit)
+            }
+            license?.expiresAt?.toDate()?.let { exp ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Vence", color = Muted)
+                    Text(java.text.SimpleDateFormat("dd/MM/yyyy", Locale("es", "VE")).format(exp), color = Light)
+                }
+            }
+            license?.notes?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}

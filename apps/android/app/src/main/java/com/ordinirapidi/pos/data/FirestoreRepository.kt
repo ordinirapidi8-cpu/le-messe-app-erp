@@ -1,6 +1,7 @@
 package com.ordinirapidi.pos.data
 
 import android.util.Log
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -11,6 +12,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import java.util.Date
 import java.util.UUID
 
 /** Instancias únicas de Firebase. Por defecto habla con el proyecto REAL configurado en
@@ -87,6 +89,12 @@ class FirestoreRepository {
 
     fun inventory(): Flow<List<InventoryItem>> =
         collectionFlow("inventory") { it.toObject(InventoryItem::class.java) }
+
+    fun staff(): Flow<List<StaffMember>> =
+        collectionFlow("staff") { it.toObject(StaffMember::class.java) }
+
+    fun payments(): Flow<List<Payment>> =
+        collectionFlow("payments", orderBy = "createdAt") { it.toObject(Payment::class.java) }
 
     private fun <T> collectionFlow(
         path: String,
@@ -199,6 +207,130 @@ class FirestoreRepository {
             .await()
         db.collection("tables").document(tableId).update(mapOf("status" to "libre", "openedAt" to null)).await()
         return paymentRef.id
+    }
+
+    // ---------------- Configuración (Config → Empresa / PIN / Módulo de Bar) ----------------
+    /** Mezcla (merge) los campos dados en config/restaurant, igual que setDoc(..., {merge:true})
+     * en la web: no pisa los campos que no se mandan acá. */
+    suspend fun updateRestaurantConfig(fields: Map<String, Any?>) {
+        db.collection("config").document("restaurant").set(fields, com.google.firebase.firestore.SetOptions.merge()).await()
+    }
+
+    suspend fun license(): License? {
+        val snap = db.collection("config").document("license").get().await()
+        return snap.toObject(License::class.java)
+    }
+
+    // ---------------- Roles de usuario (Config → Roles de usuario) ----------------
+    /**
+     * Crea la cuenta de un nuevo miembro del equipo. Igual truco que la web (ver
+     * docs/index.html → "staff-create-" + Date.now()): se usa una instancia secundaria y
+     * desechable de FirebaseApp/FirebaseAuth para que createUserWithEmailAndPassword no
+     * reemplace la sesión del admin que está creando la cuenta (si se usara la instancia
+     * default, el SDK deja automáticamente logueado al usuario recién creado).
+     */
+    suspend fun createStaffAccount(email: String, password: String, name: String, role: String) {
+        val defaultApp = FirebaseApp.getInstance()
+        val secondaryApp = FirebaseApp.initializeApp(
+            defaultApp.applicationContext,
+            defaultApp.options,
+            "staff-create-${System.currentTimeMillis()}"
+        ) ?: throw IllegalStateException("No se pudo iniciar una sesión secundaria")
+        try {
+            val secondaryAuth = FirebaseAuth.getInstance(secondaryApp)
+            val cred = secondaryAuth.createUserWithEmailAndPassword(email, password).await()
+            val uid = cred.user?.uid ?: throw IllegalStateException("No se pudo crear el usuario")
+            db.collection("staff").document(uid)
+                .set(mapOf("email" to email, "name" to name, "role" to role)).await()
+            secondaryAuth.signOut()
+        } finally {
+            secondaryApp.delete()
+        }
+    }
+
+    suspend fun updateStaffRole(uid: String, role: String) {
+        db.collection("staff").document(uid).update("role", role).await()
+    }
+
+    // ---------------- Insumos y compras (Config → Insumos y compras) ----------------
+    suspend fun addInventoryItem(name: String, category: String, unit: String, min: Double, stock: Double) {
+        db.collection("inventory").add(
+            mapOf(
+                "name" to name, "category" to category, "unit" to unit,
+                "min" to min, "stock" to stock, "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    /** Registra una compra (quedando en el historial de purchaseOrders) y suma esa cantidad
+     * al stock actual del insumo, igual que la web (ver "purchase-save-btn"). */
+    suspend fun registerPurchase(
+        item: InventoryItem,
+        quantity: Double,
+        totalCost: Double,
+        supplier: String?,
+        createdBy: String
+    ) {
+        db.collection("purchaseOrders").add(
+            mapOf(
+                "itemId" to item.id, "itemName" to item.name, "quantity" to quantity,
+                "unit" to item.unit, "totalCost" to totalCost, "supplier" to supplier,
+                "createdAt" to FieldValue.serverTimestamp(), "createdBy" to createdBy
+            )
+        ).await()
+        db.collection("inventory").document(item.id)
+            .update("stock", FieldValue.increment(quantity)).await()
+    }
+
+    // ---------------- Ventas / Reportes (Config → Ventas, Reportes) ----------------
+    /** Pagos entre dos fechas (ambas inclusive), para el resumen de Ventas y el Corte Z del
+     * día. Trae todo y filtra/suma en el cliente, igual de simple que lo que hace la web con
+     * loadAndRenderSales()/loadAndRenderReport() para un restaurante de este tamaño. */
+    suspend fun paymentsBetween(from: Date, to: Date): List<Payment> {
+        val snap = db.collection("payments")
+            .whereGreaterThanOrEqualTo("createdAt", com.google.firebase.Timestamp(from))
+            .whereLessThanOrEqualTo("createdAt", com.google.firebase.Timestamp(to))
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .get().await()
+        return snap.documents.mapNotNull { it.toObject(Payment::class.java) }
+    }
+
+    // ---------------- Venta directa (Caja → Venta directa, sin mesa) ----------------
+    /** Cobra de una vez, sin pasar por cocina ni ocupar una mesa (ver "qs-cobrar-btn" en la
+     * web): registra el pago con tableId null / tableLabel "Venta directa" y descuenta de una
+     * vez el inventario de receta de lo vendido (en una mesa normal ese descuento ya pasó al
+     * mandar a cocina; acá, como nunca pasa por cocina, es el único momento en que se
+     * "consume" lo vendido). */
+    suspend fun directSale(items: List<OrderLine>, method: String): String {
+        val subtotal = items.sumOf { it.qty * it.price }
+        val config = db.collection("config").document("restaurant").get().await().toObject(RestaurantConfig::class.java)
+        val tax = subtotal * (config?.taxRate ?: 0.16)
+        val total = subtotal + tax
+        val paymentData = mapOf(
+            "tableId" to null, "tableLabel" to "Venta directa", "items" to items,
+            "subtotal" to subtotal, "tax" to tax, "amount" to total, "method" to method,
+            "bcvRate" to null, "splitBill" to false,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+        val ref = db.collection("payments").add(paymentData).await()
+        val menuByName = db.collection("menu").get().await().documents
+            .mapNotNull { it.toObject(MenuItem::class.java) }.associateBy { it.name }
+        val batch = db.batch()
+        var hasUsage = false
+        items.forEach { line ->
+            val recipe = menuByName[line.name]?.recipe ?: emptyList()
+            recipe.forEach { r ->
+                if (r.inventoryId.isNotEmpty() && r.qty > 0) {
+                    hasUsage = true
+                    batch.update(
+                        db.collection("inventory").document(r.inventoryId),
+                        "stock", FieldValue.increment(-(r.qty * line.qty))
+                    )
+                }
+            }
+        }
+        if (hasUsage) batch.commit().await()
+        return ref.id
     }
 
     suspend fun signIn(email: String, password: String) =

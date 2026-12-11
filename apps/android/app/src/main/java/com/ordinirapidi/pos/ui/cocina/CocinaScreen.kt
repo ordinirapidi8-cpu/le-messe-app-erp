@@ -33,6 +33,8 @@ import com.ordinirapidi.pos.ui.theme.Light
 import com.ordinirapidi.pos.ui.theme.Muted
 import com.ordinirapidi.pos.ui.theme.Ok
 import com.ordinirapidi.pos.ui.theme.Warn
+import com.ordinirapidi.pos.ui.theme.stationColor
+import com.ordinirapidi.pos.ui.theme.stationIcon
 
 private val STATUS_LABEL = listOf("Pendiente", "En preparación", "Listo")
 private fun statusColor(status: Long) = when (status.toInt()) {
@@ -41,25 +43,37 @@ private fun statusColor(status: Long) = when (status.toInt()) {
     else -> Ok
 }
 
-/** Pantalla de Cocina: todas las estaciones excepto Bebidas (esas son de Bar). */
+/** Pestaña "Pedidos" (así se llama siempre, aunque esta pantalla internamente es la de
+ * Cocina): con el Módulo de Bar apagado muestra TODAS las estaciones, bar incluido; con el
+ * módulo encendido, las de bar se van a su propia pestaña (ver BarScreen) y acá solo quedan
+ * las de cocina — igual que getKitchenStationList() en la web. */
 @Composable
 fun CocinaScreen(role: String?, vm: CocinaViewModel = viewModel()) {
+    val menu by vm.menu.collectAsState()
+    val config by vm.restaurantConfig.collectAsState()
     StationBoardScreen(
-        stations = listOf("Parrilla", "Fritos", "Sopas", "Postres"),
+        title = "🍳 Cocina — Pedidos en curso",
+        stations = kitchenStationList(menu, config),
         role = role,
         vm = vm,
-        emptyBoardMsg = "Sin pedidos pendientes en cocina."
+        emptyBoardMsg = "Sin pedidos pendientes.",
+        emptyStationsMsg = "Sin estaciones de cocina."
     )
 }
 
-/** Pantalla de Bar: solo la estación Bebidas. */
+/** Pestaña "Bar": solo aparece cuando el Módulo de Bar está encendido en Configuración (ver
+ * AppNav → Dest.Bar), con las estaciones que el admin asignó como propias del bar. */
 @Composable
 fun BarScreen(role: String?, vm: CocinaViewModel = viewModel()) {
+    val menu by vm.menu.collectAsState()
+    val config by vm.restaurantConfig.collectAsState()
     StationBoardScreen(
-        stations = listOf("Bebidas"),
+        title = "🍸 Bar — Pedidos en curso",
+        stations = barStationList(menu, config),
         role = role,
         vm = vm,
-        emptyBoardMsg = "Sin pedidos pendientes en barra."
+        emptyBoardMsg = "Sin pedidos pendientes en barra.",
+        emptyStationsMsg = "No hay estaciones asignadas al Bar todavía. Configúralas en Config → Módulo de Bar."
     )
 }
 
@@ -71,41 +85,66 @@ fun BarScreen(role: String?, vm: CocinaViewModel = viewModel()) {
  */
 @Composable
 private fun StationBoardScreen(
+    title: String,
     stations: List<String>,
     role: String?,
     vm: CocinaViewModel,
-    emptyBoardMsg: String
+    emptyBoardMsg: String,
+    emptyStationsMsg: String
 ) {
     val tickets by vm.tickets.collectAsState()
-    val canOnlyAdvanceToListo = role == "cocina" || role == "bar"
 
-    // LazyRow con columnas de ancho fijo (con scroll horizontal) en vez de un Row con
-    // weight(1f) por estación: así se ve igual en celular y en tablet, sea horizontal o
-    // vertical — con weight(1f), 4 estaciones en un celular en vertical quedaban
-    // imposibles de leer.
-    LazyRow(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        items(stations) { station ->
-            val stationTickets = tickets.filter { it.station == station && it.status < 3 && !it.cancelled }
-            Column(
-                Modifier
-                    .then(if (stations.size == 1) Modifier.fillParentMaxWidth() else Modifier.width(280.dp))
-                    .fillMaxHeight()
-            ) {
-                Text(
-                    "$station (${stationTickets.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Muted
-                )
-                Spacer(Modifier.height(10.dp))
-                if (stationTickets.isEmpty()) {
-                    Text(emptyBoardMsg, color = Muted, style = MaterialTheme.typography.bodySmall)
-                }
-                LazyColumn {
-                    items(stationTickets, key = { it.id }) { ticket ->
-                        TicketCard(ticket, canOnlyAdvanceToListo, role, vm)
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = Light)
+        Spacer(Modifier.height(12.dp))
+        if (stations.isEmpty()) {
+            Text(emptyStationsMsg, color = Muted, style = MaterialTheme.typography.bodyMedium)
+            return@Column
+        }
+        // LazyRow con columnas de ancho fijo (con scroll horizontal) en vez de un Row con
+        // weight(1f) por estación: así se ve igual en celular y en tablet, sea horizontal o
+        // vertical — con weight(1f), varias estaciones en un celular en vertical quedaban
+        // imposibles de leer.
+        LazyRow(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            items(stations) { station ->
+                val stationTickets = tickets.filter { it.station == station && it.status < 3 && !it.cancelled }
+                Column(
+                    Modifier
+                        .then(if (stations.size == 1) Modifier.fillParentMaxWidth() else Modifier.width(280.dp))
+                        .fillMaxHeight()
+                ) {
+                    // Igual que .station-header en la web: franja de color propio de la
+                    // estación (no un color genérico) con ícono + nombre + conteo.
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(stationColor(station))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${stationIcon(station)} $station",
+                            color = androidx.compose.ui.graphics.Color.White,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Text(
+                            "${stationTickets.size}",
+                            color = androidx.compose.ui.graphics.Color.White,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (stationTickets.isEmpty()) {
+                        Text(emptyBoardMsg, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    LazyColumn {
+                        items(stationTickets, key = { it.id }) { ticket ->
+                            TicketCard(ticket, role, vm)
+                        }
                     }
                 }
             }
@@ -116,10 +155,15 @@ private fun StationBoardScreen(
 @Composable
 private fun TicketCard(
     ticket: KitchenTicket,
-    canOnlyAdvanceToListo: Boolean,
     role: String?,
     vm: CocinaViewModel
 ) {
+    val status = ticket.status.toInt()
+    // Igual que en la web: cocina/bar solo avanzan Pendiente → En preparación → Listo
+    // tocando la tarjeta; el mesero (o el admin) confirma la entrega aparte, con su propio
+    // botón, y no puede tocar la tarjeta para saltarse pasos de cocina.
+    val canTapToAdvance = (role == "cocina" || role == "bar" || role == "admin") && status < 2
+
     // Igual que .ticket.status-N en docs/index.html: fondo con un tinte suave del color de
     // estado y una franja sólida del mismo color a la izquierda (en vez de un borde
     // completo alrededor de toda la tarjeta).
@@ -130,10 +174,8 @@ private fun TicketCard(
             .clip(RoundedCornerShape(12.dp))
             .background(statusColor(ticket.status).copy(alpha = 0.16f))
             .then(
-                if (ticket.status < 2) Modifier.clickable {
-                    val next = (ticket.status + 1).coerceAtMost(if (canOnlyAdvanceToListo) 2L else 3L)
-                    vm.advance(ticket, next)
-                } else Modifier
+                if (canTapToAdvance) Modifier.clickable { vm.advance(ticket, ticket.status + 1) }
+                else Modifier
             )
     ) {
         Box(
@@ -152,17 +194,25 @@ private fun TicketCard(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                STATUS_LABEL[ticket.status.toInt().coerceIn(0, 2)],
+                STATUS_LABEL[status.coerceIn(0, 2)],
                 color = statusColor(ticket.status),
                 style = MaterialTheme.typography.labelSmall
             )
             // Cocina/Bar solo avanzan hasta "Listo"; el mesero (o el admin) confirma la
             // entrega a la mesa con este botón aparte.
-            if (ticket.status.toInt() == 2 && (role == "mesero" || role == "admin")) {
+            if (status == 2 && (role == "mesero" || role == "admin")) {
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { vm.markDelivered(ticket) }) {
                     Text("✅ Entregado a la mesa")
                 }
+            } else if (role == "cocina" || role == "bar") {
+                if (status == 2) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Esperando al mesero…", color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+            } else if (role == "mesero" && status < 2) {
+                Spacer(Modifier.height(4.dp))
+                Text("Todavía en cocina…", color = Muted, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
+import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,9 @@ class MesasViewModel : ViewModel() {
 
     val menu: StateFlow<List<MenuItem>> =
         repo.menu().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val restaurantConfig: StateFlow<RestaurantConfig?> =
+        repo.restaurantConfig().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     var selectedTableId by mutableStateOf("m1")
         private set

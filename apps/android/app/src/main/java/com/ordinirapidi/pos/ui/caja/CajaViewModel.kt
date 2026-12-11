@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.Order
+import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +17,9 @@ class CajaViewModel : ViewModel() {
 
     val tables: StateFlow<List<RestaurantTable>> =
         repo.tables().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val restaurantConfig: StateFlow<RestaurantConfig?> =
+        repo.restaurantConfig().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _selected = MutableStateFlow<String?>(null)
     val selected: StateFlow<String?> = _selected
@@ -38,7 +42,7 @@ class CajaViewModel : ViewModel() {
         if (items.isEmpty()) return
         val tableLabel = tables.value.find { it.id == tableId }?.label ?: tableId
         val subtotal = items.sumOf { it.qty * it.price }
-        val tax = subtotal * 0.16
+        val tax = subtotal * (restaurantConfig.value?.taxRate ?: 0.16)
         val total = subtotal + tax
         viewModelScope.launch {
             repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = null)

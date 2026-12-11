@@ -32,6 +32,27 @@ val TableFreshBorder = Color(0xFF3A4356)
 // son el mismo valor para no romper nada que ya lo use.
 val Dark = Bg
 
+// Igual que CAT_COLORS en la web (docs/index.html): cada categoría de menú (Entradas,
+// Principales, Bebidas, etc.) tiene su propio color sólido, en vez de un único color de
+// acento — se le asigna por índice dentro de la lista de categorías del restaurante, y se
+// repite en ciclo si hay más categorías que colores.
+val CatColors = listOf(Crit, Accent, Info, Ok, Magenta, Teal, Warn)
+fun catColor(index: Int): Color = CatColors[((index % CatColors.size) + CatColors.size) % CatColors.size]
+
+// Igual que STATION_COLORS/STATION_ICONS en la web: cada estación de cocina conocida tiene
+// su propio color e ícono; una estación nueva que el admin inventa al crear un producto (ej.
+// "Asado") no tiene entrada acá y usa el color/ícono por defecto (Surface2 / 🍽️).
+val StationColors = mapOf(
+    "Parrilla" to Crit, "Fritos" to Warn, "Bebidas" to Info, "Postres" to Magenta,
+    "Sopas" to Teal, "Ensaladas" to Ok, "Desayuno" to Accent, "Almuerzo" to Crit
+)
+val StationIcons = mapOf(
+    "Parrilla" to "🔥", "Fritos" to "🍟", "Bebidas" to "🥤", "Postres" to "🍰",
+    "Sopas" to "🍲", "Ensaladas" to "🥗", "Desayuno" to "🍳", "Almuerzo" to "🍛"
+)
+fun stationColor(station: String): Color = StationColors[station] ?: Surface2
+fun stationIcon(station: String): String = StationIcons[station] ?: "🍽️"
+
 private val AppColors = darkColorScheme(
     primary = Accent,
     onPrimary = Color.White,
