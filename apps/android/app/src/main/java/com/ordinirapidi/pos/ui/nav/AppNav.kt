@@ -167,7 +167,13 @@ private fun LicenseBlockedScreen(reason: String, license: License?, onLogout: ()
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuthenticatedNav(repo: FirestoreRepository, currentStaff: StaffMember, onSignOut: () -> Unit) {
-    val config by repo.restaurantConfig().collectAsState(initial = null as RestaurantConfig?)
+    // Igual que en CajaScreen: repo.restaurantConfig() crea un Flow nuevo en cada llamada, así
+    // que sin "remember" cada recomposición de esta función reiniciaba el listener de
+    // Firestore (config volvía a null un instante, "tabs" se recalculaba sin el Módulo de
+    // Bar, y el LaunchedEffect de abajo podía mandar al usuario de "Bar" a "Pedidos" sin que
+    // nadie tocara nada). Con remember, el Flow se crea una sola vez por sesión.
+    val configFlow = remember { repo.restaurantConfig() }
+    val config by configFlow.collectAsState(initial = null as RestaurantConfig?)
     val tabs = allowedTabsFor(currentStaff.role, config?.barEnabled == true)
     val navController = rememberNavController()
 

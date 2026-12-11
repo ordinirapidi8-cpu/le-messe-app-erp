@@ -189,8 +189,16 @@ fun CajaScreen(vm: CajaViewModel = viewModel()) {
 private fun QuickSaleDialog(onDismiss: () -> Unit) {
     val repo = remember { FirestoreRepository() }
     val scope = rememberCoroutineScope()
-    val menu by repo.menu().collectAsState(initial = emptyList())
-    val config by repo.restaurantConfig().collectAsState(initial = null)
+    // OJO: repo.menu()/repo.restaurantConfig() crean un Flow NUEVO cada vez que se llaman.
+    // Sin "remember", cada recomposición (tocar una categoría, agregar un producto al
+    // carrito...) llamaba a repo.menu() de nuevo, collectAsState() veía un Flow distinto,
+    // cancelaba el listener de Firestore anterior y arrancaba uno nuevo desde "initial =
+    // emptyList()" — por eso nunca llegaban a verse productos ni carrito, se reiniciaba antes
+    // de que Firestore alcanzara a responder. Con remember, el Flow se crea una sola vez.
+    val menuFlow = remember { repo.menu() }
+    val configFlow = remember { repo.restaurantConfig() }
+    val menu by menuFlow.collectAsState(initial = emptyList())
+    val config by configFlow.collectAsState(initial = null)
     val categories = menu.map { it.category }.distinct()
     var category by remember(categories) { mutableStateOf(categories.firstOrNull()) }
     var cart by remember { mutableStateOf(listOf<OrderLine>()) }
