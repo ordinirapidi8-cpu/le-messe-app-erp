@@ -622,10 +622,18 @@ private fun ProductCard(
             }
         }
         Column(Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
+            // La tarjeta tiene alto fijo (igual que .menu-card-admin en la web, que a
+            // propósito no se calcula a partir del contenido — ver el comentario de esa
+            // clase), así que acá cada Text necesita su propio lineHeight: sin eso,
+            // Compose hereda el lineHeight por defecto del tema (~24sp, pensado para texto
+            // de cuerpo normal) aunque el fontSize sea chico, y entre varios Text eso
+            // sumaba más alto del que cabía en la tarjeta — por eso "✏️ Editar"/"🗑️ Borrar"
+            // quedaban recortados (invisibles) en vez de solo verse apretados.
             Text(
                 item.name,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.5.sp,
+                lineHeight = 15.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -634,6 +642,7 @@ private fun ProductCard(
                     item.description,
                     color = Muted,
                     fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 1.dp)
@@ -644,10 +653,11 @@ private fun ProductCard(
                 color = Accent,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
+                lineHeight = 14.sp,
                 modifier = Modifier.padding(top = 2.dp)
             )
             bsSubline(item.price, bcvRate)?.let { bs ->
-                Text(bs, color = Muted, fontSize = 10.sp)
+                Text(bs, color = Muted, fontSize = 10.sp, lineHeight = 12.sp)
             }
             if (isAdmin) {
                 Spacer(Modifier.height(6.dp))
@@ -661,7 +671,7 @@ private fun ProductCard(
                             .clickable { catMenuExpanded = true }
                             .padding(horizontal = 6.dp, vertical = 4.dp)
                     ) {
-                        Text(item.category, color = Light, fontSize = 10.5.sp)
+                        Text(item.category, color = Light, fontSize = 10.5.sp, lineHeight = 13.sp)
                     }
                     DropdownMenu(expanded = catMenuExpanded, onDismissRequest = { catMenuExpanded = false }) {
                         categories.forEach { cat ->
@@ -683,7 +693,7 @@ private fun ProductCard(
                             .clickable { onEdit() }
                             .padding(vertical = 4.dp),
                         contentAlignment = Alignment.Center
-                    ) { Text("✏️ Editar", color = Light, fontSize = 10.5.sp) }
+                    ) { Text("✏️ Editar", color = Light, fontSize = 10.5.sp, lineHeight = 13.sp) }
                     Box(
                         Modifier
                             .weight(1f)
@@ -692,7 +702,7 @@ private fun ProductCard(
                             .clickable { onDelete() }
                             .padding(vertical = 4.dp),
                         contentAlignment = Alignment.Center
-                    ) { Text("🗑️ Borrar", color = Color.White, fontSize = 10.5.sp) }
+                    ) { Text("🗑️ Borrar", color = Color.White, fontSize = 10.5.sp, lineHeight = 13.sp) }
                 }
             }
         }
