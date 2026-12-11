@@ -5426,6 +5426,28 @@ window.addEventListener("resize", () => {
   }, 200);
 });
 
+// El evento "resize" de arriba no alcanza en todos los casos: en el WebView de escritorio
+// (RestPOS.exe) la ventana suele abrir ya en su tamaño final y ese evento nunca se dispara,
+// así que si el primer renderMesas() ocurrió antes de que el WebView terminara de acomodar
+// el layout (clientWidth/clientHeight en 0 en ese instante), computeTableCellSize() caía al
+// tamaño de respaldo (320x320) y las mesas quedaban chiquitas para siempre — bien
+// posicionadas (eso es % del cajón real) pero con un tamaño calculado sobre un cajón que en
+// realidad nunca existió. Un ResizeObserver sobre el propio cajón detecta el tamaño real en
+// cuanto el layout se acomoda (incluida esa primera vez) y no solo cuando la ventana cambia.
+if (typeof ResizeObserver !== "undefined") {
+  const floorCanvasEl = document.getElementById("floor-canvas");
+  if (floorCanvasEl) {
+    let mesasRoTimer = null;
+    const mesasRo = new ResizeObserver(() => {
+      clearTimeout(mesasRoTimer);
+      mesasRoTimer = setTimeout(() => {
+        if (floorCanvasEl.clientWidth) renderMesas();
+      }, 120);
+    });
+    mesasRo.observe(floorCanvasEl);
+  }
+}
+
 // Registrar el service worker: necesario para que el navegador permita
 // "Instalar app" y abra sin barra de direcciones, a pantalla completa.
 if ("serviceWorker" in navigator) {
