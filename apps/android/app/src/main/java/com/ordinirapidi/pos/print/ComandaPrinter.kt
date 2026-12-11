@@ -122,22 +122,21 @@ fun buildComandaText(tableLabel: String, items: List<ComandaItem>): String {
  * conexión por socket/Bluetooth directamente, sin ese intermediario.
  *
  * Devuelve true si se mandó a imprimir sin error; false si la impresora no tiene conexión
- * directa configurada (o es de USB — ver nota abajo), o si falló. En cualquier caso el pedido
- * ya quedó guardado en kitchenTickets: un fallo de impresión nunca bloquea el envío del
- * pedido, solo no sale el papel.
+ * directa configurada o si falló (incluido que el usuario rechace el permiso USB). En
+ * cualquier caso el pedido ya quedó guardado en kitchenTickets: un fallo de impresión nunca
+ * bloquea el envío del pedido, solo no sale el papel.
  *
- * USB no se intenta en automático todavía: a diferencia de IP/Bluetooth, pedir permiso USB
- * requiere un diálogo de Android que necesita un receptor de resultado registrado aparte (ver
- * PrinterBridge.kt, pensado para un WebView) — queda pendiente. La web tiene un botón manual
- * de respaldo para ese caso (y para cuando la impresión automática falla); la app nativa por
- * ahora no tiene ese botón, así que con una tickera USB o sin conexión directa configurada,
- * la comanda solo queda en kitchenTickets (visible en el tablero de Cocina/Bar) sin imprimir.
+ * USB (ver UsbPrinterBridge.kt): la PRIMERA vez que se imprime contra una tickera USB,
+ * Android muestra el diálogo de permiso de sistema (una vez aceptado, lo recuerda mientras
+ * el cable siga conectado) — por eso esta llamada puede demorar un poco más que IP/Bluetooth
+ * la primera vez.
  */
 suspend fun tryAutoPrintComanda(context: Context, printer: Printer?, text: String): Boolean {
     if (printer == null) return false
     return when (printer.connType) {
         "ip" -> printer.ip?.let { ip -> printNetworkRaw(ip, (printer.port ?: 9100L).toInt(), text) } ?: false
         "bluetooth" -> printer.mac?.let { mac -> printBluetoothRaw(context, mac, text) } ?: false
+        "usb" -> UsbPrinterBridge.printUsbRaw(context, text)
         else -> false
     }
 }
@@ -145,14 +144,14 @@ suspend fun tryAutoPrintComanda(context: Context, printer: Printer?, text: Strin
 /**
  * Igual que tryAutoPrintComanda, pero para una impresora de tipo "factura" (ver
  * tryAutoPrint(facturaPrinterDoc, txt) en docs/index.html, llamado desde openFacturaModal()
- * justo después de cobrar). Misma conexión por socket/Bluetooth, mismo límite: USB no se
- * intenta en automático (ver nota en tryAutoPrintComanda).
+ * justo después de cobrar). Misma conexión por socket/Bluetooth/USB.
  */
 suspend fun tryAutoPrintFactura(context: Context, printer: Printer?, text: String): Boolean {
     if (printer == null) return false
     return when (printer.connType) {
         "ip" -> printer.ip?.let { ip -> printNetworkRaw(ip, (printer.port ?: 9100L).toInt(), text) } ?: false
         "bluetooth" -> printer.mac?.let { mac -> printBluetoothRaw(context, mac, text) } ?: false
+        "usb" -> UsbPrinterBridge.printUsbRaw(context, text)
         else -> false
     }
 }
