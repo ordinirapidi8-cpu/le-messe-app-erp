@@ -23,12 +23,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ordinirapidi.pos.R
 import com.ordinirapidi.pos.data.FirestoreRepository
+import com.ordinirapidi.pos.data.SessionPrefs
 import com.ordinirapidi.pos.data.StaffMember
 import com.ordinirapidi.pos.ui.theme.Light
 import com.ordinirapidi.pos.ui.theme.Muted
@@ -37,6 +39,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun LoginScreen(onSignedIn: (StaffMember) -> Unit) {
     val repo = remember { FirestoreRepository() }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -94,6 +97,10 @@ fun LoginScreen(onSignedIn: (StaffMember) -> Unit) {
                             if (staff == null) {
                                 error = "Este usuario no está registrado como personal del restaurante."
                             } else {
+                                // Guarda cuándo entró, para que la sesión se mantenga (no pida
+                                // usuario/contraseña de nuevo) hasta que pasen 24 horas — ver
+                                // AppNav.kt → restaura la sesión sola al abrir la app.
+                                SessionPrefs.markLoginNow(context)
                                 onSignedIn(staff)
                             }
                         } catch (e: Exception) {

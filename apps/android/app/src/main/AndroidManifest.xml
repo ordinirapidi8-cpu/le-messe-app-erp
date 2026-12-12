@@ -40,7 +40,19 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.RestaurantPOS">
+            android:theme="@style/Theme.RestaurantPOS"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
+            <!--
+              Sin esto, CUALQUIER giro de pantalla (más notorio en tablets, que sí se usan
+              acostadas) hace que Android destruya y vuelva a crear esta Activity desde cero:
+              se perdía la sesión (el "staff" que vive en memoria en AppNav.kt volvía a null,
+              como si nadie hubiera iniciado sesión) y también cualquier pantalla a medio
+              llenar (un pedido, un carrito de Venta directa, etc.). No hace falta recrear la
+              Activity para que el diseño responda al giro: AdaptiveTwoPane y el resto de las
+              pantallas ya miden el ancho real con Compose (BoxWithConstraints), no con
+              recursos de carpetas values-land/values-w*dp (no existen en este proyecto).
+            -->
+
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

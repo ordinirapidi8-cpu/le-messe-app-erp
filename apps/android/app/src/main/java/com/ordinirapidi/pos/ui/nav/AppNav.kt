@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -46,6 +47,7 @@ import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.License
 import com.ordinirapidi.pos.data.LicenseState
 import com.ordinirapidi.pos.data.RestaurantConfig
+import com.ordinirapidi.pos.data.SessionPrefs
 import com.ordinirapidi.pos.data.StaffMember
 import com.ordinirapidi.pos.ui.caja.CajaScreen
 import com.ordinirapidi.pos.ui.cocina.BarScreen
@@ -84,7 +86,42 @@ private fun allowedTabsFor(role: String?, barOn: Boolean): List<Dest> = when (ro
 @Composable
 fun AppNav() {
     val repo = remember { FirestoreRepository() }
+    val context = LocalContext.current
     var staff by remember { mutableStateOf<StaffMember?>(null) }
+
+    // "staff" vive en memoria (remember), así que cualquier cosa que recree la Activity desde
+    // cero —girar la pantalla en una tablet sin configChanges, Android matando el proceso en
+    // segundo plano, etc.— la perdía, y la app mandaba a LoginScreen pidiendo usuario y
+    // contraseña de nuevo AUNQUE FirebaseAuth siguiera con la sesión abierta (FirebaseAuth
+    // guarda su propio token en el equipo y lo restaura solo, igual que la web). Esto arregla
+    // eso: antes de decidir "no hay sesión, mostrar LoginScreen", primero revisa si ya había
+    // una sesión guardada y, si no pasaron más de 24 horas desde ese login (SessionPrefs), la
+    // restaura sola sin pasar por LoginScreen. Si FirebaseAuth seguía logueado pero ya se
+    // venció esa ventana de 24h, cierra esa sesión vieja y sí pide login de nuevo.
+    var restoringSession by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        if (repo.hasFirebaseSession()) {
+            if (SessionPrefs.isSessionStillValid(context)) {
+                staff = repo.currentStaff()
+                if (staff == null) {
+                    // El usuario de Firebase ya no tiene un documento de personal (lo
+                    // borraron, por ejemplo): no hay con qué restaurar, se cierra la sesión.
+                    repo.signOut()
+                    SessionPrefs.clear(context)
+                }
+            } else {
+                // Pasaron más de 24 horas desde el último login: la sesión vence sola.
+                repo.signOut()
+                SessionPrefs.clear(context)
+            }
+        }
+        restoringSession = false
+    }
+
+    if (restoringSession) {
+        LoadingScreen()
+        return
+    }
 
     // Igual que la web app (ver docs/index.html → onAuthStateChanged): primero se inicia
     // sesión, y SOLO DESPUÉS se revisa la licencia. Las reglas de Firestore exigen estar
@@ -117,13 +154,17 @@ fun AppNav() {
             license = state.license,
             onLogout = {
                 repo.signOut()
+                SessionPrefs.clear(context)
                 staff = null
             }
         )
         is LicenseState.Ok -> AuthenticatedNav(
             repo = repo,
             currentStaff = currentStaff,
-            onSignOut = { staff = null }
+            onSignOut = {
+                SessionPrefs.clear(context)
+                staff = null
+            }
         )
     }
 }

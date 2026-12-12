@@ -623,6 +623,11 @@ class FirestoreRepository {
 
     fun signOut() = Firebase.auth.signOut()
 
+    /** true si FirebaseAuth ya tiene una sesión abierta en este dispositivo (quedó guardada de
+     * un login anterior) — se usa en AppNav.kt para restaurar la sesión sola al abrir la app o
+     * tras un giro de pantalla, en vez de mandar siempre a LoginScreen. */
+    fun hasFirebaseSession(): Boolean = Firebase.auth.currentUser != null
+
     suspend fun currentStaff(): StaffMember? {
         val uid = Firebase.auth.currentUser?.uid ?: return null
         val snap = db.collection("staff").document(uid).get().await()
