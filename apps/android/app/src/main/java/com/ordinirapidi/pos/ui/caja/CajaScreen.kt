@@ -58,7 +58,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.BcvRateProvider
 import com.ordinirapidi.pos.data.FirestoreRepository
@@ -76,6 +75,7 @@ import com.ordinirapidi.pos.ui.components.CategoryTileGrid
 import com.ordinirapidi.pos.ui.components.ProductImage
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.AccentSoft
+import com.ordinirapidi.pos.ui.theme.Bg
 import com.ordinirapidi.pos.ui.theme.Border
 import com.ordinirapidi.pos.ui.theme.Crit
 import com.ordinirapidi.pos.ui.theme.Light
@@ -612,10 +612,11 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
         // Igual que .fab-quick-sale en la web: un botón flotante en la esquina para cobrar
         // de una vez a alguien que no va a ocupar mesa, sin pasar por cocina. En la web, al
         // abrir el modal, el overlay (position:fixed, inset:0, z-index:50) tapa visualmente
-        // el FAB sin que haga falta ocultarlo a propósito. El Dialog de Compose NO se
-        // comporta igual acá (el FAB seguía encima, visible y tocable, con el diálogo
-        // abierto) — por eso hay que ocultarlo explícitamente mientras hay un diálogo abierto
-        // (Venta directa o el comprobante de factura). La web también lo oculta apenas hay
+        // el FAB sin que haga falta ocultarlo a propósito. Acá el FAB vive en este mismo Box
+        // y no desaparece solo (ni cuando "Venta directa" ya no es un Dialog aparte, ni con
+        // el comprobante de factura, que sigue siendo un Dialog) — por eso hay que ocultarlo
+        // explícitamente mientras cualquiera de los dos esté abierto. La web también lo
+        // oculta apenas hay
         // una cuenta seleccionada (updateQuickSaleFabVisibility: fab.style.display = "none"
         // si cajaSelected) — acá faltaba ese caso, y por eso el FAB quedaba flotando ENCIMA
         // del panel de detalle (tapando el bloque "Cobrado: ... — falta ..." del pago mixto
@@ -634,7 +635,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
     }
 
     if (showQuickSale) {
-        QuickSaleDialog(
+        QuickSaleScreen(
             cashierName = cashierName,
             onDismiss = { showQuickSale = false },
             onCharged = { data ->
@@ -682,7 +683,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
 }
 
 @Composable
-private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharged: (FacturaData) -> Unit) {
+private fun QuickSaleScreen(cashierName: String, onDismiss: () -> Unit, onCharged: (FacturaData) -> Unit) {
     val repo = remember { FirestoreRepository() }
     val scope = rememberCoroutineScope()
     // OJO: repo.menu()/repo.restaurantConfig() crean un Flow NUEVO cada vez que se llaman.
@@ -733,39 +734,26 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
         }
     }
 
-    // Igual que .qs-box en la web pero a pantalla casi completa (acá el celular es mucho
-    // más chico que el modal de 480px de la web: con el tope anterior de 620dp la grilla de
-    // productos y el carrito quedaban muy apretados) — usePlatformDefaultWidth=false para
-    // que el Dialog no limite el ancho a su default de plataforma, y fillMaxSize() con un
-    // margen chico (12dp) en vez de heightIn(max=...), para que ocupe casi toda la pantalla
-    // en vez de un recuadro centrado.
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    // ANTES esto era un Dialog(...) a pantalla casi completa (usePlatformDefaultWidth=false
+    // + fillMaxSize()). Se quitó por pedido del usuario: un Dialog abre su PROPIA ventana de
+    // Android, separada de la Activity principal — y esa ventana aparte es justo lo que traía
+    // todo el lío de la barra de navegación (insets en 0, toques de "Cobrar" interceptados
+    // por el botón de atrás del sistema, etc.), porque el resto de la app SÍ funciona bien con
+    // la barra de navegación — lo que fallaba era específicamente la ventana extra del
+    // Dialog, no la app en general. Ahora "Venta directa" es un módulo más, como Roles o
+    // Mesas: un Box de pantalla completa dibujado DENTRO de la misma Activity/Scaffold que ya
+    // maneja bien los insets para cada otra pantalla, sin ventana aparte.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Bg)
+            // Por las dudas (debería ser 0 acá, a diferencia del Dialog de antes, porque esta
+            // Box ya no se dibuja en una ventana separada "edge-to-edge" — el Scaffold de
+            // AppNav ya le reserva su espacio a la barra de navegación antes de llegar acá).
+            .navigationBarsPadding()
+            .padding(16.dp)
     ) {
-        // OJO: acá había un WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
-        // para forzar la ventana del diálogo a dibujar "detrás" de la barra de navegación
-        // (edge-to-edge) y que .navigationBarsPadding() de abajo tuviera un inset real que
-        // aplicar. Lo quité: con la barra de 3 botones, esa franja sigue siendo del sistema
-        // para efectos de TOQUES aunque la app dibuje contenido ahí — el resultado era que
-        // tocar "Cobrar" (que terminaba visualmente pegado a esa franja) a veces activaba
-        // el botón de "atrás" del sistema en su lugar, en vez del click del botón. Sin ese
-        // edge-to-edge forzado, Android vuelve a reservarle su espacio a la barra por su
-        // cuenta (como hace cualquier diálogo normal) y el margen fijo de 28dp de más abajo
-        // alcanza para despegar "Cobrar"/"Cancelar" de esa zona sin pelearle los toques.
-        Box(
-            Modifier
-                .fillMaxSize()
-                // El diálogo queda detrás de la barra de navegación del sistema (3 botones
-                // o gestos) al estar a pantalla casi completa — sin esto, "Cobrar"/"Cancelar"
-                // quedaban tapados por esa barra, invisibles aunque existieran.
-                .navigationBarsPadding()
-                .padding(12.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Surface)
-                .padding(16.dp)
-        ) {
-            Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("🛍️ Venta directa", style = MaterialTheme.typography.titleMedium, color = Light)
@@ -988,7 +976,6 @@ private fun QuickSaleDialog(cashierName: String, onDismiss: () -> Unit, onCharge
             }
         }
     }
-}
 
 /**
  * Igual que openSplitBillModal()/renderSplitBillModal()/confirmSplitBillPayment() en la web:
