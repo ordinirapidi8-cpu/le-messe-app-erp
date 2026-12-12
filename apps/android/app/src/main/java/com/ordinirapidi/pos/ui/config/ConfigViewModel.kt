@@ -7,7 +7,9 @@ import com.ordinirapidi.pos.data.InventoryItem
 import com.ordinirapidi.pos.data.License
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.Payment
+import com.ordinirapidi.pos.data.PendingPurchaseImportRow
 import com.ordinirapidi.pos.data.Printer
+import com.ordinirapidi.pos.data.PurchaseCostMode
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
 import com.ordinirapidi.pos.data.StaffMember
@@ -142,6 +144,24 @@ class ConfigViewModel : ViewModel() {
 
     fun registerPurchase(item: InventoryItem, quantity: Double, totalCost: Double, supplier: String?, createdBy: String) {
         viewModelScope.launch { repo.registerPurchase(item, quantity, totalCost, supplier, createdBy) }
+    }
+
+    /** "Compra del distribuidor" (import masivo aditivo, CSV) — ver PurchaseImportCsv.kt. */
+    fun registerPurchaseImportBatch(
+        rows: List<PendingPurchaseImportRow>,
+        costMode: PurchaseCostMode,
+        globalSupplier: String?,
+        createdBy: String,
+        onDone: (Throwable?) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                repo.registerPurchaseImportBatch(rows, costMode, globalSupplier, createdBy)
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e)
+            }
+        }
     }
 
     // ---------------- Impresoras ----------------

@@ -448,6 +448,49 @@ class FirestoreRepository {
             .update("stock", FieldValue.increment(quantity)).await()
     }
 
+    /** "Compra del distribuidor" (import masivo aditivo, igual en espíritu a la función
+     * homónima de docs/index.html, ver PurchaseImportCsv.kt): por cada fila, SUMA la
+     * cantidad al stock del insumo (o lo crea si no existía) y registra una compra en
+     * purchaseOrders — igual que varias registerPurchase() de una sola vez, pero en
+     * batches de Firestore para no hacer cientos de escrituras sueltas. CHUNK=200 porque
+     * cada fila necesita hasta 2 operaciones (inventory + purchaseOrders), muy por debajo
+     * del límite de 500 operaciones por batch de Firestore. */
+    suspend fun registerPurchaseImportBatch(rows: List<PendingPurchaseImportRow>, costMode: PurchaseCostMode, globalSupplier: String?, createdBy: String) {
+        val CHUNK = 200
+        rows.chunked(CHUNK).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { r ->
+                val ref = if (r.existingId != null) {
+                    db.collection("inventory").document(r.existingId)
+                } else {
+                    db.collection("inventory").document()
+                }
+                if (r.existingId != null) {
+                    batch.update(ref, "stock", FieldValue.increment(r.quantity))
+                } else {
+                    batch.set(
+                        ref,
+                        mapOf(
+                            "name" to r.name, "category" to "", "unit" to r.unit, "min" to 0.0,
+                            "stock" to r.quantity, "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                val poRef = db.collection("purchaseOrders").document()
+                val supplier = r.supplier.ifBlank { globalSupplier?.takeIf { it.isNotBlank() } }
+                batch.set(
+                    poRef,
+                    mapOf(
+                        "itemId" to ref.id, "itemName" to r.name, "quantity" to r.quantity,
+                        "unit" to r.unit, "totalCost" to r.totalCost(costMode), "supplier" to supplier,
+                        "createdAt" to FieldValue.serverTimestamp(), "createdBy" to createdBy
+                    )
+                )
+            }
+            batch.commit().await()
+        }
+    }
+
     // ---------------- Impresoras (Config → Impresoras) ----------------
     /** Igual que "pr-new-save-btn" en la web: registra una tickera física. connType null =
      * "Sin conexión directa" (solo un registro organizativo, como hasta ahora). */

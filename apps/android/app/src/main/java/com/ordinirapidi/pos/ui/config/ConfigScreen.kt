@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -937,6 +938,48 @@ private fun InsumosScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack
     var purchaseTarget by remember { mutableStateOf<InventoryItem?>(null) }
     var showNew by remember { mutableStateOf(false) }
 
+    // ---------------- "📦 Compra del distribuidor" (import aditivo, CSV) ----------------
+    // Igual en espíritu a la función homónima de docs/index.html, pero SOLO con CSV (no
+    // .xlsx/.xls como la web): ver PurchaseImportCsv.kt para la explicación de por qué.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var purchaseImportRows by remember {
+        mutableStateOf<List<com.ordinirapidi.pos.data.PendingPurchaseImportRow>>(emptyList())
+    }
+    var purchaseImportError by remember { mutableStateOf<String?>(null) }
+    var showPurchaseImport by remember { mutableStateOf(false) }
+
+    val purchaseImportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }
+                val csvRows = com.ordinirapidi.pos.data.parseCsv(text)
+                val maps = com.ordinirapidi.pos.data.csvRowsToMaps(csvRows)
+                val (cols, pending) = com.ordinirapidi.pos.data.buildPurchaseImportRows(maps, inventory)
+                when {
+                    cols.name == null ->
+                        purchaseImportError = "No encontré una columna de nombre del producto en el archivo."
+                    cols.quantity == null ->
+                        purchaseImportError = "No encontré una columna de cantidad en el archivo."
+                    pending.isEmpty() ->
+                        purchaseImportError = "No encontré filas válidas (necesitan nombre y una cantidad mayor a 0)."
+                    else -> {
+                        purchaseImportError = null
+                        purchaseImportRows = pending
+                        showPurchaseImport = true
+                    }
+                }
+            } catch (e: Exception) {
+                purchaseImportError = "No se pudo leer el archivo: ${e.message}"
+            }
+        }
+    }
+
     ConfigSubScreen("Insumos y compras", onBack, scrollable = false) {
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(inventory, key = { it.id }) { item ->
@@ -963,11 +1006,26 @@ private fun InsumosScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack
             }
         }
         Spacer(Modifier.height(10.dp))
-        if (!showNew) {
-            Button(onClick = { showNew = true }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                Text("+ Nuevo insumo")
+        if (purchaseImportError != null) {
+            Text(purchaseImportError!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!showNew) {
+                Button(onClick = { showNew = true }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text("+ Nuevo insumo")
+                }
             }
-        } else {
+            Button(
+                onClick = {
+                    purchaseImportError = null
+                    purchaseImportLauncher.launch("*/*")
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+            ) { Text("📦 Compra del distribuidor (CSV)", color = Accent, style = MaterialTheme.typography.bodySmall) }
+        }
+        if (showNew) {
+            Spacer(Modifier.height(10.dp))
             NewInventoryItemForm(vm) { showNew = false }
         }
     }
@@ -981,6 +1039,29 @@ private fun InsumosScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack
             onSave = { qty, cost, supplier ->
                 vm.registerPurchase(target, qty, cost, supplier, currentStaff.name.ifBlank { currentStaff.email })
                 purchaseTarget = null
+            }
+        )
+    }
+
+    if (showPurchaseImport) {
+        PurchaseImportDialog(
+            rows = purchaseImportRows,
+            createdBy = currentStaff.name.ifBlank { currentStaff.email },
+            onDismiss = {
+                showPurchaseImport = false
+                purchaseImportRows = emptyList()
+            },
+            onConfirm = { costMode, supplier, onResult ->
+                vm.registerPurchaseImportBatch(
+                    purchaseImportRows, costMode, supplier,
+                    currentStaff.name.ifBlank { currentStaff.email }
+                ) { err ->
+                    onResult(err)
+                    if (err == null) {
+                        showPurchaseImport = false
+                        purchaseImportRows = emptyList()
+                    }
+                }
             }
         )
     }
@@ -1061,6 +1142,116 @@ private fun PurchaseDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = Accent)
                 ) { Text("Guardar") }
                 Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) { Text("Cancelar") }
+            }
+        }
+    }
+}
+
+/** Vista previa + confirmación de "📦 Compra del distribuidor" — ver PurchaseImportCsv.kt y
+ * el modal #inv-purchase-import-preview-overlay en docs/index.html (misma idea: SUMA la
+ * cantidad al stock de cada fila y registra el costo/proveedor en purchaseOrders). */
+@Composable
+private fun PurchaseImportDialog(
+    rows: List<com.ordinirapidi.pos.data.PendingPurchaseImportRow>,
+    createdBy: String,
+    onDismiss: () -> Unit,
+    onConfirm: (com.ordinirapidi.pos.data.PurchaseCostMode, String?, (Throwable?) -> Unit) -> Unit
+) {
+    var costMode by remember { mutableStateOf(com.ordinirapidi.pos.data.PurchaseCostMode.TOTAL) }
+    var supplier by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    val nNew = rows.count { it.existingId == null }
+    val totalCost = rows.sumOf { it.totalCost(costMode) }
+
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface).padding(16.dp)
+    ) {
+        Column {
+            Text("📦 Compra del distribuidor", style = MaterialTheme.typography.titleSmall, color = Light)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${rows.size} fila(s): $nNew insumo(s) nuevo(s). Costo total: ${money(totalCost)}.",
+                color = Muted, style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = supplier, onValueChange = { supplier = it },
+                label = { Text("Proveedor (se aplica a filas sin uno propio)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("La columna de costo es:", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { costMode = com.ordinirapidi.pos.data.PurchaseCostMode.TOTAL },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (costMode == com.ordinirapidi.pos.data.PurchaseCostMode.TOTAL) Accent else Surface2
+                    )
+                ) { Text("Total de la fila", style = MaterialTheme.typography.bodySmall) }
+                Spacer(Modifier.width(6.dp))
+                Button(
+                    onClick = { costMode = com.ordinirapidi.pos.data.PurchaseCostMode.UNIT },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (costMode == com.ordinirapidi.pos.data.PurchaseCostMode.UNIT) Accent else Surface2
+                    )
+                ) { Text("Precio unitario", style = MaterialTheme.typography.bodySmall) }
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                items(rows) { r ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name, color = Light, style = MaterialTheme.typography.bodySmall)
+                            val sub = buildString {
+                                append("+${r.quantity} ${r.unit}")
+                                append(" · ${money(r.totalCost(costMode))}")
+                                if (r.supplier.isNotBlank()) append(" · ${r.supplier}")
+                            }
+                            Text(sub, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (r.existingId != null) {
+                            val prev = r.prevStock ?: 0.0
+                            Text(
+                                String.format(Locale.US, "%.0f → %.0f", prev, prev + r.quantity),
+                                color = Ok, style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            Text("Nuevo insumo", color = Accent, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Divider()
+                }
+            }
+            if (error != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !saving,
+                    onClick = {
+                        saving = true
+                        error = null
+                        onConfirm(costMode, supplier.trim().ifBlank { null }) { err ->
+                            saving = false
+                            if (err != null) error = "No se pudo registrar la compra: ${err.message}"
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) { Text(if (saving) "Guardando…" else "Confirmar compra") }
+                Button(
+                    enabled = !saving,
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                ) { Text("Cancelar") }
             }
         }
     }
