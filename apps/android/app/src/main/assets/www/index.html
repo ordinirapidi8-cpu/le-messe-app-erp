@@ -98,7 +98,7 @@
   .btn.secondary { background: var(--surface); color: var(--light); border: 1.5px solid var(--border); }
   .err { color: #FF8A73; font-size: 13px; margin-top: 10px; }
 
-  /* ---------- Botón flotante: Venta directa (Caja) ---------- */
+  /* ---------- Botones flotantes: Venta directa y Delivery (Caja) ---------- */
   .fab-quick-sale {
     position: fixed; right: 18px; bottom: calc(78px + env(safe-area-inset-bottom, 0px));
     z-index: 20; display: inline-flex; align-items: center; gap: 9px;
@@ -108,6 +108,8 @@
   }
   .fab-quick-sale .ic { font-size: 21px; line-height: 1; }
   .fab-quick-sale:active { transform: scale(.95); }
+  /* Mismo botón, apilado arriba del de Venta directa (144px = 78px + ~66px de alto+aire). */
+  .fab-delivery { bottom: calc(144px + env(safe-area-inset-bottom, 0px)); background: var(--surface2); }
 
   /* ---------- Shell ---------- */
   #main-shell { display: none; flex: 1; flex-direction: column; min-height: 0; }
@@ -818,6 +820,9 @@
           <button type="button" class="fab-quick-sale" id="quick-sale-open-btn">
             <span class="ic">🛍️</span><span>Venta directa</span>
           </button>
+          <button type="button" class="fab-quick-sale fab-delivery" id="delivery-open-btn">
+            <span class="ic">🛵</span><span>Delivery</span>
+          </button>
           <div class="detalle-col" id="caja-detalle">
             <div class="placeholder-center">
               <div class="pc-ic">🧾</div>
@@ -1390,6 +1395,66 @@
           <button class="btn" type="button" id="qs-cobrar-btn" style="margin-top:10px;" disabled>Cobrar</button>
           <button class="btn secondary" type="button" id="qs-cancel-btn" style="margin-top:8px;">Cancelar</button>
           <div class="err" id="qs-error" style="display:none; margin-top:10px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delivery: igual que Venta directa (sin mesa, se cobra de una vez, no pasa por cocina),
+       con 4 campos opcionales de arriba (cliente/teléfono/dirección/repartidor) para que el
+       repartidor sepa a dónde va. Ver DELIVERY_FIELD_IDS y la sección "Delivery (sin mesa)"
+       en el script de abajo, que comparte casi toda la lógica con Venta directa. -->
+  <div class="modal-overlay" id="delivery-overlay" style="display:none;">
+    <div class="modal-box qs-box">
+      <h3>🛵 Delivery</h3>
+      <div class="hint">Pedido para entregar: cobra de una vez, sin pasar por cocina.</div>
+      <div style="display:flex; gap:8px;">
+        <div class="field" style="flex:1; margin-bottom:0;">
+          <label>Cliente</label>
+          <input type="text" id="delivery-customer-name" placeholder="Opcional" />
+        </div>
+        <div class="field" style="flex:1; margin-bottom:0;">
+          <label>Teléfono</label>
+          <input type="tel" id="delivery-customer-phone" placeholder="Opcional" />
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:8px; margin-bottom:8px;">
+        <div class="field" style="flex:1; margin-bottom:0;">
+          <label>Dirección</label>
+          <input type="text" id="delivery-address" placeholder="Opcional" />
+        </div>
+        <div class="field" style="flex:1; margin-bottom:0;">
+          <label>Repartidor</label>
+          <input type="text" id="delivery-courier" placeholder="Opcional" />
+        </div>
+      </div>
+      <div class="qs-layout">
+        <div class="qs-products-col">
+          <div class="menu-grid qs-menu-grid" id="delivery-menu-list"></div>
+          <div class="cat-grid" id="delivery-category-chips"></div>
+        </div>
+        <div class="qs-cart-col">
+          <div id="delivery-order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
+          <div class="totals-row"><span>Subtotal</span><span id="delivery-subtotal">$0.00</span></div>
+          <div class="totals-row"><span>IVA (16%)</span><span id="delivery-tax">$0.00</span></div>
+          <div class="totals-row total"><span>Total</span><span id="delivery-total">$0.00</span></div>
+          <div class="totals-row" id="delivery-total-bs-row" style="display:none; justify-content:flex-end;">
+            <span id="delivery-total-bs" class="bs-sub"></span>
+          </div>
+          <div style="height:8px;"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div style="font-size:12px; color:var(--muted);">Método de pago</div>
+            <button type="button" class="btn secondary" id="delivery-split-toggle-btn" style="width:auto; padding:4px 10px; font-size:11px;">➗ Pago mixto</button>
+          </div>
+          <div class="methods-grid" id="delivery-method-chips"></div>
+          <div id="delivery-split-section" style="display:none;">
+            <div id="delivery-split-rows"></div>
+            <button type="button" class="split-pay-add-btn" id="delivery-split-add-btn">+ Agregar método</button>
+            <div class="split-pay-status" id="delivery-split-status"></div>
+          </div>
+          <button class="btn" type="button" id="delivery-cobrar-btn" style="margin-top:10px;" disabled>Cobrar</button>
+          <button class="btn secondary" type="button" id="delivery-cancel-btn" style="margin-top:8px;">Cancelar</button>
+          <div class="err" id="delivery-error" style="display:none; margin-top:10px;"></div>
         </div>
       </div>
     </div>
@@ -2430,6 +2495,13 @@ function tableColorClass(table) {
 let floorEditing = false;
 let selectedZone = "Comedor";
 const ZONES = ["Comedor", "Patio"];
+// Para el Corte Z: en qué canal cae la venta de una mesa — su zona actual ("Comedor" o
+// "Patio"), tal como está en este momento (no la que tenía cuando se abrió la mesa). Si la
+// mesa ya no existe (se borró), cae en "Comedor" por defecto, igual que una mesa sin zone.
+function tableZone(tableId) {
+  const t = tables.find((tt) => tt.id === tableId);
+  return (t && t.zone) || "Comedor";
+}
 
 document.getElementById("floor-edit-toggle").addEventListener("click", () => {
   floorEditing = !floorEditing;
@@ -4254,6 +4326,20 @@ function buildReportContentHtml(dateObj, rows) {
   const methodRowsHtml = Object.entries(byMethod).sort((a, b) => b[1] - a[1])
     .map(([m, v]) => `<div class="factura-row"><span class="flbl">${m}</span><span class="fval">${money(v)}</span></div>`).join("")
     || `<div class="factura-row"><span class="flbl">Sin ventas registradas</span></div>`;
+  // Las 4 categorías siempre salen, aunque alguna tenga $0 ese día — así el admin confirma
+  // de un vistazo que, por ejemplo, no hubo ventas de Delivery, en vez de simplemente no
+  // aparecer la sección.
+  const byChannel = salesByChannel(rows);
+  const channelSectionHtml = SALE_CHANNELS.map((ch) => {
+    const c = byChannel[ch] || { count: 0, total: 0, byMethod: {} };
+    const methodRows = Object.entries(c.byMethod).sort((a, b) => b[1] - a[1])
+      .map(([m, v]) => `<div class="factura-row" style="font-size:11px;"><span class="flbl">· ${m}</span><span class="fval">${money(v)}</span></div>`)
+      .join("") || `<div class="factura-row" style="font-size:11px;"><span class="flbl">· Sin ventas</span></div>`;
+    return `
+      <div class="factura-row"><span class="flbl">${ch} <span style="color:var(--muted); font-weight:400;">(${c.count})</span></span><span class="fval">${money(c.total)}</span></div>
+      ${methodRows}
+    `;
+  }).join("");
   return `
     <div class="factura-kicker">Cierre de caja diario · Corte Z</div>
     <div class="factura-head">
@@ -4272,6 +4358,9 @@ function buildReportContentHtml(dateObj, rows) {
     <hr class="factura-section-divider" />
     <div class="factura-meta" style="margin-bottom:4px;">Desglose por método de pago</div>
     ${methodRowsHtml}
+    <hr class="factura-section-divider" />
+    <div class="factura-meta" style="margin-bottom:4px;">Ventas por canal</div>
+    ${channelSectionHtml}
     <div class="factura-disclaimer">Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.</div>
   `;
 }
@@ -4299,6 +4388,15 @@ function buildReportTextVersion(dateObj, rows) {
   txt += `Por método de pago:\n`;
   txt += Object.entries(byMethod).sort((a, b) => b[1] - a[1])
     .map(([m, v]) => `${m}: ${money(v)}`).join("\n") || "Sin ventas registradas";
+  txt += `\n--------------------------------\n`;
+  txt += `Ventas por canal:\n`;
+  const byChannel = salesByChannel(rows);
+  txt += SALE_CHANNELS.map((ch) => {
+    const c = byChannel[ch] || { count: 0, total: 0, byMethod: {} };
+    const methodLines = Object.entries(c.byMethod).sort((a, b) => b[1] - a[1])
+      .map(([m, v]) => `  · ${m}: ${money(v)}`).join("\n") || "  · Sin ventas";
+    return `${ch} (${c.count}): ${money(c.total)}\n${methodLines}`;
+  }).join("\n");
   return txt;
 }
 let lastReportText = "";
@@ -5013,6 +5111,40 @@ function paymentMethodBreakdown(rows) {
   return byMethod;
 }
 
+// Las 4 categorías fijas que distingue el Corte Z: las 2 zonas de mesa (ver ZONES arriba) más
+// los 2 canales sin mesa (Delivery y Venta Directa). El orden acá es el orden en que salen en
+// el reporte.
+const SALE_CHANNELS = ["Comedor", "Patio", "Delivery", "Venta Directa"];
+// A qué canal pertenece un pago ya guardado, para el Corte Z — con compatibilidad hacia
+// atrás: los pagos de ANTES de agregar el campo "channel" (Caja/Dividir cuenta/Venta
+// directa ya lo guardan desde ahora) no lo tienen, así que se infiere igual que entonces:
+// sin mesa (tableId null) era siempre Venta Directa (Delivery no existía todavía), y con
+// mesa, la zona actual de esa mesa (si ya no existe, "Comedor" por defecto).
+function paymentChannel(r) {
+  if (r.channel) return r.channel;
+  if (!r.tableId) return "Venta Directa";
+  return tableZone(r.tableId);
+}
+// Igual que paymentMethodBreakdown(), pero agrupado primero por canal de venta (Comedor,
+// Patio, Delivery, Venta Directa): para cada uno, cuántas ventas, el total y el desglose por
+// método de pago — lo que pidió el usuario para el Corte Z ("que me especifique las ventas:
+// Comedor, Patio, Delivery, Venta Directa").
+function salesByChannel(rows) {
+  const byChannel = {};
+  SALE_CHANNELS.forEach((c) => { byChannel[c] = { count: 0, total: 0, byMethod: {} }; });
+  rows.forEach((r) => {
+    const ch = paymentChannel(r);
+    if (!byChannel[ch]) byChannel[ch] = { count: 0, total: 0, byMethod: {} };
+    byChannel[ch].count += 1;
+    byChannel[ch].total += r.amount || 0;
+    const rowMethods = paymentMethodBreakdown([r]);
+    Object.entries(rowMethods).forEach(([m, v]) => {
+      byChannel[ch].byMethod[m] = (byChannel[ch].byMethod[m] || 0) + v;
+    });
+  });
+  return byChannel;
+}
+
 // ---------------- Caja ----------------
 let cajaSelected = null;
 let cajaOrder = null;
@@ -5071,6 +5203,8 @@ function canSeeFactura() {
 function updateQuickSaleFabVisibility() {
   const fab = document.getElementById("quick-sale-open-btn");
   if (fab) fab.style.display = cajaSelected ? "none" : "";
+  const deliveryFab = document.getElementById("delivery-open-btn");
+  if (deliveryFab) deliveryFab.style.display = cajaSelected ? "none" : "";
 }
 
 function renderCajaDetalle() {
@@ -5180,7 +5314,7 @@ function renderCajaDetalle() {
   el.querySelector("#cobrar-btn").addEventListener("click", async () => {
     const tableId = cajaSelected;
     const paidAt = new Date();
-    const paymentData = { tableId, tableLabel, items, subtotal, tax, amount: total, bcvRate: bcvRate || null, createdAt: serverTimestamp() };
+    const paymentData = { tableId, tableLabel, channel: tableZone(tableId), items, subtotal, tax, amount: total, bcvRate: bcvRate || null, createdAt: serverTimestamp() };
     if (cajaSplitMode) {
       const linesOk = cajaSplitLines.filter((l) => Number(l.amount) > 0);
       paymentData.method = splitMethodSummary(linesOk);
@@ -5339,7 +5473,7 @@ async function confirmSplitBillPayment() {
   const errEl = document.getElementById("split-bill-error");
   errEl.style.display = "none";
   const paymentData = {
-    tableId, tableLabel, items: selItems, subtotal, tax, amount: total,
+    tableId, tableLabel, channel: tableZone(tableId), items: selItems, subtotal, tax, amount: total,
     bcvRate: bcvRate || null, createdAt: serverTimestamp(), splitBill: true
   };
   if (splitBillSplitMode) {
@@ -5590,7 +5724,7 @@ document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
   if (!quickSaleItems.length) return;
   const { subtotal, tax, total } = computeTotals(quickSaleItems);
   const paymentData = {
-    tableId: null, tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, amount: total,
+    tableId: null, tableLabel: "Venta directa", channel: "Venta Directa", items: quickSaleItems, subtotal, tax, amount: total,
     bcvRate: bcvRate || null, createdAt: serverTimestamp()
   };
   if (qsSplitMode) {
@@ -5632,6 +5766,245 @@ document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
   }
 });
 
+// ---------------- Delivery (sin mesa) ----------------
+// Igual que Venta directa (openQuickSale/renderQuickSale/etc. arriba): se cobra de una vez,
+// sin pasar por cocina — con 4 campos de arriba (cliente/teléfono/dirección/repartidor,
+// todos opcionales) para que quede registrado a dónde va el pedido. Es prácticamente un
+// calco de Venta directa con su propio estado y sus propios ids de elemento, para que abrir
+// un modal no pise el estado del otro si alguno queda abierto por error.
+let deliveryItems = [];
+let deliveryCategory = null;
+let deliveryMethod = PAYMENT_METHODS[0];
+let deliverySplitMode = false;
+let deliverySplitLines = [];
+const DELIVERY_FIELD_IDS = {
+  customerName: "delivery-customer-name",
+  customerPhone: "delivery-customer-phone",
+  address: "delivery-address",
+  courier: "delivery-courier"
+};
+// Mismas 4 claves que DELIVERY_FIELD_IDS, con su etiqueta para mostrar en la factura (ver
+// openFacturaModal más abajo) — en el mismo orden en que se ven los campos del modal.
+const DELIVERY_LABELS = {
+  customerName: "Cliente",
+  customerPhone: "Teléfono",
+  address: "Dirección",
+  courier: "Repartidor"
+};
+function openDelivery() {
+  deliveryItems = [];
+  deliveryMethod = PAYMENT_METHODS[0];
+  deliverySplitMode = false;
+  deliverySplitLines = [];
+  Object.values(DELIVERY_FIELD_IDS).forEach((id) => { document.getElementById(id).value = ""; });
+  const categories = [...new Set(menu.map((m) => m.category))];
+  deliveryCategory = categories[0] || null;
+  document.getElementById("delivery-error").style.display = "none";
+  renderDelivery();
+  document.getElementById("delivery-overlay").style.display = "flex";
+}
+function closeDelivery() {
+  document.getElementById("delivery-overlay").style.display = "none";
+}
+function addDeliveryItem(item) {
+  const idx = deliveryItems.findIndex((l) => l.name === item.name);
+  if (idx >= 0) deliveryItems[idx] = { ...deliveryItems[idx], qty: deliveryItems[idx].qty + 1 };
+  else deliveryItems.push({ name: item.name, qty: 1, price: item.price, description: item.description || "" });
+  renderDelivery();
+}
+function removeDeliveryLine(idx) {
+  deliveryItems.splice(idx, 1);
+  renderDelivery();
+}
+function decrementDeliveryLine(idx) {
+  if (!deliveryItems[idx]) return;
+  if (deliveryItems[idx].qty > 1) {
+    deliveryItems[idx] = { ...deliveryItems[idx], qty: deliveryItems[idx].qty - 1 };
+  } else {
+    deliveryItems.splice(idx, 1);
+  }
+  renderDelivery();
+}
+function renderDelivery() {
+  const categories = [...new Set(menu.map((m) => m.category))];
+  const chipsEl = document.getElementById("delivery-category-chips");
+  chipsEl.innerHTML = "";
+  categories.forEach((cat) => {
+    const count = menu.filter((m) => m.category === cat).length;
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "cat-chip" + (cat === deliveryCategory ? " active" : "");
+    chip.style.background = catColor(cat, categories);
+    chip.innerHTML = `<span class="ic">${catIcon(cat)}</span><span>${cat}</span><span class="ct">${count}</span>`;
+    chip.addEventListener("click", () => { deliveryCategory = cat; renderDelivery(); });
+    chipsEl.appendChild(chip);
+  });
+
+  const grid = document.getElementById("delivery-menu-list");
+  grid.innerHTML = "";
+  menu.filter((m) => m.category === deliveryCategory).forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "menu-card";
+    card.innerHTML = `
+      <div class="thumb${item.image ? "" : " noimg"}">
+        ${item.image ? `<img src="${item.image}" alt="" loading="lazy" />` : ""}
+        <div class="thumb-fallback">${catFallbackEmoji(item)}</div>
+        ${item.isCombo ? `<div class="combo-badge">COMBO</div>` : ""}
+      </div>
+      <div class="plus">+</div>
+      <div class="info">
+        <div class="nm">${item.name}</div>
+        <div class="pr">${money(item.price)}</div>
+      </div>
+    `;
+    card.addEventListener("click", () => addDeliveryItem(item));
+    grid.appendChild(card);
+  });
+
+  const linesEl = document.getElementById("delivery-order-lines");
+  if (!deliveryItems.length) {
+    linesEl.innerHTML = '<div class="empty-note">Sin ítems todavía.</div>';
+  } else {
+    linesEl.innerHTML = "";
+    deliveryItems.forEach((line, idx) => {
+      const row = document.createElement("div");
+      row.className = "order-line";
+      row.innerHTML = `
+        <div class="ol-main">
+          <span>${line.qty}× ${line.name}</span>
+          <span>${money(line.qty * line.price)} <span class="dec" title="Quitar uno">−</span><span class="rm" title="Quitar todo">✕</span></span>
+        </div>
+      `;
+      row.querySelector(".dec").addEventListener("click", () => decrementDeliveryLine(idx));
+      row.querySelector(".rm").addEventListener("click", () => removeDeliveryLine(idx));
+      linesEl.appendChild(row);
+    });
+  }
+  const { subtotal, tax, total } = computeTotals(deliveryItems);
+  document.getElementById("delivery-subtotal").textContent = money(subtotal);
+  document.getElementById("delivery-tax").textContent = money(tax);
+  document.getElementById("delivery-total").textContent = money(total);
+  const bsRow = document.getElementById("delivery-total-bs-row");
+  if (bcvRate) {
+    document.getElementById("delivery-total-bs").textContent = "≈ Bs " + formatBs(total * bcvRate);
+    bsRow.style.display = "flex";
+  } else {
+    bsRow.style.display = "none";
+  }
+
+  const methodsEl = document.getElementById("delivery-method-chips");
+  methodsEl.innerHTML = PAYMENT_METHODS.map((m) => `
+    <div class="method-chip${m === deliveryMethod ? " active" : ""}" data-method="${m}">${m}</div>
+  `).join("");
+  methodsEl.querySelectorAll(".method-chip").forEach((chip) => {
+    chip.addEventListener("click", () => { deliveryMethod = chip.dataset.method; renderDelivery(); });
+  });
+  document.getElementById("delivery-method-chips").style.display = deliverySplitMode ? "none" : "";
+  document.getElementById("delivery-split-section").style.display = deliverySplitMode ? "block" : "none";
+  if (deliverySplitMode) renderDeliverySplitRows();
+
+  updateDeliveryCobrarState();
+}
+function renderDeliverySplitRows() {
+  const wrap = document.getElementById("delivery-split-rows");
+  wrap.innerHTML = deliverySplitLines.map((line, idx) => splitPayGroupHtml(line, idx, isSplitLineOpen(deliverySplitLines, idx))).join("");
+  wireSplitPayGroups(
+    wrap, deliverySplitLines,
+    () => computeTotals(deliveryItems).total,
+    renderDeliverySplitRows, updateDeliveryCobrarState
+  );
+  updateDeliveryCobrarState();
+}
+function updateDeliveryCobrarState() {
+  const cobrarBtn = document.getElementById("delivery-cobrar-btn");
+  if (!deliveryItems.length) { cobrarBtn.disabled = true; return; }
+  if (!deliverySplitMode) { cobrarBtn.disabled = false; return; }
+  const total = computeTotals(deliveryItems).total;
+  const paid = splitLinesTotalUSD(deliverySplitLines);
+  const statusEl = document.getElementById("delivery-split-status");
+  const st = splitPayStatus(paid, total);
+  if (statusEl) {
+    statusEl.className = st.className;
+    statusEl.textContent = st.text;
+  }
+  cobrarBtn.disabled = !st.matches;
+}
+document.getElementById("delivery-open-btn").addEventListener("click", openDelivery);
+document.getElementById("delivery-cancel-btn").addEventListener("click", closeDelivery);
+document.getElementById("delivery-overlay").addEventListener("click", (ev) => {
+  if (ev.target.id === "delivery-overlay") closeDelivery();
+});
+document.getElementById("delivery-split-toggle-btn").addEventListener("click", () => {
+  deliverySplitMode = !deliverySplitMode;
+  if (deliverySplitMode && !deliverySplitLines.length) {
+    deliverySplitLines = [newSplitLine()];
+  }
+  document.getElementById("delivery-split-toggle-btn").textContent = deliverySplitMode ? "Un solo método" : "➗ Pago mixto";
+  renderDelivery();
+});
+document.getElementById("delivery-split-add-btn").addEventListener("click", () => {
+  deliverySplitLines.forEach((l) => { l.auto = false; });
+  const line = newSplitLine();
+  line.auto = true;
+  deliverySplitLines.push(line);
+  deliverySplitLines.expandedIdx = undefined;
+  applyAutoRemaining(deliverySplitLines, computeTotals(deliveryItems).total);
+  renderDeliverySplitRows();
+});
+document.getElementById("delivery-cobrar-btn").addEventListener("click", async () => {
+  if (!deliveryItems.length) return;
+  const { subtotal, tax, total } = computeTotals(deliveryItems);
+  // Los 4 campos son opcionales: si el cajero no los llena, deliveryInfo queda null (no se
+  // guarda un objeto con puras cadenas vacías) para no ensuciar el documento ni la factura.
+  const deliveryInfo = {};
+  Object.entries(DELIVERY_FIELD_IDS).forEach(([key, id]) => {
+    const v = document.getElementById(id).value.trim();
+    if (v) deliveryInfo[key] = v;
+  });
+  const paymentData = {
+    tableId: null, tableLabel: "Delivery", channel: "Delivery", items: deliveryItems, subtotal, tax, amount: total,
+    bcvRate: bcvRate || null, createdAt: serverTimestamp(),
+    delivery: Object.keys(deliveryInfo).length ? deliveryInfo : null
+  };
+  if (deliverySplitMode) {
+    const linesOk = deliverySplitLines.filter((l) => Number(l.amount) > 0);
+    paymentData.method = splitMethodSummary(linesOk);
+    paymentData.splitPayments = linesOk.map((l) => ({
+      method: l.method, currency: l.currency, amount: Number(l.amount),
+      usdEquivalent: splitLineUsdEquivalent(l)
+    }));
+  } else {
+    paymentData.method = deliveryMethod;
+  }
+  try {
+    const invoiceNumber = await nextInvoiceNumber();
+    paymentData.invoiceNumber = invoiceNumber;
+    await addDoc(collection(db, "payments"), paymentData);
+    // Igual que Venta directa: no pasa por cocina, así que el inventario se descuenta aquí.
+    const menuByName = Object.fromEntries(menu.map((m) => [m.name, m]));
+    const usage = aggregateIngredientUsage(deliveryItems, menuByName);
+    if (Object.keys(usage).length) {
+      const invBatch = writeBatch(db);
+      applyInventoryUsageToBatch(invBatch, usage, -1);
+      await invBatch.commit();
+    }
+    lastInvoice = {
+      invoiceNo: formatInvoiceNo(invoiceNumber),
+      tableLabel: "Delivery", items: deliveryItems, subtotal, tax, total, method: paymentData.method, bcvRate,
+      paidAt: new Date(),
+      splitPayments: paymentData.splitPayments || null,
+      delivery: paymentData.delivery,
+      cashier: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
+    };
+    closeDelivery();
+    openFacturaModal(lastInvoice);
+  } catch (e) {
+    const errEl = document.getElementById("delivery-error");
+    errEl.textContent = "No se pudo cobrar: " + (e.message || e.code);
+    errEl.style.display = "block";
+  }
+});
+
 // ---------------- Factura ----------------
 let lastFacturaText = "";
 function openFacturaModal(inv) {
@@ -5652,6 +6025,12 @@ function openFacturaModal(inv) {
   const bsTotal = inv.bcvRate ? inv.total * inv.bcvRate : null;
   const bsSubtotal = inv.bcvRate ? inv.subtotal * inv.bcvRate : null;
   const bsTax = inv.bcvRate ? inv.tax * inv.bcvRate : null;
+  // Datos del pedido de Delivery (los 4 son opcionales: solo sale la fila de los que el
+  // cajero llenó), para que el repartidor sepa a quién y a dónde llevarlo.
+  const deliveryRowsHtml = inv.delivery ? Object.entries(DELIVERY_LABELS)
+    .filter(([key]) => inv.delivery[key])
+    .map(([key, label]) => `<div class="factura-row"><span class="flbl">${label}</span><span class="fval">${inv.delivery[key]}</span></div>`)
+    .join("") : "";
   document.getElementById("factura-content").innerHTML = `
     <div class="factura-kicker">Comprobante de pago</div>
     <div class="factura-head">
@@ -5665,6 +6044,7 @@ function openFacturaModal(inv) {
     <div class="factura-row"><span class="flbl">Fecha y hora</span><span class="fval">${dateStr}</span></div>
     <div class="factura-row"><span class="flbl">Mesa</span><span class="fval">${inv.tableLabel}</span></div>
     <div class="factura-row"><span class="flbl">Atendido</span><span class="fval">${inv.cashier || "-"}</span></div>
+    ${deliveryRowsHtml}
     <hr class="factura-section-divider" />
     <div class="factura-table-head">
       <span>Cant.</span><span>Descripción</span><span>P. unit.</span><span>Importe</span>
@@ -5699,6 +6079,11 @@ function openFacturaModal(inv) {
   if (restaurantConfig.phone) txt += `Tel: ${restaurantConfig.phone}\n`;
   txt += `--------------------------------\n`;
   txt += `Documento: ${inv.invoiceNo}\n${inv.tableLabel} — ${dateStr}\nAtendido: ${inv.cashier || "-"}\n`;
+  if (inv.delivery) {
+    Object.entries(DELIVERY_LABELS).forEach(([key, label]) => {
+      if (inv.delivery[key]) txt += `${label}: ${inv.delivery[key]}\n`;
+    });
+  }
   txt += `--------------------------------\n`;
   txt += inv.items.map((l) => `${l.qty}x ${l.name} ${money(l.qty * l.price)}`).join("\n");
   txt += `\n--------------------------------\n`;
