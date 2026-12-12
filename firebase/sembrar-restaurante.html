@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<!--
+  Herramienta de sembrado para un restaurante NUEVO — pensada para técnicos en el campo,
+  sin tocar ningún archivo del repo (a diferencia de editar docs/index.html a mano y
+  deshacerlo después). Se abre localmente (doble clic) o sirviéndola con un servidor
+  estático simple; no se publica en GitHub Pages ni se sincroniza con la app Android.
+
+  QUÉ HACE: pide el firebaseConfig (el bloque que Firebase Console te da al registrar una
+  app Web) y, con eso, crea el admin, las 12 mesas, el menú y el inventario base, y una
+  licencia de prueba de 30 días — exactamente lo mismo que el botón "Primera vez —
+  configuración inicial" de docs/index.html (misma lógica, copiada acá a propósito: ver
+  MENU_SEED/INVENTORY_SEED/PAYMENT_METHODS_SEED y el bloque de seed más abajo).
+
+  POR QUÉ HACEN FALTA DOS JUEGOS DE REGLAS (Fase 1 y Fase 3 más abajo): crear el primer
+  admin necesita escribir en /staff/{uid}, y las reglas REALES (firestore.rules) exigen
+  "ya ser admin" para poder escribir ahí — es un candado que se muerde la cola la primera
+  vez. Por eso hace falta publicar unas reglas TEMPORALES y abiertas antes de sembrar, y
+  recién después publicar las reglas reales — si las reales ya estuvieran puestas, este
+  sembrado fallaría con un error de permisos.
+
+  OJO — mantenimiento: el bloque de reglas reales de la Fase 3 es una COPIA de
+  firebase/firestore.rules, embebida acá para que el técnico no tenga que andar
+  buscando ese archivo en el repo. Si firestore.rules cambia, esta copia hay que
+  actualizarla a mano (no hay forma de que se generen solas sin un paso de build, que
+  sería más complejo de lo que vale para una herramienta interna como esta).
+-->
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sembrar restaurante nuevo — RestPOS</title>
+<style>
+  :root {
+    --bg: #15110D; --surface: #221B15; --surface2: #2C241C; --light: #F7F4EF;
+    --accent: #E2672B; --ok: #3E9A6E; --warn: #D9A62A; --crit: #C94A3B;
+    --border: #3A2F25; --muted: #A79C8D;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--light); font-family: system-ui, sans-serif;
+    max-width: 720px; margin: 0 auto; padding: 24px 16px 60px; line-height: 1.5;
+  }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 0; }
+  .phase {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 18px; margin: 18px 0;
+  }
+  .phase h2 { font-size: 15px; margin: 0 0 8px; }
+  .phase h2 .n {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 50%; background: var(--accent);
+    color: var(--light); font-size: 12px; margin-right: 8px;
+  }
+  .phase p { font-size: 13px; color: var(--muted); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input, textarea {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--light); border-radius: 6px; padding: 8px 10px; font-size: 14px;
+    font-family: inherit;
+  }
+  textarea { font-family: ui-monospace, monospace; font-size: 12px; min-height: 110px; resize: vertical; }
+  button {
+    background: var(--accent); color: var(--light); border: none; border-radius: 6px;
+    padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 12px;
+  }
+  button.secondary { background: var(--surface2); border: 1px solid var(--border); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  pre {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
+    padding: 10px; font-size: 11px; overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+  }
+  .ok-box { background: rgba(62,154,110,0.15); border: 1px solid var(--ok); border-radius: 6px; padding: 10px; font-size: 13px; margin-top: 12px; display: none; }
+  .err-box { background: rgba(201,74,59,0.15); border: 1px solid var(--crit); border-radius: 6px; padding: 10px; font-size: 13px; margin-top: 12px; display: none; }
+  .copied { color: var(--ok); font-size: 12px; margin-left: 8px; display: none; }
+</style>
+</head>
+<body>
+
+<h1>🌱 Sembrar restaurante nuevo</h1>
+<p class="sub">Crea el admin, las mesas, el menú y el inventario base en un proyecto Firebase recién creado. No toca ningún archivo del repo.</p>
+
+<div class="phase">
+  <h2><span class="n">1</span>Abre las reglas temporales (Firestore → Reglas)</h2>
+  <p>Pega esto en la consola de Firebase de ESE restaurante → Firestore Database → pestaña "Reglas" → Publicar. Son reglas ABIERTAS a propósito, solo para poder sembrar — nunca las dejes así una vez que termines (Fase 3 las reemplaza).</p>
+  <pre id="rules-open">rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if true;
+    }
+  }
+}</pre>
+  <button class="secondary" onclick="copyText('rules-open', 'copied-open')">Copiar reglas temporales</button>
+  <span class="copied" id="copied-open">✓ Copiado</span>
+</div>
+
+<div class="phase">
+  <h2><span class="n">2</span>Pega el firebaseConfig y sembrá</h2>
+  <p>El bloque que te muestra Firebase al registrar una app Web (Configuración del proyecto → Tus apps → Agregar app → ícono &lt;/&gt;). Pégalo tal cual, con o sin <code>const firebaseConfig = </code> al principio.</p>
+  <label>firebaseConfig</label>
+  <textarea id="config-input" placeholder='{ apiKey: "...", authDomain: "...", projectId: "...", storageBucket: "...", messagingSenderId: "...", appId: "..." }'></textarea>
+
+  <label>Nombre del restaurante</label>
+  <input type="text" id="setup-name" value="Demo" />
+
+  <label>Correo del administrador</label>
+  <input type="email" id="setup-email" value="admin@demo.local" />
+
+  <label>Contraseña (mínimo 6 caracteres)</label>
+  <input type="password" id="setup-password" />
+
+  <button id="setup-run-btn">Crear datos iniciales</button>
+  <div class="err-box" id="setup-error"></div>
+  <div class="ok-box" id="setup-ok"></div>
+</div>
+
+<div class="phase">
+  <h2><span class="n">3</span>Publica las reglas reales</h2>
+  <p>Recién AHORA — después de que la Fase 2 haya terminado bien — reemplaza las reglas temporales por estas (copia de <code>firebase/firestore.rules</code>) y Publicar de nuevo.</p>
+  <pre id="rules-real">rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthed() {
+      return request.auth != null;
+    }
+
+    function staffDoc() {
+      return get(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
+
+    function licenseDoc() {
+      return get(/databases/$(database)/documents/config/license);
+    }
+    function licenseOk() {
+      return exists(/databases/$(database)/documents/config/license) &&
+        licenseDoc().data.status == 'activa' &&
+        (!('expiresAt' in licenseDoc().data) ||
+         licenseDoc().data.expiresAt == null ||
+         licenseDoc().data.expiresAt > request.time);
+    }
+
+    function isStaff() {
+      return isAuthed() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+        licenseOk();
+    }
+
+    function role() {
+      return staffDoc().data.role;
+    }
+
+    function isAdmin() {
+      return isStaff() && role() == 'admin';
+    }
+
+    function principalAdminUid() {
+      return exists(/databases/$(database)/documents/config/principalAdmin)
+        ? get(/databases/$(database)/documents/config/principalAdmin).data.uid
+        : null;
+    }
+
+    match /config/{doc} {
+      allow read: if doc == 'license' ? isAuthed() : isStaff();
+      allow write: if doc == 'license'
+        ? false
+        : doc == 'principalAdmin'
+          ? (isAdmin() &&
+             !exists(/databases/$(database)/documents/config/principalAdmin) &&
+             request.resource.data.uid == request.auth.uid)
+          : isAdmin();
+    }
+
+    match /staff/{uid} {
+      allow read: if isStaff();
+      allow create: if isAdmin();
+      allow update: if isAdmin() &&
+        (uid != principalAdminUid() || request.resource.data.role == resource.data.role);
+      allow delete: if isAdmin() && uid != principalAdminUid();
+    }
+
+    match /menu/{document=**} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    match /tables/{tableId} {
+      allow read, write: if isStaff();
+    }
+
+    match /orders/{orderId} {
+      allow read, write: if isStaff();
+    }
+
+    match /kitchenTickets/{ticketId} {
+      allow read, write: if isStaff();
+    }
+
+    match /inventory/{itemId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    match /purchaseOrders/{poId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isStaff();
+      allow create: if isStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /counters/{counterId} {
+      allow read, write: if isStaff();
+      allow delete: if false;
+    }
+
+    match /printers/{printerId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    match /cancellations/{cancellationId} {
+      allow read: if isStaff();
+      allow create: if isStaff() && (role() == 'admin' || role() == 'caja');
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}</pre>
+  <button class="secondary" onclick="copyText('rules-real', 'copied-real')">Copiar reglas reales</button>
+  <span class="copied" id="copied-real">✓ Copiado</span>
+</div>
+
+<div class="phase">
+  <h2><span class="n">4</span>Registra la app Android y conecta la tablet</h2>
+  <p>En el mismo proyecto → Tus apps → Agregar app → ícono Android → nombre de paquete <code>com.ordinirapidi.pos</code> (igual para todos) → descarga el <code>google-services.json</code>. Instala el APK universal de siempre en una tablet de este restaurante y, en "Configurar este dispositivo", elige ese archivo o pega su contenido.</p>
+</div>
+
+<script>
+function copyText(sourceId, copiedId) {
+  const text = document.getElementById(sourceId).textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const el = document.getElementById(copiedId);
+    el.style.display = "inline";
+    setTimeout(() => { el.style.display = "none"; }, 1800);
+  });
+}
+
+// Convierte el bloque que muestra Firebase Console (un objeto JS con claves sin comillas,
+// no JSON estricto) a JSON real, sin usar eval()/Function() sobre texto pegado por el
+// usuario. Acepta con o sin "const firebaseConfig = " adelante y ";" al final.
+function parseFirebaseConfigBlock(raw) {
+  let text = raw.trim();
+  text = text.replace(/^\s*(const|var|let)\s+firebaseConfig\s*=\s*/, "");
+  text = text.replace(/;\s*$/, "");
+  // Comillas en claves sin comillas: { apiKey: "..." } -> { "apiKey": "..." }
+  text = text.replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, '$1"$2":');
+  // Comillas simples -> dobles (Firebase a veces las usa así)
+  text = text.replace(/'([^']*)'/g, '"$1"');
+  // Coma colgante antes de "}" o "]"
+  text = text.replace(/,(\s*[}\]])/g, "$1");
+  return JSON.parse(text);
+}
+
+const MENU_SEED = [
+  { name: "Tequeños", category: "Entradas", station: "Fritos", price: 8, image: "https://loremflickr.com/400/300/fried,cheese,snack" },
+  { name: "Empanadas", category: "Entradas", station: "Fritos", price: 6, image: "https://loremflickr.com/400/300/empanada,food" },
+  { name: "Pabellón Criollo", category: "Principales", station: "Parrilla", price: 9.5, image: "https://loremflickr.com/400/300/rice,beans,meat" },
+  { name: "Parrilla Mixta", category: "Principales", station: "Parrilla", price: 14, image: "https://loremflickr.com/400/300/bbq,grill,meat" },
+  { name: "Pasta Alfredo", category: "Principales", station: "Parrilla", price: 11, image: "https://loremflickr.com/400/300/alfredo,pasta" },
+  { name: "Cerveza nacional", category: "Bebidas", station: "Bebidas", price: 3, image: "https://loremflickr.com/400/300/beer,bottle" },
+  { name: "Refresco", category: "Bebidas", station: "Bebidas", price: 2.5, image: "https://loremflickr.com/400/300/soda,cola" },
+  { name: "Jugo natural", category: "Bebidas", station: "Bebidas", price: 3.5, image: "https://loremflickr.com/400/300/juice,fruit" }
+];
+const INVENTORY_SEED = [
+  { name: "Carne de res", category: "Carnes", unit: "kg", min: 10 },
+  { name: "Pollo entero", category: "Carnes", unit: "kg", min: 12 },
+  { name: "Harina de maíz", category: "Abarrotes", unit: "kg", min: 15 },
+  { name: "Arroz", category: "Abarrotes", unit: "kg", min: 20 },
+  { name: "Queso blanco", category: "Lácteos", unit: "kg", min: 8 },
+  { name: "Leche", category: "Lácteos", unit: "L", min: 10 },
+  { name: "Cerveza nacional", category: "Bebidas", unit: "u", min: 60 },
+  { name: "Refrescos 350ml", category: "Bebidas", unit: "u", min: 40 },
+  { name: "Detergente", category: "Limpieza", unit: "u", min: 5 },
+  { name: "Guantes desechables", category: "Limpieza", unit: "cajas", min: 5 }
+];
+const PAYMENT_METHODS_SEED = ["Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
+
+document.getElementById("setup-run-btn").addEventListener("click", async () => {
+  const errEl = document.getElementById("setup-error");
+  const okEl = document.getElementById("setup-ok");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+
+  const name = document.getElementById("setup-name").value.trim() || "Demo";
+  const email = document.getElementById("setup-email").value.trim();
+  const password = document.getElementById("setup-password").value;
+  if (!email || password.length < 6) {
+    errEl.textContent = "Completa el correo y una contraseña de al menos 6 caracteres.";
+    errEl.style.display = "block";
+    return;
+  }
+
+  let firebaseConfig;
+  try {
+    firebaseConfig = parseFirebaseConfigBlock(document.getElementById("config-input").value);
+    if (!firebaseConfig.projectId || !firebaseConfig.apiKey) throw new Error("Falta projectId o apiKey");
+  } catch (e) {
+    errEl.textContent = "No se pudo leer el firebaseConfig: " + e.message + ". Revisa que lo hayas pegado completo.";
+    errEl.style.display = "block";
+    return;
+  }
+
+  const runBtn = document.getElementById("setup-run-btn");
+  runBtn.disabled = true;
+  runBtn.textContent = "Creando…";
+  try {
+    const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
+    const { getAuth, createUserWithEmailAndPassword } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+    const {
+      getFirestore, doc, setDoc, writeBatch, serverTimestamp, Timestamp
+    } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+
+    const fbApp = initializeApp(firebaseConfig);
+    const auth = getAuth(fbApp);
+    const db = getFirestore(fbApp);
+
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    const uid = cred.user.uid;
+
+    await setDoc(doc(db, "staff", uid), { email, name: "Administrador", role: "admin" });
+    await setDoc(doc(db, "config", "principalAdmin"), { uid });
+    await setDoc(doc(db, "config", "restaurant"), {
+      name, currency: "USD", taxRate: 0.16, paymentMethods: PAYMENT_METHODS_SEED,
+      createdAt: serverTimestamp()
+    });
+    await setDoc(doc(db, "config", "license"), {
+      plan: "prueba", status: "activa",
+      startedAt: serverTimestamp(),
+      expiresAt: Timestamp.fromDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
+      notes: "Prueba de 30 días creada automáticamente con sembrar-restaurante.html."
+    });
+
+    const batch1 = writeBatch(db);
+    for (let i = 1; i <= 12; i++) {
+      batch1.set(doc(db, "tables", "m" + i), { label: "Mesa " + i, status: "libre", openMin: 0 });
+    }
+    await batch1.commit();
+
+    const batch2 = writeBatch(db);
+    MENU_SEED.forEach((item, i) => batch2.set(doc(db, "menu", "item" + (i + 1)), item));
+    await batch2.commit();
+
+    const batch3 = writeBatch(db);
+    INVENTORY_SEED.forEach((item, i) =>
+      batch3.set(doc(db, "inventory", "item" + (i + 1)), { ...item, stock: Math.round(item.min * 1.5) })
+    );
+    await batch3.commit();
+
+    okEl.textContent = "Listo. Ahora publica las reglas reales (Fase 3) y seguí con la Fase 4.";
+    okEl.style.display = "block";
+  } catch (e) {
+    errEl.textContent = "Error: " + (e.message || e.code) + " — revisa que hayas publicado las reglas TEMPORALES (Fase 1) antes de sembrar.";
+    errEl.style.display = "block";
+  } finally {
+    runBtn.disabled = false;
+    runBtn.textContent = "Crear datos iniciales";
+  }
+});
+</script>
+</body>
+</html>

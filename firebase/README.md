@@ -17,38 +17,29 @@ firebase-tenant-setup/
 
 ## 0. Método actual: instalación manual desde el navegador (sin PC, sin terminal)
 
-El producto real hoy es **un solo archivo** (`docs/index.html`, el que corre en
-`ordinirapidi8-cpu.github.io/le-messe-app-erp/`) con un botón de auto-configuración
-ya integrado ("Primera vez — configuración inicial" en la pantalla de login), así que
-NO hace falta correr `seed.js` a mano ni tener una terminal — todo esto se hace desde
-el navegador del teléfono/tablet:
+> **La guía completa y siempre actualizada está en el doc de Claude "Guía: instalar
+> RestPOS en un restaurante"** (Parte 2 — Dar de alta un restaurante nuevo). Lo de abajo
+> es un resumen; ante cualquier diferencia, manda esa guía.
 
-**Paso 1 — Crear el proyecto de Firebase (~5 min, desde el navegador)**
-1. Entra a [console.firebase.google.com](https://console.firebase.google.com) → "Agregar proyecto"
-   → nómbralo (ej. `resto-sabor-criollo`).
-2. *Compilación → Authentication* → "Comenzar" → habilita el proveedor **Correo electrónico/contraseña**.
-3. *Compilación → Firestore Database* → "Crear base de datos" → modo producción → elige la región
-   más cercana al restaurante (`southamerica-east1`, São Paulo, es la más cercana a Venezuela).
-4. Dentro de Firestore, pestaña **"Reglas"** → borra lo que haya → pega el contenido completo
-   de `firestore.rules` (este mismo archivo, en esta carpeta) → **Publicar**.
-5. Ícono de engranaje ⚙️ → *Configuración del proyecto* → sección "Tus apps" → agrega una
-   **app Web** (ícono `</>`) → copia el bloque `firebaseConfig` que te muestra (apiKey,
-   authDomain, projectId, etc.) — ese bloque es lo único que cambia por cliente.
+Ya **no** hay un repositorio/sitio por cliente: todos los restaurantes comparten este
+mismo repo y la misma app Android universal (`com.ordinirapidi.pos`) — lo único que
+cambia por cliente es su propio proyecto Firebase y el `google-services.json` que se
+importa en la tablet. `docs/index.html` quedó solo para desarrollo local.
 
-**Paso 2 — Crear el sitio del cliente**
-Dale a Claude el nombre del restaurante y el `firebaseConfig` del paso 1, y pídele que cree
-el repositorio nuevo: copia `docs/index.html` de este repo, le reemplaza el bloque
-`firebaseConfig` por el del cliente, lo sube a un repo de GitHub propio del cliente y activa
-GitHub Pages (sirviendo desde `/docs`). Son unos minutos de trabajo repetible — no hace
-falta que lo hagas tú a mano cada vez.
-
-**Paso 3 — Primer admin y datos iniciales**
-Abre la URL de GitHub Pages del cliente nuevo → en el login, toca **"Primera vez —
-configuración inicial"** → llena nombre del restaurante, correo y contraseña del admin →
-**"Crear datos iniciales"**. Esto crea automáticamente: el usuario admin, las 12 mesas,
-el menú de ejemplo, el inventario base y una **licencia de prueba de 30 días** (ver Paso 4).
-El cliente ya puede entrar y personalizar desde *Configuración* (Empresa, Impresoras,
-categorías del menú, Roles de usuario).
+1. **Crear el proyecto Firebase**: consola de Firebase → "Agregar proyecto" → habilitar
+   Authentication (Correo/contraseña) → crear Firestore (modo producción, región
+   `southamerica-east1`) → agregar una app Web y copiar su `firebaseConfig`. (Las reglas
+   de seguridad NO se publican todavía acá — ver el paso siguiente.)
+2. **Sembrar y conectar la primera tablet** con `firebase/sembrar-restaurante.html`
+   (en esta misma carpeta): esa página, abierta localmente en el navegador, guía las
+   4 fases en orden — reglas de Firestore temporales y abiertas → pegar el
+   `firebaseConfig` y crear el admin, las 12 mesas, el menú y el inventario base más
+   una licencia de prueba de 30 días → reglas reales de Firestore (las trae embebidas,
+   copiadas de `firestore.rules`) → registrar la app Android y conectar la tablet. El
+   orden importa: las reglas reales exigen ya ser admin para poder crear al primer
+   admin, por eso hace falta el paso temporal antes de sembrar.
+3. **Instalar en el resto de las tablets del cliente**: mismo APK universal, mismo
+   `google-services.json` — ver `apps/android/README.md`.
 
 **Paso 4 — Licencia / suscripción**
 Cada proyecto tiene un documento `config/license` (plan, estado, fecha de vencimiento) que
@@ -73,8 +64,8 @@ documento `license`), nunca desde la app.
   acceso con una pantalla que dice "Licencia vencida/suspendida — contacta al proveedor del
   sistema", en vez de dejarlos con errores de permiso sueltos.
 
-Aislamiento total: cada restaurante tiene su propio proyecto de Firebase y su propio
-repositorio/sitio — ninguno ve datos de otro, y dar de baja a uno nunca afecta a los demás.
+Aislamiento total: cada restaurante tiene su propio proyecto de Firebase — ninguno ve
+datos de otro, y dar de baja a uno nunca afecta a los demás.
 
 ## 1. Alternativa: script automatizado (solo si en algún momento tienes PC con terminal)
 
@@ -132,8 +123,10 @@ El script:
 6. Registra una app Web (para el Panel Admin) y te imprime su `firebaseConfig`.
 7. Corre `seed/seed.js`: crea la config del restaurante (IVA 16%, métodos de pago), las
    12 mesas en estado `libre`, el menú base y, si le diste un correo, el primer usuario admin.
-   Nota: esto duplica lo que ya hace el botón "Crear datos iniciales" dentro de la app —
-   úsalo solo si prefieres sembrar los datos antes de que el cliente abra la app por primera vez.
+   Nota: esto duplica lo que ya hace `firebase/sembrar-restaurante.html` (ver sección 0) —
+   uno u otro, nunca hace falta correr los dos. La ventaja de `seed.js` es que usa el SDK
+   de administrador (sin reglas de por medio), así que no hace falta el paso de reglas
+   temporales que sí necesita el camino manual/navegador.
 
 Al final imprime un resumen con:
 - El `firebaseConfig` para pegar en el Panel Admin web.
