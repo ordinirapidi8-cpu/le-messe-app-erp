@@ -66,7 +66,7 @@ fun parseGoogleServicesJson(raw: String): Result<FirebaseProjectConfig> {
     val storageBucket = projectInfo.optString("storage_bucket", "").trim().ifEmpty { null }
 
     val clients = root.optJSONArray("client")
-    val firstClient = if (clients != null && clients.length() > 0) clients.optJSONObject(0) else null
+    val firstClient = (if (clients != null && clients.length() > 0) clients.optJSONObject(0) else null)
         ?: return Result.failure(ProjectConfigParseException(ProjectConfigParseError.MissingField("client")))
 
     val clientInfo = firstClient.optJSONObject("client_info")
