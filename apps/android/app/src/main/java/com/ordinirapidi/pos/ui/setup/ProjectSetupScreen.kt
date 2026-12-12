@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ordinirapidi.pos.R
 import com.ordinirapidi.pos.RestaurantApp
@@ -92,20 +91,11 @@ fun ProjectSetupScreen(onConfigured: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
             Text("Configurar este dispositivo", style = MaterialTheme.typography.headlineSmall, color = Light)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Antes de usarla, esta tablet necesita saber a qué restaurante conectarse. " +
-                    "Pide el archivo google-services.json de ese cliente (Firebase Console → " +
-                    "Configuración del proyecto → Tus apps → la app Android) y elígelo o pégalo abajo.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Muted,
-                textAlign = TextAlign.Center
-            )
             Spacer(Modifier.height(24.dp))
             OutlinedTextField(
                 value = label,
                 onValueChange = { label = it },
-                label = { Text("Nombre del restaurante (solo para identificar esta tablet)") },
+                label = { Text("Nombre del restaurante") },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(16.dp))
@@ -113,7 +103,7 @@ fun ProjectSetupScreen(onConfigured: () -> Unit) {
                 onClick = { filePicker.launch("*/*") },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("📂 Elegir archivo google-services.json")
+                Text("📂 Agregar archivo (conexión)")
             }
             pickedFileName?.let {
                 Spacer(Modifier.height(6.dp))
@@ -132,7 +122,7 @@ fun ProjectSetupScreen(onConfigured: () -> Unit) {
                     pastedText = it
                     pickedFileName = null
                 },
-                label = { Text("Contenido de google-services.json") },
+                label = { Text("Colocar código") },
                 minLines = 4,
                 maxLines = 8,
                 modifier = Modifier.fillMaxWidth()
