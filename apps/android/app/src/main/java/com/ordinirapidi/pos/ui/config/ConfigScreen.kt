@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ordinirapidi.pos.MainActivity
 import com.ordinirapidi.pos.data.InventoryItem
 import com.ordinirapidi.pos.data.Printer
 import com.ordinirapidi.pos.data.RestaurantTable
@@ -1591,14 +1592,17 @@ private fun DispositivoScreen(onBack: () -> Unit) {
                         // Reinicia la app entera (no solo la sesión): así Firebase se vuelve a
                         // inicializar desde cero con el próximo google-services.json que se
                         // ingrese, sin listeners viejos del restaurante anterior colgando en
-                        // memoria.
-                        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                        intent?.addFlags(
-                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or
-                                android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                        )
+                        // memoria. Intent explícito a MainActivity (no getLaunchIntentForPackage,
+                        // que puede devolver null) + Process.killProcess (no Runtime.exit, que
+                        // corre hooks de cierre de la JVM que pueden demorar o no completarse
+                        // antes de que el proceso muera) — es el patrón que de verdad funciona
+                        // para "reiniciar la app" en Android.
+                        val intent = android.content.Intent(context, MainActivity::class.java).apply {
+                            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        }
                         context.startActivity(intent)
-                        Runtime.getRuntime().exit(0)
+                        android.os.Process.killProcess(android.os.Process.myPid())
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Crit)
                 ) { Text("Sí, reconfigurar") }
