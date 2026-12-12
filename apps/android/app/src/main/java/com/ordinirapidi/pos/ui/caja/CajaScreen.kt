@@ -195,8 +195,61 @@ private fun SplitPaymentEditor(
         onChange(applyAutoRemaining(next, bcvRate, total))
     }
 
+    // Qué línea está abierta/editable ahora mismo. null = regla por defecto: solo la ÚLTIMA
+    // línea (la más reciente) queda abierta; las anteriores, que ya tienen método y monto
+    // cargados, se ven como una fila angosta con su resumen — pedido del usuario: al elegir
+    // el segundo/tercer/cuarto método, el primero debe guardar su monto y cerrarse para no
+    // llenar la pantalla de tarjetas. Tocar una fila cerrada la vuelve a abrir para corregirla.
+    // Con remember(lines.size): al agregar o quitar un método, este estado nace de nuevo en
+    // null (vuelve a la regla por defecto, la nueva última línea queda abierta) en vez de
+    // arrastrar un índice que ya no es el que el usuario tocó.
+    var expandedIdx by remember(lines.size) { mutableStateOf<Int?>(null) }
+
     Column {
         lines.forEachIndexed { idx, line ->
+            val isOpen = (expandedIdx ?: lines.lastIndex) == idx
+            if (!isOpen) {
+                // Fila cerrada: resumen de método + monto ya cargados, en una sola línea.
+                val amt = line.amount.toDoubleOrNull() ?: 0.0
+                val amountText = if (line.currency == "Bs") "Bs ${formatBs(amt)}" else money(amt)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Surface2)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clickable { expandedIdx = idx }
+                    ) {
+                        Text(
+                            "Método ${idx + 1}" + if (line.autoFilled) " · resto automático" else "",
+                            color = Muted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            "${line.method} · $amountText",
+                            color = Light,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Text(
+                        "✕ Quitar",
+                        color = Crit,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.clickable {
+                            val next = lines.toMutableList().also { it.removeAt(idx) }
+                            update(if (next.isEmpty()) listOf(newSplitLine(bcvRate)) else next)
+                        }
+                    )
+                }
+                return@forEachIndexed
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
