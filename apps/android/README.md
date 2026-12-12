@@ -1,89 +1,74 @@
-# App Android — RestPOS nativa (WebView + puente de impresión)
+# App Android — RestPOS nativa (Jetpack Compose)
 
-**Arquitectura actual:** la app es un `WebView` (ver `MainActivity.kt`) que
-carga la MISMA web app que ya funciona en `docs/index.html` — empaquetada
-como asset local (`app/src/main/assets/www/`, copiada ahí con
-`./sync-web-assets.sh` cada vez que cambia `docs/index.html`). Así la app
-tiene de entrada el 100% de lo que ya tiene la web (licencia, Mesas, Cocina,
-Bar, Caja, Venta directa, Reportes, Insumos, Bs/USD, Configuración...), sin
-reimplementar nada en Kotlin.
+**Arquitectura actual:** la app es 100% **Jetpack Compose** nativo — ver
+`MainActivity.kt`, que arranca directo en `AppNav()` (carpetas `ui/` y
+`data/`). No es un WebView: Mesas, Cocina, Bar, Caja, Venta directa,
+Reportes, Insumos y Configuración están reimplementadas en Kotlin, contra
+el mismo Firestore que usa la web (`docs/index.html`) — mismo modelo de
+datos, mismas reglas de seguridad. Cada cambio a una plataforma se evalúa
+para portarlo a la otra (ver Reglas 1/2 del flujo de trabajo del proyecto).
 
-Lo único genuinamente nativo es el **puente de impresión**
-(`app/src/main/java/com/ordinirapidi/pos/print/`): una clase Kotlin expuesta
-al WebView como `window.AndroidPrinter`, que imprime comandas y facturas
-**directo por Red/IP, Bluetooth o USB** (ESC/POS crudo, con comando de corte
-incluido) sin pasar por RawBT ni por el panel de Compartir de Android.
-`docs/index.html` detecta `window.AndroidPrinter` cuando existe y manda a
-imprimir solo, automáticamente, al enviar una comanda a cocina o al cobrar
-una factura — los botones manuales de imprimir/compartir que ya existían
-siguen ahí, como respaldo para reimprimir o para cuando se usa la web desde
-un navegador normal (sin el puente nativo).
+> Nota histórica: un primer prototipo cargaba `docs/index.html` empaquetado
+> dentro de un `WebView`, con el puente de impresión expuesto como
+> `window.AndroidPrinter`. Se dejó de lado al pasar a Compose nativo — el
+> código sigue en el repo por si hiciera falta como referencia, pero no es
+> lo que corre hoy.
 
-Configura cada impresora (tipo de conexión, IP/puerto, o MAC de Bluetooth)
-desde la propia web, en **⚙️ Configuración → 🖨️ Impresoras**.
+El **puente de impresión** (`app/src/main/java/com/ordinirapidi/pos/print/`,
+sobre todo `ComandaPrinter.kt`) imprime comandas y facturas **directo por
+Red/IP, Bluetooth o USB** (ESC/POS crudo, con comando de corte incluido),
+llamado directamente desde Kotlin (ya no hace falta el puente JS↔Kotlin que
+necesitaba el WebView — `PrinterBridge.kt` con ese diseño sigue en el repo,
+sin usarse, junto con el resto del flujo WebView). Configura cada impresora
+(tipo de conexión, IP/puerto, o MAC de Bluetooth) desde
+**⚙️ Configuración → 🖨️ Impresoras**, dentro de la propia app.
 
-> **Nota:** este proyecto conserva, sin usar, un prototipo anterior en
-> Kotlin/Jetpack Compose (carpetas `ui/`, `data/`) que reconstruía las
-> pantallas de Mesas/Cocina/Bar/Caja de forma nativa. Se dejó de lado al
-> adoptar el enfoque WebView (evita reimplementar lo que la web ya hace
-> bien), pero no se borró por si hiciera falta retomarlo. `MainActivity.kt`
-> ya no lo invoca. Las secciones de flavors de Gradle / Firebase más abajo
-> siguen existiendo solo porque esas pantallas viejas todavía las referencian
-> — el WebView en sí no necesita el SDK nativo de Firebase para nada, ya que
-> toda la conexión a Firestore la hace la propia web vía CDN.
+## Conectar la app a un restaurante (sin Android Studio ni recompilar)
 
-## Arquitectura multi-cliente (flavors de Gradle)
+Antes, cada restaurante real necesitaba su propio flavor de Gradle con su
+propio `google-services.json` horneado en el APK — dar de alta un cliente
+nuevo significaba tocar `app/build.gradle.kts`, recompilar y distribuir un
+APK distinto por cliente. **Ya no**: el mismo APK `prod`, instalado una sola
+vez, sirve para cualquier restaurante. Cada tablet guarda su propio proyecto
+Firebase la primera vez que se abre la app.
 
-Cada restaurante real = un proyecto Firebase propio (ver `/firebase`) = un
-**flavor** de Gradle distinto, cada uno con su propio `google-services.json`
-en `app/src/<flavor>/google-services.json` (archivo que **nunca** se
-versiona — ver `.gitignore` en la raíz del repo).
+- **`demo`** (incluido en este commit): usa unas credenciales de relleno
+  horneadas directamente en `RestaurantApp.kt` para apuntar al Emulador
+  local de Firebase (`firebase emulators:start`, puertos 8081/9099 — ver
+  `/firebase/firebase.json`). No pide nada al abrirse, no necesita ningún
+  proyecto real ni conexión a internet con costo. Es el flavor para
+  desarrollar en esta laptop mientras se resuelve lo de la RAM.
+- **`prod`**: al abrir la app por primera vez en una tablet sin configurar,
+  aparece **"Configurar este dispositivo"** (`ui/setup/ProjectSetupScreen.kt`)
+  pidiendo el `google-services.json` del restaurante al que esa tablet se va
+  a conectar — el mismo archivo que ya genera
+  `firebase/new-restaurant.sh` (o el paso manual de la consola, ver
+  `/firebase/README.md`) al dar de alta un cliente. Se puede elegir el
+  archivo directamente o pegar su contenido. Una vez guardado
+  (`data/ProjectConfig.kt` → `ProjectConfigPrefs`, por tablet, vía
+  `SharedPreferences`), Firebase se inicializa con esos datos
+  (`FirebaseOptions.Builder()...`) y no se vuelve a pedir — solo si alguien
+  entra a **⚙️ Configuración → 📱 Este dispositivo → Reconfigurar / cambiar
+  de restaurante** (reinicia la app y vuelve a pedirlo, pensado para
+  reasignar una tablet a otro cliente, no para cambiar el restaurante en sí).
 
-- **`demo`** (incluido en este commit): apunta al Emulador local de
-  Firebase (`firebase emulators:start`, puertos 8081/9099 — ver
-  `/firebase/firebase.json`). No necesita ningún proyecto real ni
-  conexión a internet con costo. Es el flavor para desarrollar en esta
-  laptop mientras se resuelve lo de la RAM.
-- **Un flavor nuevo por cada cliente real**, una vez que
-  `firebase/new-restaurant.sh` aprovisiona su proyecto:
+**Dar de alta un restaurante nuevo, de punta a punta:**
+1. `firebase/new-restaurant.sh` (o el paso manual) crea el proyecto Firebase,
+   habilita Auth/Firestore y siembra los datos iniciales — ver
+   `/firebase/README.md`. Al final imprime/genera el `google-services.json`
+   de ese restaurante.
+2. Instala el APK `prod` (el mismo de siempre, no hay que compilar uno
+   nuevo) en una tablet de ese restaurante e importa ahí ese
+   `google-services.json` en "Configurar este dispositivo".
+3. Listo — ninguna otra tablet de otros restaurantes se ve afectada, y no
+   hace falta tocar `app/build.gradle.kts` ni Android Studio para nada de
+   esto.
 
-  ```bash
-  firebase apps:create android \
-    --package-name com.ordinirapidi.pos.<slug> \
-    --project resto-<slug>
-
-  firebase apps:sdkconfig android <APP_ID> \
-    --project resto-<slug> \
-    --out apps/android/app/src/<slug>/google-services.json
-  ```
-
-  Luego se agrega el bloque correspondiente en `app/build.gradle.kts`
-  (hay un ejemplo comentado ahí mismo, dentro de `productFlavors`).
-
-## Conectar al proyecto Firebase real (flavor `prod`)
-
-Es el **mismo** proyecto Firebase que ya usa la web app (`restaurant-erp-d1117`
-u otro, el que tengas activo) — misma base de datos, mismas mesas/menú/pedidos.
-La app nativa no reemplaza a la web app todavía: las dos pueden convivir contra
-el mismo backend mientras se pone al día (ver "Estado actual" más abajo).
-
-1. En la [consola de Firebase](https://console.firebase.google.com/), entra al
-   proyecto real → ⚙️ **Configuración del proyecto** → pestaña **General** →
-   bajá hasta "Tus apps" → botón **Agregar app** → ícono de Android.
-2. Nombre del paquete: `com.ordinirapidi.pos` (tal cual, sin nada después).
-   Apodo: lo que quieras (ej. "RestPOS Android"). SHA-1: lo podés dejar en
-   blanco por ahora (solo hace falta para Google Sign-In, que esta app no usa).
-3. Descarga el `google-services.json` que te ofrece al final.
-4. Colócalo en `apps/android/app/src/prod/google-services.json` (crea la
-   carpeta `prod` si no existe). Ese archivo **nunca se sube a git** (está en
-   `.gitignore`) porque trae claves del proyecto.
-5. En Android Studio, sincroniza Gradle y selecciona el *Build Variant*
-   `prodDebug` (o `prodRelease` para el APK que vas a instalar en las tablets).
-6. Las reglas de Firestore (`/firebase/firestore.rules`) ya exigen una
-   licencia activa (`config/license`) para poder leer o escribir cualquier
-   cosa — si ves pantallas vacías o errores de permisos, revisa primero que
-   ese documento exista y esté "activa" (ver `/firebase/README.md`, sección
-   "Licencia / suscripción").
+Las reglas de Firestore (`/firebase/firestore.rules`) ya exigen una
+licencia activa (`config/license`) para poder leer o escribir cualquier
+cosa — si ves pantallas vacías o errores de permisos en un restaurante,
+revisa primero que ese documento exista y esté "activa" (ver
+`/firebase/README.md`, sección "Licencia / suscripción").
 
 ## Versión de Gradle (importante)
 
@@ -207,13 +192,11 @@ falta hoy con pocas tablets, pero vale saber que existe si el proyecto crece.
 ## Primer arranque (en Android Studio)
 
 1. Instala Android Studio (incluye el SDK y un emulador de Android).
-2. Abre la carpeta `apps/android` como proyecto.
-3. Copia la plantilla de credenciales de desarrollo:
-   ```bash
-   cp app/src/demo/google-services.json.example app/src/demo/google-services.json
-   ```
-   (es un archivo de relleno — el Emulador de Firebase no valida las claves).
-4. En otra terminal, desde la raíz del repo:
+2. Abre la carpeta `apps/android` como proyecto. El flavor `demo` no pide
+   ningún `google-services.json` — sus credenciales de relleno ya están
+   horneadas en `RestaurantApp.kt` (el Emulador de Firebase no valida las
+   claves, así que no hace falta que sean reales).
+3. En otra terminal, desde la raíz del repo:
    ```bash
    cd firebase
    firebase emulators:start
@@ -229,7 +212,7 @@ falta hoy con pocas tablets, pero vale saber que existe si el proyecto crece.
    export FIREBASE_AUTH_EMULATOR_HOST=localhost:9099
    node seed.js --project ordinirapidi-demo --name "Demo" --admin-email admin@demo.local
    ```
-5. En Android Studio, selecciona el *Build Variant* `demoDebug`.
+4. En Android Studio, selecciona el *Build Variant* `demoDebug`.
    - **Para correr en el Emulador de Android**: listo, no hagas nada más —
      `10.0.2.2` (el valor por defecto) ya es como el Emulador ve el
      localhost de tu PC.
@@ -246,12 +229,12 @@ falta hoy con pocas tablets, pero vale saber que existe si el proyecto crece.
 
 ## Estado actual
 
-- **WebView**: `MainActivity.kt` carga `docs/index.html` empaquetado vía
-  `WebViewAssetLoader` (origen virtual `https://appassets.androidplatform.net/`,
-  evita problemas de CORS/mixed-content con los `<script type="module">` que
-  importan el SDK de Firebase desde el CDN). Navegación atrás del WebView
-  conectada al botón físico/gesto de atrás de Android.
-- **Puente de impresión** (`print/PrinterBridge.kt`, `print/EscPos.kt`):
+- **Compose nativo**: `MainActivity.kt` arranca directo en `AppNav()` — sin
+  WebView. En `prod`, antes de `AppNav()` se muestra
+  `ProjectSetupScreen` si esta tablet todavía no tiene guardado a qué
+  restaurante conectarse (ver "Conectar la app a un restaurante" arriba);
+  en `demo` eso no aplica, Firebase ya se inicializó sola en `onCreate()`.
+- **Puente de impresión** (`print/ComandaPrinter.kt`, `print/EscPos.kt`):
   - Red/IP: socket TCP crudo al puerto 9100 (estándar AppSocket/JetDirect).
   - Bluetooth: SPP clásico contra dispositivos ya emparejados por Android
     (no hace descubrimiento propio — hay que emparejar la impresora primero
@@ -262,16 +245,16 @@ falta hoy con pocas tablets, pero vale saber que existe si el proyecto crece.
     tabla de caracteres WPC1252 para acentos/ñ, y el comando de corte
     `GS V 66 0`) — ya no depende de que RawBT decida esos comandos, que es
     lo que antes impedía el corte automático.
-  - Comunicación JS↔Kotlin asíncrona vía Promise + `requestId` (ver
-    `tryAutoPrint`/`callAndroidPrinter` en `docs/index.html`).
+  - Llamado directo desde las pantallas/ViewModels de Compose
+    (`tryAutoPrintComanda`/`tryAutoPrintFactura`/`tryAutoPrintReporte`), sin
+    puente JS de por medio.
 - **Impresión automática**: al enviar una comanda a cocina y al cobrar una
   factura, si la impresora correspondiente tiene conexión configurada
-  (⚙️ Configuración → 🖨️ Impresoras) y la app corre dentro de este WebView,
-  se imprime sola. Si falla o no aplica, quedan los botones manuales de
-  siempre (PDF/Windows y RawBT) sin ningún cambio.
-- **Todavía no se compiló ni se corrió** — hace falta Android Studio (está
-  en tu PC Windows, no en este entorno). Al abrirlo es normal que pida
-  sincronizar Gradle; eso se arregla solo con el asistente ("Sync Now").
+  (⚙️ Configuración → 🖨️ Impresoras), se imprime sola. Si falla o no aplica,
+  queda el botón manual de reimprimir/compartir, sin ningún cambio.
+- **Compilado, firmado e instalado**: ya existe un APK `prod` firmado y
+  funcionando (ver "Firmar el APK de release" arriba), distribuido por fuera
+  de Play Store.
 - `compileSdk`/`targetSdk` están en 36 (Android 16).
 
 ## Pendiente (siguientes fases)
@@ -284,10 +267,5 @@ falta hoy con pocas tablets, pero vale saber que existe si el proyecto crece.
 - **Ícono/nombre de la app**: todavía pendiente (la firma del APK para
   distribución directa ya está resuelta — ver "Firmar el APK de release"
   arriba).
-- **Nota sobre la introducción de este README (arriba)**: describe el enfoque
-  WebView como el actual, pero eso quedó desactualizado — `MainActivity.kt`
-  ya arranca directo en `AppNav()` (Jetpack Compose nativo, carpetas `ui/` y
-  `data/`), que es donde ha estado pasando el desarrollo real desde entonces.
-  El flujo WebView (`docs/index.html` empaquetado + `PrinterBridge` como
-  `window.AndroidPrinter`) sigue en el repo por si hiciera falta volver atrás,
-  pero no es lo que corre hoy.
+- **Pantalla nativa de historial de compras** (solo lectura/listado — hoy
+  solo existe exportación a CSV en Insumos).

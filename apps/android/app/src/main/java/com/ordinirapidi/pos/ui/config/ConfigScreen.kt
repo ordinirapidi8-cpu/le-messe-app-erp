@@ -97,7 +97,8 @@ private val CONFIG_ITEMS = listOf(
     ConfigItem("bar", "🍸", "Módulo de Bar", "Pestaña y tablero separados de Cocina para el bar"),
     ConfigItem("insumos", "📦", "Insumos y compras", "Inventario de ingredientes y registro de compras"),
     ConfigItem("reportes", "🧾", "Reportes", "Cierre de caja diario (Corte Z) para imprimir"),
-    ConfigItem("licencia", "📄", "Licencia", "Plan, estado y vencimiento de tu suscripción")
+    ConfigItem("licencia", "📄", "Licencia", "Plan, estado y vencimiento de tu suscripción"),
+    ConfigItem("dispositivo", "📱", "Este dispositivo", "Restaurante conectado a esta tablet, o cambiarlo")
 )
 
 @Composable
@@ -115,6 +116,7 @@ fun ConfigScreen(currentStaff: StaffMember, vm: ConfigViewModel = viewModel()) {
         "insumos" -> InsumosScreen(vm, currentStaff, onBack = { section = null })
         "reportes" -> ReportesScreen(vm, onBack = { section = null })
         "licencia" -> LicenciaScreen(vm, onBack = { section = null })
+        "dispositivo" -> DispositivoScreen(onBack = { section = null })
     }
 }
 
@@ -1528,5 +1530,85 @@ private fun LicenciaScreen(vm: ConfigViewModel, onBack: () -> Unit) {
                 Text(it, color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+/** A qué restaurante está conectada ESTA tablet (ver data/ProjectConfig.kt), y la opción de
+ * cambiarla — por ejemplo si se reasigna a otro restaurante, o para una tablet de repuesto
+ * que se va rotando entre clientes. Vacía (flavor demo, Emulador) → no hay nada que mostrar
+ * acá, esta pantalla ni se ofrece en ese caso porque nunca pasa por ProjectSetupScreen. */
+@Composable
+private fun DispositivoScreen(onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val config = remember { com.ordinirapidi.pos.data.ProjectConfigPrefs.load(context) }
+    var showConfirm by remember { mutableStateOf(false) }
+
+    ConfigSubScreen("Este dispositivo", onBack) {
+        if (config == null) {
+            Text("Esta variante (demo) no usa un restaurante configurable.", color = Muted)
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Restaurante", color = Muted)
+                Text(config.label.ifBlank { "(sin nombre)" }, color = Light)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Proyecto Firebase", color = Muted)
+                Text(config.projectId, color = Light)
+            }
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = { showConfirm = true },
+                colors = ButtonDefaults.buttonColors(containerColor = Crit)
+            ) { Text("Reconfigurar / cambiar de restaurante") }
+            Text(
+                "Cierra la sesión de este restaurante en esta tablet y pide de nuevo el " +
+                    "google-services.json del que corresponda — para cambiar a cuál restaurante " +
+                    "conecta esta tablet, no para el restaurante en sí.",
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+
+    if (showConfirm) {
+        AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text("¿Reconfigurar este dispositivo?") },
+            text = {
+                Text(
+                    "Se cierra la sesión actual y se borra el restaurante guardado en ESTA " +
+                        "tablet. Vas a necesitar el google-services.json del restaurante al que " +
+                        "la quieras conectar para volver a usarla. Esto no afecta a otras " +
+                        "tablets ni borra nada en Firestore."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirm = false
+                        com.ordinirapidi.pos.data.ProjectConfigPrefs.clear(context)
+                        com.ordinirapidi.pos.data.SessionPrefs.clear(context)
+                        // Reinicia la app entera (no solo la sesión): así Firebase se vuelve a
+                        // inicializar desde cero con el próximo google-services.json que se
+                        // ingrese, sin listeners viejos del restaurante anterior colgando en
+                        // memoria.
+                        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                        intent?.addFlags(
+                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                                android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                        )
+                        context.startActivity(intent)
+                        Runtime.getRuntime().exit(0)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Crit)
+                ) { Text("Sí, reconfigurar") }
+            },
+            dismissButton = {
+                Button(
+                    onClick = { showConfirm = false },
+                    colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                ) { Text("Cancelar") }
+            }
+        )
     }
 }

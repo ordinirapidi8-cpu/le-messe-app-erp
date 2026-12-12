@@ -4,7 +4,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.gms.google-services")
 }
 
 // Host del Emulador de Firebase para el flavor "demo". Por defecto 10.0.2.2
@@ -44,44 +43,33 @@ android {
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"10.0.2.2\"")
     }
 
-    // Un "flavor" (sabor) de Gradle = una variante de la app con su propia
-    // config de Firebase. Así compilamos un APK distinto por cada restaurante,
-    // cada uno apuntando a su propio proyecto Firebase (ver firebase/README.md).
+    // Un "flavor" (sabor) de Gradle = una variante de la app. Ya NO hace falta un flavor
+    // nuevo por cada restaurante: "prod" sirve para CUALQUIER cliente, porque el proyecto
+    // Firebase de cada uno se configura en el propio dispositivo la primera vez que se abre
+    // la app (ui/setup/ProjectSetupScreen.kt guarda ahí el google-services.json del cliente —
+    // ver data/ProjectConfig.kt y RestaurantApp.kt), no en tiempo de compilación. Dar de alta
+    // un restaurante nuevo es correr ./firebase/new-restaurant.sh y configurar UNA tablet con
+    // ese archivo — nunca tocar este build.gradle.kts ni volver a compilar.
     flavorDimensions += "tenant"
     productFlavors {
         create("demo") {
             dimension = "tenant"
             applicationIdSuffix = ".demo"
             versionNameSuffix = "-demo"
-            // Esta variante usa el emulador local de Firebase (ver raíz del
-            // repo: firebase/firebase.json) — no necesita ningún proyecto real.
+            // Esta variante usa el emulador local de Firebase (ver raíz del repo:
+            // firebase/firebase.json) con datos de Firebase fijos y falsos (RestaurantApp.kt)
+            // — el Emulador no valida ninguno de los 3 contra un proyecto real.
             buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "true")
             buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
         }
 
-        // Flavor "prod": el proyecto Firebase REAL que ya usa la web app
-        // (restaurant-erp-d1117, ver /firebase/README.md). Mismo backend,
-        // misma base de datos que la web — solo cambia quién la lee/escribe.
-        // Necesita app/src/prod/google-services.json (ver README.md de esta
-        // carpeta: "Conectar al proyecto Firebase real").
+        // Flavor "prod": CUALQUIER restaurante real — cada tablet guarda su propio proyecto
+        // Firebase (ver arriba), así que un solo APK "prod" sirve para todos los clientes.
         create("prod") {
             dimension = "tenant"
             buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
             buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"\"")
         }
-
-        // Al cerrar un cliente nuevo (instalación en OTRO restaurante, con su
-        // propio proyecto Firebase aislado):
-        // 1. ./firebase/new-restaurant.sh <slug> "<Nombre>" ...
-        // 2. firebase apps:create android --package-name com.ordinirapidi.pos.<slug> --project resto-<slug>
-        // 3. firebase apps:sdkconfig android <APP_ID> --project resto-<slug> --out app/src/<slug>/google-services.json
-        // 4. Copia el bloque de abajo con el <slug> real:
-        //
-        // create("saborCriollo") {
-        //     dimension = "tenant"
-        //     applicationIdSuffix = ".saborcriollo"
-        //     buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
-        // }
     }
 
     buildFeatures {

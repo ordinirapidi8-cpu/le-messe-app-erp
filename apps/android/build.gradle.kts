@@ -5,5 +5,8 @@ plugins {
     // (antes la versión del compilador de Compose se fijaba con
     // composeOptions.kotlinCompilerExtensionVersion; eso ya no alcanza).
     id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
-    id("com.google.gms.google-services") version "4.4.2" apply false
+    // Ya NO se usa com.google.gms.google-services: desde que la configuración de Firebase de
+    // cada restaurante se carga en tiempo de ejecución (ver RestaurantApp.kt y
+    // data/ProjectConfig.kt) en vez de venir de un google-services.json horneado en el APK,
+    // ese plugin no tiene nada que hacer — ningún flavor necesita ese archivo.
 }

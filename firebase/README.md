@@ -136,9 +136,14 @@ El script:
    úsalo solo si prefieres sembrar los datos antes de que el cliente abra la app por primera vez.
 
 Al final imprime un resumen con:
-- El `firebaseConfig` para pegar en la app web / Android.
-- El comando para registrar también una app Android (`firebase apps:create android`), que
-  descarga el `google-services.json` que necesita el proyecto de la tablet (hoy en pausa).
+- El `firebaseConfig` para pegar en el Panel Admin web.
+- El comando para registrar también una app Android (`firebase apps:create android
+  --package-name com.ordinirapidi.pos --project resto-<slug>`), que descarga el
+  `google-services.json` que necesita la tablet de ese restaurante. Ese archivo ya no se
+  coloca en ningún lado del repo de Android ni requiere recompilar nada — se importa
+  directamente en la app, una vez, desde **⚙️ Configuración → 📱 Este dispositivo** (o la
+  pantalla "Configurar este dispositivo" si es la primera vez que se abre la app en esa
+  tablet). Ver `/apps/android/README.md`, sección "Conectar la app a un restaurante".
 
 ## 2. Qué queda manual (Firebase no lo deja scriptear)
 

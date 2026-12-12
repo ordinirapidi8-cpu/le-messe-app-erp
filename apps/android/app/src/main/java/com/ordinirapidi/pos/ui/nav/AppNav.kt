@@ -43,9 +43,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.ordinirapidi.pos.BuildConfig
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.License
 import com.ordinirapidi.pos.data.LicenseState
+import com.ordinirapidi.pos.data.ProjectConfigPrefs
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.SessionPrefs
 import com.ordinirapidi.pos.data.StaffMember
@@ -55,6 +57,7 @@ import com.ordinirapidi.pos.ui.cocina.CocinaScreen
 import com.ordinirapidi.pos.ui.config.ConfigScreen
 import com.ordinirapidi.pos.ui.login.LoginScreen
 import com.ordinirapidi.pos.ui.mesas.MesasScreen
+import com.ordinirapidi.pos.ui.setup.ProjectSetupScreen
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.LogoutRed
 import com.ordinirapidi.pos.ui.theme.Muted
@@ -85,8 +88,23 @@ private fun allowedTabsFor(role: String?, barOn: Boolean): List<Dest> = when (ro
 
 @Composable
 fun AppNav() {
-    val repo = remember { FirestoreRepository() }
     val context = LocalContext.current
+
+    // En "prod" (cualquier restaurante real) cada tablet guarda su propio proyecto Firebase
+    // (ver ui/setup/ProjectSetupScreen.kt, data/ProjectConfig.kt y RestaurantApp.kt) en vez de
+    // traerlo horneado en el APK — así que antes de construir FirestoreRepository() (que toca
+    // Firebase.db/Firebase.auth al crearse, y revienta si Firebase no está inicializada
+    // todavía) hay que asegurarse de que esta tablet YA tiene esa configuración guardada. En
+    // "demo" (Emulador) RestaurantApp.kt ya la inicializó sola en onCreate(), siempre.
+    var configured by remember {
+        mutableStateOf(BuildConfig.USE_FIREBASE_EMULATOR || ProjectConfigPrefs.hasConfig(context))
+    }
+    if (!configured) {
+        ProjectSetupScreen(onConfigured = { configured = true })
+        return
+    }
+
+    val repo = remember { FirestoreRepository() }
     var staff by remember { mutableStateOf<StaffMember?>(null) }
 
     // "staff" vive en memoria (remember), así que cualquier cosa que recree la Activity desde
