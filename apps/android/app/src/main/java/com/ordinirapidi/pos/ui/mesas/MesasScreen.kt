@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ordinirapidi.pos.data.ComboItem
 import com.ordinirapidi.pos.data.ImageUtil
 import com.ordinirapidi.pos.data.InventoryItem
 import com.ordinirapidi.pos.data.MenuItem
@@ -566,12 +567,13 @@ fun MesasScreen(role: String = "admin", vm: MesasViewModel = viewModel()) {
             initial = editingProduct,
             categories = categories,
             inventory = inventory,
-            onSave = { name, category, station, price, description, recipe ->
+            menu = menu,
+            onSave = { name, category, station, price, description, recipe, isCombo, comboItems ->
                 vm.saveMenuItem(
                     editingProduct?.id, name, category, station, price, description, editingProduct?.image,
                     recipe = recipe,
-                    isCombo = editingProduct?.isCombo ?: false,
-                    comboItems = editingProduct?.comboItems ?: emptyList()
+                    isCombo = isCombo,
+                    comboItems = comboItems
                 )
                 showProductForm = false; editingProduct = null
             },
@@ -993,15 +995,26 @@ private data class RecipeRowState(val inventoryId: String, val qty: String)
 private fun MenuItem.toRecipeRows(): List<RecipeRowState> =
     recipe.map { RecipeRowState(it.inventoryId, if (it.qty > 0) String.format(Locale.US, "%.2f", it.qty).trimEnd('0').trimEnd('.') else "") }
 
-// Igual que product-modal-overlay en la web (sin combo todavía — eso se arma solo desde la
-// web): nombre, categoría, estación, precio, descripción, receta y, acá además, la foto en el
-// mismo paso (en la web va aparte, con un botón 📷 en cada tarjeta ya creada).
+// Igual que #combo-rows en la web: productos (no-combo) que arma este combo, con su
+// cantidad — ver buildComboRow()/addComboRow() allá.
+private data class ComboRowState(val selectedName: String, val qty: String)
+
+private fun MenuItem.toComboRows(): List<ComboRowState> =
+    comboItems.map { ComboRowState(it.name, it.qty.toString()) }
+
+// Igual que product-modal-overlay en la web: nombre, categoría, estación, precio,
+// descripción, receta, combo y, acá además, la foto en el mismo paso (en la web va aparte,
+// con un botón 📷 en cada tarjeta ya creada).
 @Composable
 private fun ProductFormDialog(
     initial: MenuItem?,
     categories: List<String>,
     inventory: List<InventoryItem>,
-    onSave: (name: String, category: String, station: String, price: Double, description: String, recipe: List<RecipeLine>) -> Unit,
+    menu: List<MenuItem>,
+    onSave: (
+        name: String, category: String, station: String, price: Double, description: String,
+        recipe: List<RecipeLine>, isCombo: Boolean, comboItems: List<ComboItem>
+    ) -> Unit,
     onImagePicked: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1016,6 +1029,11 @@ private fun ProductFormDialog(
     // unidad de este producto (ver aggregateIngredientUsage() allá, y el mismo descuento
     // acá en sendOrderToKitchen()/directSale()). Antes el formulario nativo no tenía esto.
     var recipeRows by remember(initial) { mutableStateOf(initial?.toRecipeRows() ?: emptyList()) }
+    // Igual que np-is-combo/#combo-rows en la web: un combo son 2+ productos del menú (no
+    // combos entre sí) que se venden juntos bajo este nombre/precio — ver sendOrderToKitchen()
+    // (reparte cada componente a su propia estación) y buildComboRow() allá.
+    var isCombo by remember(initial) { mutableStateOf(initial?.isCombo ?: false) }
+    var comboRows by remember(initial) { mutableStateOf(initial?.toComboRows() ?: emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var uploading by remember { mutableStateOf(false) }
 
@@ -1188,6 +1206,96 @@ private fun ProductFormDialog(
                         "Opcional. Se descuenta al enviar el pedido a cocina (o al cobrar en Venta directa).",
                         color = Muted, style = MaterialTheme.typography.labelSmall
                     )
+                    Spacer(Modifier.height(12.dp))
+                    // Igual que np-is-combo/#combo-builder en la web: un combo junta 2+
+                    // productos del menú (no combos entre sí) bajo este nombre/precio; cada
+                    // componente se manda a su propia estación de cocina (ver
+                    // FirestoreRepository.sendOrderToKitchen()/ComandaPrinter).
+                    val comboToggle: (Boolean) -> Unit = { checked ->
+                        isCombo = checked
+                        if (checked && comboRows.isEmpty()) {
+                            val firstOpt = menu.firstOrNull { !it.isCombo }?.name ?: ""
+                            comboRows = listOf(ComboRowState(firstOpt, "1"), ComboRowState(firstOpt, "1"))
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { comboToggle(!isCombo) },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = isCombo, onCheckedChange = comboToggle)
+                        Text(
+                            "Es un combo (incluye varios productos)",
+                            color = Light, style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (isCombo) {
+                        Spacer(Modifier.height(6.dp))
+                        val comboOptions = remember(menu) { menu.filter { !it.isCombo } }
+                        comboRows.forEachIndexed { idx, row ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                var comboExpanded by remember { mutableStateOf(false) }
+                                val selectedCombo = comboOptions.find { it.name == row.selectedName }
+                                Box(Modifier.weight(1.4f)) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Surface2)
+                                            .clickable { comboExpanded = true }
+                                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            selectedCombo?.let { "${it.name} (${it.category})" } ?: "— elegir producto —",
+                                            color = Light, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    DropdownMenu(expanded = comboExpanded, onDismissRequest = { comboExpanded = false }) {
+                                        if (comboOptions.isEmpty()) {
+                                            DropdownMenuItem(text = { Text("— no hay otros productos —") }, onClick = { comboExpanded = false })
+                                        }
+                                        comboOptions.forEach { opt ->
+                                            DropdownMenuItem(text = { Text("${opt.name} (${opt.category})") }, onClick = {
+                                                comboRows = comboRows.toMutableList().also { it[idx] = row.copy(selectedName = opt.name) }
+                                                comboExpanded = false
+                                            })
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = row.qty,
+                                    onValueChange = { v ->
+                                        val cleaned = v.filter { it.isDigit() }
+                                        comboRows = comboRows.toMutableList().also { it[idx] = row.copy(qty = cleaned) }
+                                    },
+                                    modifier = Modifier.width(70.dp),
+                                    singleLine = true,
+                                    placeholder = { Text("Cant.") },
+                                    textStyle = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "✕", color = Crit,
+                                    modifier = Modifier.clickable {
+                                        comboRows = comboRows.toMutableList().also { it.removeAt(idx) }
+                                    }
+                                )
+                            }
+                        }
+                        TextButton(onClick = {
+                            val firstOpt = comboOptions.firstOrNull()?.name ?: ""
+                            comboRows = comboRows + ComboRowState(firstOpt, "1")
+                        }) {
+                            Text("➕ Agregar producto al combo", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(
+                            "Cada producto del combo se enviará a su propia estación de cocina.",
+                            color = Muted, style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                     if (error != null) {
                         Spacer(Modifier.height(6.dp))
                         Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
@@ -1202,13 +1310,31 @@ private fun ProductFormDialog(
                                     category.isBlank() -> error = "Escribe una categoría."
                                     p == null || p < 0 -> error = "Escribe un precio válido."
                                     else -> {
-                                        val recipe = recipeRows.mapNotNull { row ->
-                                            val qty = row.qty.toDoubleOrNull()
-                                            if (row.inventoryId.isNotBlank() && qty != null && qty > 0) {
-                                                RecipeLine(row.inventoryId, qty)
-                                            } else null
+                                        val menuByName = menu.associateBy { it.name }
+                                        val comboItems = if (isCombo) {
+                                            comboRows.mapNotNull { row ->
+                                                val comp = menuByName[row.selectedName] ?: return@mapNotNull null
+                                                val qty = row.qty.toLongOrNull()?.coerceAtLeast(1) ?: 1L
+                                                ComboItem(comp.name, qty, comp.station.ifBlank { "Parrilla" })
+                                            }
+                                        } else emptyList()
+                                        if (isCombo && comboItems.size < 2) {
+                                            error = "Un combo necesita al menos 2 productos (ej: plato + bebida)."
+                                        } else {
+                                            val finalDescription = if (isCombo && description.isBlank()) {
+                                                comboItems.joinToString(", ") { it.name }
+                                            } else description.trim()
+                                            val recipe = recipeRows.mapNotNull { row ->
+                                                val qty = row.qty.toDoubleOrNull()
+                                                if (row.inventoryId.isNotBlank() && qty != null && qty > 0) {
+                                                    RecipeLine(row.inventoryId, qty)
+                                                } else null
+                                            }
+                                            onSave(
+                                                name.trim(), category.trim(), station.trim(), p, finalDescription,
+                                                recipe, isCombo, comboItems
+                                            )
                                         }
-                                        onSave(name.trim(), category.trim(), station.trim(), p, description.trim(), recipe)
                                     }
                                 }
                             },

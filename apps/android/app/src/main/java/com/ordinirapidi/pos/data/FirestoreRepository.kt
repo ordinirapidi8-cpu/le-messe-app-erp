@@ -543,10 +543,8 @@ class FirestoreRepository {
     /** Igual que saveProduct() en la web: crea o actualiza (si se pasa id) un producto del
      * menú, con su receta (insumos que descuenta del inventario al venderse — ver
      * aggregateIngredientUsage() en la web y el descuento en sendOrderToKitchen()/directSale()
-     * acá). [isCombo]/[comboItems] no tienen editor propio en la app nativa todavía (se arman
-     * solo desde la web); se reciben acá para que editar un producto desde la app no los borre
-     * por accidente (antes esta función siempre mandaba isCombo=false, comboItems=[] sin
-     * importar lo que el producto ya tuviera). */
+     * acá) y [isCombo]/[comboItems] (ver el checkbox "Es un combo" en ProductFormDialog, igual
+     * que np-is-combo/combo-builder en la web). */
     suspend fun saveMenuItem(
         id: String?,
         name: String,
