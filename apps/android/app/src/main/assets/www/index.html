@@ -3238,6 +3238,24 @@ function mergeComandaItems(flat) {
 // combinados por mergeComandaItems) en los grupos de impresora que correspondan, según las
 // estaciones que el admin asignó a cada tickera de tipo "comanda" en el módulo 🖨️ Impresoras.
 // Sin impresoras configuradas, todo queda en un solo grupo (comportamiento de antes).
+// El campo "station" de cada producto es texto libre que escribe el admin (con sugerencia
+// "Bebidas" en el datalist), así que para decidir qué va al Bar se compara sin distinguir
+// mayúsculas/minúsculas ni espacios de más — "bebidas", " Bebidas" o "BEBIDAS" cuentan igual
+// que "Bebidas". El resto de la app (tablero Cocina/Bar, Módulo de Bar) sigue comparando el
+// texto tal cual se escribió, ya que ahí siempre se elige de una lista ya existente.
+function isBebidaStation(station) {
+  return (station || "").trim().toLowerCase() === "bebidas";
+}
+// "BAR" si todos los ítems de la comanda son de la estación Bebidas, "COCINA" si ninguno lo
+// es, o null (encabezado genérico "COMANDA") si la tickera recibe de ambos tipos mezclados
+// (pasa cuando solo hay UNA impresora de comanda configurada y no está marcada como Bar).
+function comandaStationLabel(items) {
+  const hasBebida = items.some((it) => isBebidaStation(it.station));
+  const hasOtro = items.some((it) => !isBebidaStation(it.station));
+  if (hasBebida && !hasOtro) return "Bar";
+  if (hasOtro && !hasBebida) return "Cocina";
+  return null;
+}
 function groupOrderForPrinters(lines, menuByName) {
   const flat = [];
   lines.forEach((line) => {
@@ -3264,15 +3282,15 @@ function groupOrderForPrinters(lines, menuByName) {
     return groups;
   }
   // Regla fija: solo las bebidas van al Bar, todo lo demás va a la Cocina.
-  const barPrinters = comandaPrinters.filter((p) => (p.stations || []).includes("Bebidas"));
-  const cocinaPrinters = comandaPrinters.filter((p) => !(p.stations || []).includes("Bebidas"));
+  const barPrinters = comandaPrinters.filter((p) => (p.stations || []).some(isBebidaStation));
+  const cocinaPrinters = comandaPrinters.filter((p) => !(p.stations || []).some(isBebidaStation));
   const byPrinterId = {};
   // "printer" guarda el documento completo (no solo el nombre): el puente de impresión
   // nativo (ver tryAutoPrint) necesita connType/ip/mac para poder imprimir solo.
   comandaPrinters.forEach((p) => { byPrinterId[p.id] = { name: p.name, items: [], printer: p }; });
   const sinAsignar = { name: "Sin impresora asignada", items: [], printer: null };
   merged.forEach((item) => {
-    if (item.station === "Bebidas") {
+    if (isBebidaStation(item.station)) {
       if (barPrinters.length) byPrinterId[barPrinters[0].id].items.push(item);
       else if (cocinaPrinters.length) byPrinterId[cocinaPrinters[0].id].items.push(item);
       else sinAsignar.items.push(item);
@@ -3287,7 +3305,8 @@ function groupOrderForPrinters(lines, menuByName) {
 }
 function buildComandaText(tableLabel, items) {
   const timeStr = new Date().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
-  let text = `*COMANDA COCINA*\n${tableLabel} — ${timeStr}\n\n`;
+  const label = comandaStationLabel(items);
+  let text = `*COMANDA${label ? " " + label.toUpperCase() : ""}*\n${tableLabel} — ${timeStr}\n\n`;
   text += items.map((it) => {
     let row = `${it.qty}x ${it.name}`;
     if (it.note) row += `\n   (${it.note})`;
@@ -3300,6 +3319,7 @@ function buildComandaText(tableLabel, items) {
 function buildComandaPrintHtml(tableLabel, items, groupName) {
   const timeStr = new Date().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
   const dateStr = new Date().toLocaleDateString("es-VE");
+  const label = comandaStationLabel(items);
   const itemsHtml = items.map((it) => `
     <div style="padding:6px 0; border-bottom:1px dashed var(--border);">
       <div style="font-weight:700; font-size:14px;">${it.qty}× ${it.name}</div>
@@ -3307,7 +3327,7 @@ function buildComandaPrintHtml(tableLabel, items, groupName) {
     </div>
   `).join("");
   return `
-    <div class="factura-kicker">Comanda cocina</div>
+    <div class="factura-kicker">Comanda${label ? " " + label.toLowerCase() : ""}</div>
     <div class="factura-head" style="margin-bottom:10px;">
       <div class="factura-rname">${tableLabel}</div>
       ${groupName ? `<div class="factura-address">${groupName}</div>` : ""}
