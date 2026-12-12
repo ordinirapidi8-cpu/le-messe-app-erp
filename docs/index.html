@@ -195,6 +195,14 @@
   .split-pay-group { background: var(--surface2); border-radius: 10px; padding: 8px; margin-bottom: 8px; }
   .split-pay-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
   .split-pay-group-label { font-size: 11px; color: var(--muted); }
+  /* Línea de pago mixto ya cargada (método + monto), cerrada para no llenar la pantalla de
+     tarjetas repetidas al agregar el 2do/3er/4to método — igual que en la app nativa. Tocar
+     la fila (fuera de "Quitar") la vuelve a abrir para corregirla (ver isSplitLineOpen). */
+  .split-pay-group-collapsed {
+    background: var(--surface2); border-radius: 10px; padding: 10px 10px; margin-bottom: 8px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer;
+  }
+  .split-pay-group-summary { font-size: 12.5px; color: var(--light); margin-top: 2px; }
   .split-pay-methods { margin: 0 0 8px; grid-template-columns: repeat(auto-fill, minmax(84px,1fr)); gap: 6px; }
   .split-pay-methods .method-chip { padding: 7px 4px; font-size: 10px; }
   .split-pay-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
@@ -209,7 +217,7 @@
     border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px;
   }
   .split-pay-row .split-pay-eq { font-size: 10px; color: var(--muted); width: 100%; margin: -4px 0 2px 2px; }
-  .split-pay-group-head .split-pay-remove {
+  .split-pay-remove {
     background: transparent; border: none; color: var(--crit); font-size: 13px; cursor: pointer; padding: 2px 6px;
   }
   .split-pay-add-btn {
@@ -1795,17 +1803,44 @@ function splitCurrencyControlHtml(line) {
   }
   return `<select class="split-pay-currency">${opts.map((c) => `<option value="${c}"${line.currency === c ? " selected" : ""}>${c === "USD" ? "US$" : "Bs"}</option>`).join("")}</select>`;
 }
-// HTML de un grupo de línea de pago mixto: cabecera (número + quitar), botones de método
-// (como los de "Método de pago" en modo un solo método, no un <select>) y la fila de
-// moneda/monto. Compartido por Caja, Dividir cuenta y Venta directa.
-function splitPayGroupHtml(line, idx) {
+// Igual que remember(lines.size) en la app nativa: solo una línea de pago mixto está
+// abierta/editable a la vez — "lines.expandedIdx" (una propiedad puesta directo sobre el
+// array cajaSplitLines/splitBillSplitLines/qsSplitLines, no una variable aparte) la marca a
+// mano al tocar una fila cerrada; si no se tocó ninguna, la última línea (la más reciente)
+// es la que queda abierta por defecto. Como esas listas se REASIGNAN (no solo se mutan) al
+// cambiar de cuenta/cerrar el modal, "expandedIdx" vuelve solo a "sin tocar" en cada reset.
+function isSplitLineOpen(lines, idx) {
+  const expandedIdx = typeof lines.expandedIdx === "number" ? lines.expandedIdx : lines.length - 1;
+  return expandedIdx === idx;
+}
+// HTML de un grupo de línea de pago mixto. Si isOpen es false, es una fila angosta con el
+// resumen ya cargado (método + monto) y "Quitar" — pedido del usuario: al elegir el 2do/3er/
+// 4to método, el anterior debe guardar su monto y cerrarse para ahorrar espacio. Si es true,
+// es la tarjeta completa de siempre: cabecera (número + quitar), botones de método (como los
+// de "Método de pago" en modo un solo método, no un <select>) y la fila de moneda/monto.
+// Compartido por Caja, Dividir cuenta y Venta directa.
+function splitPayGroupHtml(line, idx, isOpen) {
+  const label = `Método ${idx + 1}${line.auto ? " · resto automático" : ""}`;
+  if (!isOpen) {
+    const amt = Number(line.amount) || 0;
+    const amountText = line.currency === "Bs" ? `Bs ${formatBs(amt)}` : money(amt);
+    return `
+      <div class="split-pay-group-collapsed" data-idx="${idx}">
+        <div>
+          <div class="split-pay-group-label">${label}</div>
+          <div class="split-pay-group-summary">${line.method} · ${amountText}</div>
+        </div>
+        <button type="button" class="split-pay-remove" title="Quitar">✕</button>
+      </div>
+    `;
+  }
   const methodsHtml = PAYMENT_METHODS.map((m) => `
     <div class="method-chip${m === line.method ? " active" : ""}" data-method="${m}">${m}</div>
   `).join("");
   return `
     <div class="split-pay-group" data-idx="${idx}">
       <div class="split-pay-group-head">
-        <span class="split-pay-group-label">Método ${idx + 1}${line.auto ? " · resto automático" : ""}</span>
+        <span class="split-pay-group-label">${label}</span>
         <button type="button" class="split-pay-remove" title="Quitar">✕</button>
       </div>
       <div class="methods-grid split-pay-methods">${methodsHtml}</div>
@@ -1821,6 +1856,24 @@ function splitPayGroupHtml(line, idx) {
 // total vigente (puede cambiar, ej. al desmarcar ítems en Dividir cuenta); "rerender"
 // vuelve a pintar todas las filas; "updateState" refresca el botón Cobrar/el indicador.
 function wireSplitPayGroups(wrap, lines, getTotal, rerender, updateState) {
+  // Filas cerradas: tocarlas (fuera de "Quitar") las abre; "Quitar" funciona igual que en
+  // una fila abierta (y también vuelve a la regla por defecto, ver isSplitLineOpen).
+  wrap.querySelectorAll(".split-pay-group-collapsed").forEach((group) => {
+    const idx = Number(group.dataset.idx);
+    group.addEventListener("click", (ev) => {
+      if (ev.target.closest(".split-pay-remove")) return;
+      lines.expandedIdx = idx;
+      rerender();
+    });
+    group.querySelector(".split-pay-remove").addEventListener("click", () => {
+      lines.splice(idx, 1);
+      lines.expandedIdx = undefined;
+      if (!lines.length) lines.push(newSplitLine());
+      applyAutoRemaining(lines, getTotal());
+      rerender();
+      updateState();
+    });
+  });
   wrap.querySelectorAll(".split-pay-group").forEach((group) => {
     const idx = Number(group.dataset.idx);
     group.querySelectorAll(".method-chip").forEach((chip) => {
@@ -1854,6 +1907,7 @@ function wireSplitPayGroups(wrap, lines, getTotal, rerender, updateState) {
     });
     group.querySelector(".split-pay-remove").addEventListener("click", () => {
       lines.splice(idx, 1);
+      lines.expandedIdx = undefined;
       if (!lines.length) lines.push(newSplitLine());
       applyAutoRemaining(lines, getTotal());
       rerender();
@@ -5058,6 +5112,7 @@ function renderCajaDetalle() {
       const line = newSplitLine();
       line.auto = true;
       cajaSplitLines.push(line);
+      cajaSplitLines.expandedIdx = undefined;
       applyAutoRemaining(cajaSplitLines, cajaCurrentTotal());
       renderCajaSplitRows();
     });
@@ -5174,6 +5229,7 @@ function renderSplitBillModal() {
       const line = newSplitLine();
       line.auto = true;
       splitBillSplitLines.push(line);
+      splitBillSplitLines.expandedIdx = undefined;
       applyAutoRemaining(splitBillSplitLines, splitBillSelectedTotal().total);
       renderSplitBillSplitRows();
     });
@@ -5183,7 +5239,7 @@ function renderSplitBillModal() {
 }
 function renderSplitBillSplitRows() {
   const wrap = document.getElementById("split-bill-split-rows");
-  wrap.innerHTML = splitBillSplitLines.map((line, idx) => splitPayGroupHtml(line, idx)).join("");
+  wrap.innerHTML = splitBillSplitLines.map((line, idx) => splitPayGroupHtml(line, idx, isSplitLineOpen(splitBillSplitLines, idx))).join("");
   wireSplitPayGroups(
     wrap, splitBillSplitLines,
     () => splitBillSelectedTotal().total,
@@ -5279,7 +5335,7 @@ document.getElementById("split-bill-overlay").addEventListener("click", (ev) => 
 
 function renderCajaSplitRows() {
   const wrap = document.getElementById("caja-split-rows");
-  wrap.innerHTML = cajaSplitLines.map((line, idx) => splitPayGroupHtml(line, idx)).join("");
+  wrap.innerHTML = cajaSplitLines.map((line, idx) => splitPayGroupHtml(line, idx, isSplitLineOpen(cajaSplitLines, idx))).join("");
   wireSplitPayGroups(wrap, cajaSplitLines, cajaCurrentTotal, renderCajaSplitRows, updateCajaCobrarState);
   updateCajaCobrarState();
 }
@@ -5427,7 +5483,7 @@ function renderQuickSale() {
 }
 function renderQuickSaleSplitRows() {
   const wrap = document.getElementById("qs-split-rows");
-  wrap.innerHTML = qsSplitLines.map((line, idx) => splitPayGroupHtml(line, idx)).join("");
+  wrap.innerHTML = qsSplitLines.map((line, idx) => splitPayGroupHtml(line, idx, isSplitLineOpen(qsSplitLines, idx))).join("");
   wireSplitPayGroups(
     wrap, qsSplitLines,
     () => computeTotals(quickSaleItems).total,
@@ -5467,6 +5523,7 @@ document.getElementById("qs-split-add-btn").addEventListener("click", () => {
   const line = newSplitLine();
   line.auto = true;
   qsSplitLines.push(line);
+  qsSplitLines.expandedIdx = undefined;
   applyAutoRemaining(qsSplitLines, computeTotals(quickSaleItems).total);
   renderQuickSaleSplitRows();
 });
