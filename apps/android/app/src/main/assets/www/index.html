@@ -189,21 +189,36 @@
   .split-bill-item-row .sbi-name { flex: 1; font-size: 13px; }
   .split-bill-item-row .sbi-price { font-size: 13px; color: var(--muted); }
   /* ---------- Pago mixto (varios métodos/monedas en una sola cuenta) ---------- */
+  /* Cada línea de pago mixto es un grupo: cabecera (número + quitar), botones de método
+     (igual que los de "Método de pago" en modo un solo método, no un <select>), y la fila
+     de moneda/monto debajo. */
+  .split-pay-group { background: var(--surface2); border-radius: 10px; padding: 8px; margin-bottom: 8px; }
+  .split-pay-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .split-pay-group-label { font-size: 11px; color: var(--muted); }
+  /* Línea de pago mixto ya cargada (método + monto), cerrada para no llenar la pantalla de
+     tarjetas repetidas al agregar el 2do/3er/4to método — igual que en la app nativa. Tocar
+     la fila (fuera de "Quitar") la vuelve a abrir para corregirla (ver isSplitLineOpen). */
+  .split-pay-group-collapsed {
+    background: var(--surface2); border-radius: 10px; padding: 10px 10px; margin-bottom: 8px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer;
+  }
+  .split-pay-group-summary { font-size: 12.5px; color: var(--light); margin-top: 2px; }
+  .split-pay-methods { margin: 0 0 8px; grid-template-columns: repeat(auto-fill, minmax(84px,1fr)); gap: 6px; }
+  .split-pay-methods .method-chip { padding: 7px 4px; font-size: 10px; }
   .split-pay-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
   .split-pay-row select, .split-pay-row input {
-    background: var(--surface2); color: var(--light); border: 1px solid var(--border);
+    background: var(--surface); color: var(--light); border: 1px solid var(--border);
     border-radius: 8px; padding: 6px 8px; font-size: 12px;
   }
-  .split-pay-row .split-pay-method { flex: 1 1 120px; }
+  .split-pay-row .split-pay-amount { flex: 1 1 90px; }
   .split-pay-row .split-pay-currency { width: 64px; }
   .split-pay-row .split-pay-currency-fixed {
-    width: 64px; text-align: center; background: var(--surface2); color: var(--muted);
+    width: 64px; text-align: center; background: var(--surface); color: var(--muted);
     border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px;
   }
-  .split-pay-row .split-pay-amount { width: 90px; }
   .split-pay-row .split-pay-eq { font-size: 10px; color: var(--muted); width: 100%; margin: -4px 0 2px 2px; }
-  .split-pay-row .split-pay-remove {
-    background: transparent; border: none; color: var(--crit); font-size: 15px; cursor: pointer; padding: 2px 6px;
+  .split-pay-remove {
+    background: transparent; border: none; color: var(--crit); font-size: 13px; cursor: pointer; padding: 2px 6px;
   }
   .split-pay-add-btn {
     background: transparent; border: 1.5px dashed var(--border); color: var(--light); border-radius: 10px;
@@ -640,7 +655,7 @@
     }
     /* El carrito tiene una altura máxima (arriba) para no salirse de la pantalla, pero sin
        esto el contenido de #order-lines simplemente se desbordaba cuando el pedido tenía
-       muchos ítems, tapando el Subtotal/Total/botón de "Enviar a cocina" de abajo. Que
+       muchos ítems, tapando el Subtotal/Total/botón de "Hacer pedido" de abajo. Que
        solo la lista de ítems haga scroll interno (y no toda la columna) deja el total y
        el botón de cobrar siempre visibles, sin importar cuántos productos tenga el pedido. */
     #order-lines { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -741,6 +756,7 @@
               <div class="zone-tabs" id="zone-tabs"></div>
               <div class="floor-toolbar-right">
                 <button type="button" class="floor-edit-btn" id="add-table-btn" style="display:none;">➕ Mesa</button>
+                <button type="button" class="floor-edit-btn" id="auto-arrange-btn" style="display:none;">📐 Ordenar mesas</button>
                 <button type="button" class="floor-edit-btn" id="floor-edit-toggle" style="display:none;">Editar plano</button>
               </div>
             </div>
@@ -757,8 +773,10 @@
                   <button type="button" class="floor-edit-btn" id="add-product-btn">➕ Nuevo producto</button>
                   <button type="button" class="floor-edit-btn" id="manage-categories-btn" style="margin-left:8px;">🗂️ Categorías</button>
                 </div>
-                <div class="cat-grid" id="category-chips"></div>
+                <!-- Las tarjetas de producto van antes que las categorías (no después): con
+                     la categoría ya elegida, lo que se toca a cada rato son los productos. -->
                 <div class="menu-grid" id="menu-list"></div>
+                <div class="cat-grid" id="category-chips"></div>
               </div>
               <div class="order-card pedido-cart-area">
                 <div id="order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
@@ -770,7 +788,7 @@
                   <span id="mesas-total-bs" class="bs-sub"></span>
                 </div>
                 <div style="height:10px;"></div>
-                <button class="btn" id="send-kitchen-btn" disabled>Enviar a cocina →</button>
+                <button class="btn" id="send-kitchen-btn" disabled>Hacer pedido →</button>
                 <div class="sent-note" id="sent-note" style="display:none;"></div>
                 <div id="print-comanda-buttons" style="display:none; flex-direction:column; gap:6px; margin-top:8px;"></div>
                 <div class="hint" id="print-comanda-hint" style="display:none; margin-top:6px;">"Guardar / Imprimir PDF" es para PC con impresora USB o de red instalada en Windows. "Imprimir en tickera" solo funciona en celular/tablet con la app RawBT — en PC solo abre el panel de Compartir de Windows.</div>
@@ -1196,15 +1214,20 @@
       </div>
       <hr class="div" style="margin:10px 0;" />
       <div id="report-content"></div>
-      <div style="display:flex; gap:8px; margin-top:14px;">
-        <button type="button" class="btn" id="report-print-btn">🖨️ Guardar / Imprimir PDF</button>
+      <div id="report-printer-chips" class="methods-grid" style="display:none; margin:12px 0 0;"></div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button type="button" class="btn" id="report-direct-print-btn">🖨️ Imprimir reporte</button>
       </div>
-      <div class="hint" style="margin-top:4px;">En PC con impresora USB o de red instalada en Windows, usa este botón: aquí eliges la impresora.</div>
-      <div id="report-printer-chips" class="methods-grid" style="display:none; margin:8px 0 0;"></div>
+      <div class="hint" id="report-print-note" style="display:none; margin-top:6px;">✅ Reporte enviado a imprimir.</div>
+      <div class="hint" style="margin-top:4px;">Imprime directo en la tickera elegida arriba (igual que comandas y facturas): desde la app Android, o en PC con el puente de impresión local corriendo.</div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button type="button" class="btn secondary" id="report-print-btn">📄 Guardar como PDF</button>
+      </div>
+      <div class="hint" style="margin-top:4px;">Abre el diálogo de impresión de Windows: elige "Guardar como PDF" o cualquier otra impresora instalada.</div>
       <div style="display:flex; gap:8px; margin-top:8px;">
-        <button type="button" class="btn secondary" id="report-tickera-btn">📠 Imprimir en tickera</button>
+        <button type="button" class="btn secondary" id="report-tickera-btn">📠 Imprimir en tickera (RawBT)</button>
       </div>
-      <div class="hint" style="margin-top:4px;">Solo celular/tablet con la app RawBT instalada. En PC no hace nada (abre el panel de Compartir de Windows).</div>
+      <div class="hint" style="margin-top:4px;">Alternativa manual solo para celular/tablet con la app RawBT instalada.</div>
       <div style="display:flex; gap:8px; margin-top:10px;">
         <button type="button" class="btn secondary" id="reports-close-btn">Cerrar</button>
       </div>
@@ -1342,8 +1365,8 @@
       <div class="hint">Para un cliente que no va a ocupar mesa: cobra de una vez, sin pasar por cocina.</div>
       <div class="qs-layout">
         <div class="qs-products-col">
-          <div class="cat-grid" id="qs-category-chips"></div>
           <div class="menu-grid qs-menu-grid" id="qs-menu-list"></div>
+          <div class="cat-grid" id="qs-category-chips"></div>
         </div>
         <div class="qs-cart-col">
           <div id="qs-order-lines"><div class="empty-note">Sin ítems todavía.</div></div>
@@ -1399,7 +1422,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, onSnapshot, getDoc, setDoc, updateDoc, deleteDoc,
-  addDoc, writeBatch, serverTimestamp, query, orderBy, where, getDocs, limit, increment, Timestamp
+  addDoc, writeBatch, serverTimestamp, query, orderBy, where, getDocs, limit, increment, Timestamp,
+  runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -1543,35 +1567,86 @@ function callAndroidPrinter(method, args) {
     bridge[method](requestId, ...args);
   });
 }
+// ---------------- Puente de impresión local (PC con el sitio en el navegador) ----------------
+// Un navegador no puede abrir un socket TCP crudo contra una impresora de red (no existe esa
+// API en la Web). print-bridge/server.js es un servidor chiquito que corre en la MISMA PC
+// Windows, escucha solo en 127.0.0.1 y sí puede abrir ese socket. Si está corriendo, esta
+// página le pide "imprimí esto" por fetch a localhost; si no está corriendo (o no existe),
+// el fetch falla rápido (timeout corto) y el llamador sigue con el botón manual de siempre.
+const PRINT_BRIDGE_URL = "http://127.0.0.1:9123";
+let printBridgeOnline = null; // null = sin chequear todavía, true/false = último resultado conocido
+async function checkPrintBridge() {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 1200);
+    const res = await fetch(`${PRINT_BRIDGE_URL}/ping`, { signal: ctrl.signal });
+    clearTimeout(t);
+    printBridgeOnline = res.ok;
+  } catch (e) {
+    printBridgeOnline = false;
+  }
+  return printBridgeOnline;
+}
+async function tryPrintBridge(ip, port, text) {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const res = await fetch(`${PRINT_BRIDGE_URL}/print`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip, port, text, cut: true })
+    });
+    clearTimeout(t);
+    const data = await res.json().catch(() => ({}));
+    printBridgeOnline = true;
+    return !!data.ok;
+  } catch (e) {
+    printBridgeOnline = false;
+    return false;
+  }
+}
 /**
- * Intenta imprimir automático por el puente nativo según cómo esté configurada la
- * impresora (printerDoc.connType: "ip" | "bluetooth" | "usb"). Devuelve true si se mandó
- * a imprimir (sin esperar confirmación física del papel, solo que el envío no falló);
- * false si no aplica (sin puente nativo, o impresora sin connType configurado) o si falló
- * — en ambos casos el que llama debe seguir ofreciendo el botón manual como respaldo.
+ * Intenta imprimir automático según cómo esté configurada la impresora (printerDoc.connType:
+ * "ip" | "bluetooth" | "usb"), por el puente nativo (app Android, window.AndroidPrinter) o,
+ * si eso no existe, por el puente local de PC (print-bridge, solo sirve para "ip"). Devuelve
+ * true si se mandó a imprimir (sin esperar confirmación física del papel, solo que el envío
+ * no falló); false si no aplica o si falló — en ambos casos el que llama debe seguir
+ * ofreciendo el botón manual como respaldo.
  */
 async function tryAutoPrint(printerDoc, text) {
-  if (!window.AndroidPrinter || !printerDoc) return false;
+  if (!printerDoc) return false;
   // Compatibilidad con impresoras ya registradas antes de este cambio: si tienen IP
   // cargada pero no connType (campo nuevo), se asume "ip" — así no hay que reconfigurar
-  // nada para que empiecen a imprimir solas dentro de la app Android.
+  // nada para que empiecen a imprimir solas.
   const connType = printerDoc.connType || (printerDoc.ip ? "ip" : null);
   if (!connType) return false;
-  try {
-    if (connType === "ip" && printerDoc.ip) {
-      await callAndroidPrinter("printNetwork", [printerDoc.ip, Number(printerDoc.port) || 9100, text, true]);
-      return true;
+  if (window.AndroidPrinter) {
+    try {
+      if (connType === "ip" && printerDoc.ip) {
+        await callAndroidPrinter("printNetwork", [printerDoc.ip, Number(printerDoc.port) || 9100, text, true]);
+        return true;
+      }
+      if (connType === "bluetooth" && printerDoc.mac) {
+        await callAndroidPrinter("printBluetooth", [printerDoc.mac, text, true]);
+        return true;
+      }
+      if (connType === "usb") {
+        await callAndroidPrinter("printUsb", [text, true]);
+        return true;
+      }
+    } catch (e) {
+      console.error("Impresión automática (Android) falló, queda el botón manual como respaldo:", e);
     }
-    if (connType === "bluetooth" && printerDoc.mac) {
-      await callAndroidPrinter("printBluetooth", [printerDoc.mac, text, true]);
-      return true;
+    return false;
+  }
+  // Sin puente Android: solo "ip" tiene salida posible en PC, vía print-bridge local.
+  if (connType === "ip" && printerDoc.ip) {
+    const printed = await tryPrintBridge(printerDoc.ip, Number(printerDoc.port) || 9100, text);
+    if (!printed) {
+      console.error("Impresión automática (puente local) falló o el puente no está corriendo; queda el botón manual como respaldo.");
     }
-    if (connType === "usb") {
-      await callAndroidPrinter("printUsb", [text, true]);
-      return true;
-    }
-  } catch (e) {
-    console.error("Impresión automática falló, queda el botón manual como respaldo:", e);
+    return printed;
   }
   return false;
 }
@@ -1585,6 +1660,30 @@ function computeTotals(items) {
   const subtotal = total / (1 + TAX_RATE);
   const tax = total - subtotal;
   return { subtotal, tax, total };
+}
+
+// ---------------- Numeración de documentos (Factura/Cuenta-(parte)/Venta directa) ----------------
+// Antes "Documento" salía como "F-" + 6 caracteres al azar del id del payment en Firestore
+// (ej. "F-KVK4VJ"), que no sirve como numeración correlativa para control administrativo.
+// Ahora es un correlativo real (00000001, 00000002...) compartido por los tres cobros
+// (Caja, Dividir cuenta, Venta directa) y por las dos plataformas (ver recordPayment/
+// recordSplitBillPayment/directSale + invoiceNumber en FirestoreRepository.kt del lado
+// nativo), para que nunca se repita ni salte un número aunque cobren al mismo tiempo desde
+// el navegador y desde la app: counters/invoices se incrementa dentro de una transacción de
+// Firestore (atómica de verdad, no solo increment() + leer después, que si dos cobros caen
+// al mismo tiempo podría hacer que los dos vean "ya incrementado a 8" y usen el mismo número).
+async function nextInvoiceNumber() {
+  const counterRef = doc(db, "counters", "invoices");
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(counterRef);
+    const current = (snap.exists() && Number(snap.data().value)) || 0;
+    const next = current + 1;
+    tx.set(counterRef, { value: next }, { merge: true });
+    return next;
+  });
+}
+function formatInvoiceNo(n) {
+  return String(n).padStart(8, "0");
 }
 
 // ---------------- Tasa BCV (Bs/USD) ----------------
@@ -1655,11 +1754,11 @@ async function fetchBcvRate() {
   }
 }
 const BASE_STATIONS = ["Parrilla", "Fritos", "Bebidas", "Postres"];
-const PAYMENT_METHODS = ["Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Otros"];
+const PAYMENT_METHODS = ["Efectivo", "Dólar efectivo", "Tarjeta débito", "Tarjeta crédito", "Pago móvil", "Transferencia", "Binance (USDT)", "Otros"];
 // Moneda(s) en la que se puede cobrar cada método. "Efectivo" (Bs), "Pago móvil",
-// "Tarjeta débito" y "Transferencia" solo se cobran en bolívares; "Dólar efectivo" es
-// exclusivamente para cobros en dólares físicos; solo la tarjeta de crédito admite elegir
-// entre Bs y US$ según cómo pague el cliente.
+// "Tarjeta débito" y "Transferencia" solo se cobran en bolívares; "Dólar efectivo" y
+// "Binance (USDT)" son exclusivamente para cobros en dólares/USDT; solo la tarjeta de
+// crédito admite elegir entre Bs y US$ según cómo pague el cliente.
 const PAYMENT_METHOD_CURRENCIES = {
   "Efectivo": ["Bs"],
   "Dólar efectivo": ["USD"],
@@ -1667,6 +1766,7 @@ const PAYMENT_METHOD_CURRENCIES = {
   "Tarjeta crédito": ["Bs", "USD"],
   "Pago móvil": ["Bs"],
   "Transferencia": ["Bs"],
+  "Binance (USDT)": ["USD"],
   "Otros": ["Bs", "USD"]
 };
 // Sin tasa BCV no hay forma de convertir Bs a US$, así que todo queda en dólares.
@@ -1674,9 +1774,24 @@ function currenciesForMethod(method) {
   if (!bcvRate) return ["USD"];
   return PAYMENT_METHOD_CURRENCIES[method] || ["Bs", "USD"];
 }
+// "auto": esta línea se recalcula sola con lo que falte por cobrar (ver applyAutoRemaining)
+// en vez de que la cajera tenga que sacar la cuenta a mano — pedido del usuario: "coloco
+// 10.000 Bs en pago móvil de una cuenta de 20.000 Bs y quiero que el resto se calcule solo
+// en la siguiente línea".
 function newSplitLine(method) {
   const m = method || PAYMENT_METHODS[0];
-  return { method: m, currency: currenciesForMethod(m)[0], amount: "" };
+  return { method: m, currency: currenciesForMethod(m)[0], amount: "", auto: false };
+}
+// Recalcula en el momento la línea marcada "auto" (si hay una) para que su monto sea
+// exactamente lo que falte por cobrar del total, convertido a la moneda de esa línea.
+function applyAutoRemaining(lines, total) {
+  const autoIdx = lines.findIndex((l) => l.auto);
+  if (autoIdx < 0) return;
+  const othersUsd = lines.reduce((s, l, i) => (i === autoIdx ? s : s + splitLineUsdEquivalent(l)), 0);
+  const remainingUsd = Math.max(0, total - othersUsd);
+  const line = lines[autoIdx];
+  const remainingInCur = line.currency === "Bs" && bcvRate ? remainingUsd * bcvRate : remainingUsd;
+  line.amount = remainingInCur > 0 ? remainingInCur.toFixed(2) : "";
 }
 // HTML del control de moneda de una línea de pago mixto: si el método solo admite una
 // moneda (ej. Pago móvil → Bs, Dólar efectivo → US$) se muestra fija, sin selector, para
@@ -1687,6 +1802,118 @@ function splitCurrencyControlHtml(line) {
     return bcvRate ? `<span class="split-pay-currency-fixed">${opts[0] === "Bs" ? "Bs" : "US$"}</span>` : "";
   }
   return `<select class="split-pay-currency">${opts.map((c) => `<option value="${c}"${line.currency === c ? " selected" : ""}>${c === "USD" ? "US$" : "Bs"}</option>`).join("")}</select>`;
+}
+// Igual que remember(lines.size) en la app nativa: solo una línea de pago mixto está
+// abierta/editable a la vez — "lines.expandedIdx" (una propiedad puesta directo sobre el
+// array cajaSplitLines/splitBillSplitLines/qsSplitLines, no una variable aparte) la marca a
+// mano al tocar una fila cerrada; si no se tocó ninguna, la última línea (la más reciente)
+// es la que queda abierta por defecto. Como esas listas se REASIGNAN (no solo se mutan) al
+// cambiar de cuenta/cerrar el modal, "expandedIdx" vuelve solo a "sin tocar" en cada reset.
+function isSplitLineOpen(lines, idx) {
+  const expandedIdx = typeof lines.expandedIdx === "number" ? lines.expandedIdx : lines.length - 1;
+  return expandedIdx === idx;
+}
+// HTML de un grupo de línea de pago mixto. Si isOpen es false, es una fila angosta con el
+// resumen ya cargado (método + monto) y "Quitar" — pedido del usuario: al elegir el 2do/3er/
+// 4to método, el anterior debe guardar su monto y cerrarse para ahorrar espacio. Si es true,
+// es la tarjeta completa de siempre: cabecera (número + quitar), botones de método (como los
+// de "Método de pago" en modo un solo método, no un <select>) y la fila de moneda/monto.
+// Compartido por Caja, Dividir cuenta y Venta directa.
+function splitPayGroupHtml(line, idx, isOpen) {
+  const label = `Método ${idx + 1}${line.auto ? " · resto automático" : ""}`;
+  if (!isOpen) {
+    const amt = Number(line.amount) || 0;
+    const amountText = line.currency === "Bs" ? `Bs ${formatBs(amt)}` : money(amt);
+    return `
+      <div class="split-pay-group-collapsed" data-idx="${idx}">
+        <div>
+          <div class="split-pay-group-label">${label}</div>
+          <div class="split-pay-group-summary">${line.method} · ${amountText}</div>
+        </div>
+        <button type="button" class="split-pay-remove" title="Quitar">✕</button>
+      </div>
+    `;
+  }
+  const methodsHtml = PAYMENT_METHODS.map((m) => `
+    <div class="method-chip${m === line.method ? " active" : ""}" data-method="${m}">${m}</div>
+  `).join("");
+  return `
+    <div class="split-pay-group" data-idx="${idx}">
+      <div class="split-pay-group-head">
+        <span class="split-pay-group-label">${label}</span>
+        <button type="button" class="split-pay-remove" title="Quitar">✕</button>
+      </div>
+      <div class="methods-grid split-pay-methods">${methodsHtml}</div>
+      <div class="split-pay-row">
+        ${splitCurrencyControlHtml(line)}
+        <input type="text" inputmode="decimal" class="split-pay-amount" placeholder="0.00" value="${line.amount || ""}" />
+      </div>
+    </div>
+  `;
+}
+// Conecta los eventos de los grupos de pago mixto ya insertados en el DOM. "lines" es el
+// array de líneas (cajaSplitLines/splitBillSplitLines/qsSplitLines); "getTotal" calcula el
+// total vigente (puede cambiar, ej. al desmarcar ítems en Dividir cuenta); "rerender"
+// vuelve a pintar todas las filas; "updateState" refresca el botón Cobrar/el indicador.
+function wireSplitPayGroups(wrap, lines, getTotal, rerender, updateState) {
+  // Filas cerradas: tocarlas (fuera de "Quitar") las abre; "Quitar" funciona igual que en
+  // una fila abierta (y también vuelve a la regla por defecto, ver isSplitLineOpen).
+  wrap.querySelectorAll(".split-pay-group-collapsed").forEach((group) => {
+    const idx = Number(group.dataset.idx);
+    group.addEventListener("click", (ev) => {
+      if (ev.target.closest(".split-pay-remove")) return;
+      lines.expandedIdx = idx;
+      rerender();
+    });
+    group.querySelector(".split-pay-remove").addEventListener("click", () => {
+      lines.splice(idx, 1);
+      lines.expandedIdx = undefined;
+      if (!lines.length) lines.push(newSplitLine());
+      applyAutoRemaining(lines, getTotal());
+      rerender();
+      updateState();
+    });
+  });
+  wrap.querySelectorAll(".split-pay-group").forEach((group) => {
+    const idx = Number(group.dataset.idx);
+    group.querySelectorAll(".method-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const line = lines[idx];
+        line.method = chip.dataset.method;
+        const opts = currenciesForMethod(line.method);
+        if (!opts.includes(line.currency)) line.currency = opts[0];
+        applyAutoRemaining(lines, getTotal());
+        rerender();
+      });
+    });
+    const curSel = group.querySelector(".split-pay-currency");
+    if (curSel) curSel.addEventListener("change", (ev) => {
+      lines[idx].currency = ev.target.value;
+      applyAutoRemaining(lines, getTotal());
+      rerender();
+    });
+    group.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
+      lines[idx].amount = sanitizeAmountStr(ev.target.value);
+      lines[idx].auto = false;
+      applyAutoRemaining(lines, getTotal());
+      // Refleja el monto automático de la otra línea sin reconstruir todo el DOM (para no
+      // perder el foco/cursor del campo que la cajera está escribiendo).
+      const autoIdx = lines.findIndex((l) => l.auto);
+      if (autoIdx >= 0 && autoIdx !== idx) {
+        const autoInput = wrap.querySelector(`.split-pay-group[data-idx="${autoIdx}"] .split-pay-amount`);
+        if (autoInput) autoInput.value = lines[autoIdx].amount;
+      }
+      updateState();
+    });
+    group.querySelector(".split-pay-remove").addEventListener("click", () => {
+      lines.splice(idx, 1);
+      lines.expandedIdx = undefined;
+      if (!lines.length) lines.push(newSplitLine());
+      applyAutoRemaining(lines, getTotal());
+      rerender();
+      updateState();
+    });
+  });
 }
 const STATUS_LABEL = ["Pendiente", "En preparación", "Listo", "Entregado"];
 // Sugerencias de submenú para el admin al crear productos (además de las que ya existan en el menú)
@@ -1755,6 +1982,10 @@ let tickets = [];
 let printers = [];
 let inventory = [];
 let staffList = [];
+// Uid del admin principal (dueño del negocio) — ver config/principalAdmin y las reglas de
+// /staff en firestore.rules. null = todavía nadie lo reclamó (restaurante creado antes de
+// que existiera esta protección); se recarga cada vez que se abre Roles de usuario.
+let principalAdminUid = null;
 let lastPurchaseRows = []; // última página de compras cargada, para poder exportarla a Excel
 let selectedTableId = null;
 let selectedCategory = null;
@@ -1863,6 +2094,10 @@ document.getElementById("setup-run-btn").addEventListener("click", async () => {
     await setDoc(doc(db, "staff", uid), {
       email, name: "Administrador", role: "admin"
     });
+    // Admin principal: este primer admin queda protegido desde el día 1 — no puede perder
+    // el rol de admin ni borrarse (ni él mismo, ni otro admin que se cree después), ver
+    // renderRolesList() y las reglas de /config/principalAdmin y /staff en firestore.rules.
+    await setDoc(doc(db, "config", "principalAdmin"), { uid });
     await setDoc(doc(db, "config", "restaurant"), {
       name, currency: "USD", taxRate: 0.16, paymentMethods: PAYMENT_METHODS_SEED,
       createdAt: serverTimestamp()
@@ -2291,14 +2526,68 @@ async function addTable(zone) {
     return m ? parseInt(m[1], 10) : 0;
   });
   const nextNum = (nums.length ? Math.max(...nums) : 0) + 1;
-  const x = Math.round(10 + Math.random() * 78);
-  const y = Math.round(14 + Math.random() * 70);
+  // Una posición puramente al azar podía caer pegada a una mesa ya existente —y esa sola
+  // pareja hacía que computeTableCellSize() achicara justo esa mesa nueva, aunque el resto
+  // del salón estuviera bien separado (se veía "una mesa chiquita entre las demás grandes").
+  // Probamos varias posiciones al azar y usamos la que quede más lejos de su vecina más
+  // cercana, en vez de quedarnos con la primera tirada.
+  const zoneTables = tables.filter((t) => (t.zone || "Comedor") === (zone || "Comedor"));
+  const canvas = document.getElementById("floor-canvas");
+  const w = (canvas && canvas.clientWidth) || 320;
+  const h = (canvas && canvas.clientHeight) || 320;
+  let bestPos = null;
+  let bestDist = -1;
+  for (let i = 0; i < 30; i++) {
+    const cx = Math.round(10 + Math.random() * 78);
+    const cy = Math.round(14 + Math.random() * 70);
+    let nearest = Infinity;
+    zoneTables.forEach((t) => {
+      const [tx, ty] = tablePos(t);
+      const dx = ((cx - tx) / 100) * w;
+      const dy = ((cy - ty) / 100) * h;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < nearest) nearest = dist;
+    });
+    if (nearest > bestDist) { bestDist = nearest; bestPos = [cx, cy]; }
+  }
+  const [x, y] = bestPos || [Math.round(10 + Math.random() * 78), Math.round(14 + Math.random() * 70)];
   try {
     await addDoc(collection(db, "tables"), { label: "Mesa " + nextNum, status: "libre", zone: zone || "Comedor", x, y });
   } catch (e) {
     alert("No se pudo crear la mesa: " + (e.message || e.code));
   }
 }
+
+// Admin: "📐 Ordenar mesas" — reparte TODAS las mesas de la zona actual en una cuadrícula
+// pareja (mismas filas/columnas que usa computeIdealTableSize, para que coincida con el
+// tamaño que van a tener al dibujarse) y guarda esas posiciones nuevas. Es la forma rápida
+// de dejar el salón parejo después de agregar varias mesas sueltas de una — el admin puede
+// seguir arrastrando después con "Editar plano" para acomodarlas a su gusto.
+async function autoArrangeTables(zone) {
+  const zoneTables = tables.filter((t) => (t.zone || "Comedor") === zone);
+  if (!zoneTables.length) return;
+  if (!confirm(`Esto va a reacomodar las ${zoneTables.length} mesas de "${zone}" en una cuadrícula pareja, perdiendo el orden actual del plano. ¿Continuar?`)) return;
+  const canvas = document.getElementById("floor-canvas");
+  const w = (canvas && canvas.clientWidth) || 320;
+  const h = (canvas && canvas.clientHeight) || 320;
+  const n = zoneTables.length;
+  const cols = Math.max(1, Math.ceil(Math.sqrt((n * w) / h)));
+  const rows = Math.max(1, Math.ceil(n / cols));
+  const batch = writeBatch(db);
+  zoneTables.forEach((t, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = Math.round(((col + 0.5) / cols) * 100);
+    const y = Math.round(((row + 0.5) / rows) * 100);
+    batch.update(doc(db, "tables", t.id), { x, y });
+  });
+  try {
+    await batch.commit();
+  } catch (e) {
+    alert("No se pudo acomodar el plano: " + (e.message || e.code));
+  }
+}
+document.getElementById("auto-arrange-btn").addEventListener("click", () => autoArrangeTables(selectedZone));
 async function deleteTable(t) {
   if (!confirm(`¿Eliminar ${t.label}? Esta acción no se puede deshacer.`)) return;
   try {
@@ -2620,10 +2909,8 @@ function startTableDrag(cell, t, ev) {
 // El plano de mesas no tiene un tamaño fijo de cuadro: se calcula según el espacio
 // disponible del cajón (que nunca se achica) y cuántas mesas hay en la zona que se está
 // viendo. Con pocas mesas, cada cuadro crece para aprovechar el espacio; con muchas, se
-// achica lo necesario para que todas quepan. Pero las mesas están en posiciones fijas (%),
-// no en una cuadrícula ordenada: si dos quedaron cerca una de otra (como las movió el
-// admin), el tamaño no puede superar esa distancia real o se encimarían.
-function computeTableCellSize(canvas, zoneTables) {
+// achica lo necesario para que todas quepan.
+function computeIdealTableSize(canvas, zoneTables) {
   const n = Math.max(1, zoneTables.length || 1);
   const w = canvas.clientWidth || 320;
   const h = canvas.clientHeight || 320;
@@ -2631,22 +2918,30 @@ function computeTableCellSize(canvas, zoneTables) {
   // cuántas mesas hay (punto de partida: más grande si hay pocas mesas).
   const cols = Math.max(1, Math.ceil(Math.sqrt((n * w) / h)));
   const rows = Math.max(1, Math.ceil(n / cols));
-  let size = Math.min(w / cols, h / rows) * 0.8;
-
-  // Tope real: la menor distancia (en píxeles, según el tamaño actual del cajón) entre
-  // cualquier par de mesas de esta zona. El tamaño nunca puede superar eso.
-  let minDist = Infinity;
-  for (let i = 0; i < zoneTables.length; i++) {
-    const [x1, y1] = tablePos(zoneTables[i]);
-    for (let j = i + 1; j < zoneTables.length; j++) {
-      const [x2, y2] = tablePos(zoneTables[j]);
-      const dx = ((x1 - x2) / 100) * w;
-      const dy = ((y1 - y2) / 100) * h;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < minDist) minDist = dist;
-    }
-  }
-  if (minDist < Infinity) size = Math.min(size, minDist * 0.92);
+  return Math.min(w / cols, h / rows) * 0.8;
+}
+// Las mesas están en posiciones fijas (%), no en una cuadrícula ordenada: si una mesa
+// quedó cerca de otra (recién creada con una posición al azar que cayó encima de otra, o
+// movida a propósito para fusionarlas), el tamaño de ESA mesa no puede superar la
+// distancia real hasta su vecina más cercana o se encimarían. Importante: el tope se
+// calcula mesa por mesa, no una sola vez para toda la zona — si no, una sola pareja que
+// quedó cerca (aunque sea apenas 1 de 12 mesas) achicaba las 12, incluso las que estaban
+// bien separadas del resto.
+function computeTableCellSize(canvas, zoneTables, table, idealSize) {
+  const w = canvas.clientWidth || 320;
+  const h = canvas.clientHeight || 320;
+  const [x1, y1] = tablePos(table);
+  let nearestDist = Infinity;
+  zoneTables.forEach((other) => {
+    if (other === table) return;
+    const [x2, y2] = tablePos(other);
+    const dx = ((x1 - x2) / 100) * w;
+    const dy = ((y1 - y2) / 100) * h;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < nearestDist) nearestDist = dist;
+  });
+  let size = idealSize;
+  if (nearestDist < Infinity) size = Math.min(size, nearestDist * 0.92);
 
   return Math.round(Math.max(56, Math.min(190, size)));
 }
@@ -2657,6 +2952,7 @@ function renderMesas() {
   const isAdminNow = !!(currentStaff && currentStaff.role === "admin");
   document.getElementById("floor-edit-toggle").style.display = isAdminNow ? "inline-flex" : "none";
   document.getElementById("add-table-btn").style.display = isAdminNow ? "inline-flex" : "none";
+  document.getElementById("auto-arrange-btn").style.display = isAdminNow ? "inline-flex" : "none";
 
   const zoneTabsEl = document.getElementById("zone-tabs");
   zoneTabsEl.innerHTML = "";
@@ -2671,11 +2967,12 @@ function renderMesas() {
   });
 
   const zoneTables = tables.filter((t) => (t.zone || "Comedor") === selectedZone);
-  const cellSize = computeTableCellSize(canvas, zoneTables);
-  const lblSize = Math.round(Math.max(10.5, Math.min(18, cellSize * 0.145)));
-  const stSize = Math.round(Math.max(9, Math.min(13, cellSize * 0.11)));
+  const idealTableSize = computeIdealTableSize(canvas, zoneTables);
   zoneTables.forEach((t) => {
     const [px, py] = tablePos(t);
+    const cellSize = computeTableCellSize(canvas, zoneTables, t, idealTableSize);
+    const lblSize = Math.round(Math.max(10.5, Math.min(18, cellSize * 0.145)));
+    const stSize = Math.round(Math.max(9, Math.min(13, cellSize * 0.11)));
     const cell = document.createElement("div");
     cell.className = "table-cell " + tableColorClass(t) + (t.id === selectedTableId ? " selected" : "");
     cell.style.left = px + "%";
@@ -2953,7 +3250,7 @@ function buildComandaText(tableLabel, items) {
   const timeStr = new Date().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
   let text = `*COMANDA COCINA*\n${tableLabel} — ${timeStr}\n\n`;
   text += items.map((it) => {
-    let row = `${it.qty}x ${it.name} [${it.station}]`;
+    let row = `${it.qty}x ${it.name}`;
     if (it.note) row += `\n   (${it.note})`;
     return row;
   }).join("\n");
@@ -2967,7 +3264,6 @@ function buildComandaPrintHtml(tableLabel, items, groupName) {
   const itemsHtml = items.map((it) => `
     <div style="padding:6px 0; border-bottom:1px dashed var(--border);">
       <div style="font-weight:700; font-size:14px;">${it.qty}× ${it.name}</div>
-      <div style="font-size:11px; color:var(--muted);">${it.station}</div>
       ${it.note ? `<div style="font-size:11px; font-style:italic; margin-top:2px;">(${it.note})</div>` : ""}
     </div>
   `).join("");
@@ -3394,7 +3690,8 @@ function renderPrintersManageList() {
         <button type="button" class="cat-manage-icon-btn pr-save-ip" title="Guardar IP">💾</button>
       </div>
       ${p.type === "comanda" ? `<div class="methods-grid pr-scope-chips" style="margin:8px 0 0;">${scopeChipsHtml(p.stations)}</div>` : ""}
-      <div class="hint" style="margin:8px 0 2px;">Impresión automática (app Android):</div>
+      <div class="hint" style="margin:8px 0 2px;">Impresión automática (app Android, o PC con el puente local — ver print-bridge/README.md):</div>
+      ${(!window.AndroidPrinter && (p.connType || p.ip)) ? `<div class="pr-bridge-status hint" style="margin:0 0 6px;">Puente local (PC): verificando…</div>` : ""}
       <div class="methods-grid pr-conn-chips" style="margin-bottom:4px;">
         <div class="method-chip${!p.connType ? " active" : ""}" data-conn="">Ninguna</div>
         <div class="method-chip${p.connType === "ip" ? " active" : ""}" data-conn="ip">🌐 Red/IP</div>
@@ -3458,6 +3755,18 @@ function renderPrintersManageList() {
     });
     listEl.appendChild(row);
   });
+  // El puente local solo tiene sentido en PC (navegador); en la app Android no se muestra
+  // (ver más arriba, condición !window.AndroidPrinter al armar el HTML de cada fila).
+  if (!window.AndroidPrinter && listEl.querySelector(".pr-bridge-status")) {
+    checkPrintBridge().then((online) => {
+      listEl.querySelectorAll(".pr-bridge-status").forEach((el) => {
+        el.textContent = online
+          ? "🟢 Puente local (PC) activo — imprime directo al tocar \"Hacer pedido\"."
+          : "🔴 Puente local (PC) no detectado — abrí print-bridge/start-bridge.bat en esta PC (ver print-bridge/README.md). Mientras tanto, usá el botón manual.";
+        el.style.color = online ? "var(--ok)" : "var(--warn, #c77)";
+      });
+    });
+  }
 }
 
 let prNewType = "comanda";
@@ -3556,6 +3865,12 @@ function renderRolesList() {
     // El propio admin que está dentro no puede quitarse su acceso ni cambiarse el rol
     // desde aquí, para no quedar bloqueado afuera por accidente.
     const isSelf = !!(currentStaff && s.id === currentStaff.uid);
+    // El admin PRINCIPAL (dueño del negocio) nunca puede perder el rol de admin ni
+    // borrarse — ni él mismo, ni ningún otro admin — ver config/principalAdmin y las
+    // reglas de /staff en firestore.rules (esto además lo hace cumplir del lado del
+    // servidor, no solo acá).
+    const isPrincipal = !!(principalAdminUid && s.id === principalAdminUid);
+    const locked = isSelf || isPrincipal;
     const row = document.createElement("div");
     row.className = "cat-manage-row";
     row.style.flexDirection = "column";
@@ -3565,11 +3880,16 @@ function renderRolesList() {
         <input type="text" class="role-name" value="${s.name || ""}" placeholder="Nombre"
           style="flex:1 1 110px; min-width:90px; padding:7px 8px; border-radius:8px; border:1.5px solid var(--border); background:var(--surface2); color:var(--light); font-size:13px;" />
         <button type="button" class="cat-manage-icon-btn role-save-name" title="Guardar nombre">💾</button>
-        <select class="role-select" style="flex:1 1 150px;" ${isSelf ? "disabled" : ""}>${roleOptionsHtml(s.role)}</select>
+        <select class="role-select" style="flex:1 1 150px;" ${locked ? "disabled" : ""}>${roleOptionsHtml(s.role)}</select>
         <button type="button" class="cat-manage-icon-btn danger role-delete-btn" title="Quitar acceso"
-          ${isSelf ? 'disabled style="opacity:.35; cursor:not-allowed;"' : ""}>🗑️</button>
+          ${locked ? 'disabled style="opacity:.35; cursor:not-allowed;"' : ""}>🗑️</button>
       </div>
-      <div style="font-size:11px; color:var(--muted); margin-top:4px;">${s.email || ""}${isSelf ? " · (tú)" : ""}</div>
+      <div style="font-size:11px; color:var(--muted); margin-top:4px;">${s.email || ""}${isSelf ? " · (tú)" : ""}${isPrincipal ? " · 👑 Admin principal (protegido)" : ""}</div>
+      ${(!principalAdminUid && isSelf && s.role === "admin") ? `
+        <button type="button" class="btn secondary role-claim-principal-btn" style="width:auto; margin-top:6px; padding:5px 10px; font-size:11px;">
+          👑 Marcarme como admin principal
+        </button>
+      ` : ""}
     `;
     const nameInput = row.querySelector(".role-name");
     nameInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") row.querySelector(".role-save-name").click(); });
@@ -3579,7 +3899,7 @@ function renderRolesList() {
       try { await updateDoc(doc(db, "staff", s.id), { name: newName }); }
       catch (e) { showRolesError(e); }
     });
-    if (!isSelf) {
+    if (!locked) {
       row.querySelector(".role-select").addEventListener("change", async (ev) => {
         try { await updateDoc(doc(db, "staff", s.id), { role: ev.target.value }); }
         catch (e) { showRolesError(e); }
@@ -3590,6 +3910,14 @@ function renderRolesList() {
         catch (e) { showRolesError(e); }
       });
     }
+    row.querySelector(".role-claim-principal-btn")?.addEventListener("click", async () => {
+      if (!confirm("¿Marcarte como admin principal? Desde ahora tu cuenta ya no podrá perder el rol de admin ni ser borrada por nadie, ni siquiera por vos mismo, desde esta pantalla. Esto no se puede deshacer desde la app.")) return;
+      try {
+        await setDoc(doc(db, "config", "principalAdmin"), { uid: s.id });
+        principalAdminUid = s.id;
+        renderRolesList();
+      } catch (e) { showRolesError(e); }
+    });
     listEl.appendChild(row);
   });
 }
@@ -3608,13 +3936,17 @@ async function createStaffAuthUser(email, password) {
     try { await deleteApp(secondaryApp); } catch (e) { /* no-op */ }
   }
 }
-document.getElementById("roles-manage-btn").addEventListener("click", () => {
+document.getElementById("roles-manage-btn").addEventListener("click", async () => {
   document.getElementById("roles-error").style.display = "none";
   document.getElementById("roles-ok").style.display = "none";
   document.getElementById("role-new-name").value = "";
   document.getElementById("role-new-email").value = "";
   document.getElementById("role-new-password").value = "";
   document.getElementById("role-new-role").value = "mesero";
+  try {
+    const snap = await getDoc(doc(db, "config", "principalAdmin"));
+    principalAdminUid = snap.exists() ? snap.data().uid : null;
+  } catch (e) { principalAdminUid = null; }
   renderRolesList();
   document.getElementById("roles-overlay").style.display = "flex";
 });
@@ -3976,6 +4308,24 @@ document.getElementById("reports-overlay").addEventListener("click", (ev) => {
 });
 document.getElementById("report-print-btn").addEventListener("click", () => {
   window.print();
+});
+// Igual que tryAutoPrint() en Comanda/Factura: manda el reporte directo a la tickera
+// elegida arriba (red/Bluetooth/USB) sin pasar por ningún diálogo ni panel de Compartir —
+// solo funciona desde la app Android o, en PC, con el puente de impresión local corriendo
+// (y solo para impresoras "ip" en ese caso). Si falla o no aplica, deja los otros dos
+// botones (Guardar como PDF / Imprimir en tickera) como respaldo manual, igual que ya
+// pasa con Comanda/Factura.
+document.getElementById("report-direct-print-btn").addEventListener("click", async () => {
+  if (!lastReportText) return;
+  const note = document.getElementById("report-print-note");
+  note.style.display = "none";
+  const printerDoc = printers.find((p) => p.name === selectedReportPrinter) || null;
+  const printed = await tryAutoPrint(printerDoc, lastReportText);
+  note.style.color = printed ? "var(--ok)" : "var(--crit)";
+  note.textContent = printed
+    ? "✅ Reporte enviado a imprimir."
+    : "⚠️ No se pudo imprimir directo (revisa la tickera configurada en 🖨️ Impresoras). Usa \"Guardar como PDF\" o \"Imprimir en tickera\" como respaldo.";
+  note.style.display = "block";
 });
 document.getElementById("report-tickera-btn").addEventListener("click", () => {
   if (!lastReportText) return;
@@ -4756,7 +5106,14 @@ function renderCajaDetalle() {
   if (cajaSplitMode) {
     renderCajaSplitRows();
     document.getElementById("caja-split-add-btn").addEventListener("click", () => {
-      cajaSplitLines.push(newSplitLine());
+      // La línea nueva nace marcada "auto": se prellena de una con lo que falte por
+      // cobrar, y las demás líneas dejan de ser "auto" (si había una) para no pisarse.
+      cajaSplitLines.forEach((l) => { l.auto = false; });
+      const line = newSplitLine();
+      line.auto = true;
+      cajaSplitLines.push(line);
+      cajaSplitLines.expandedIdx = undefined;
+      applyAutoRemaining(cajaSplitLines, cajaCurrentTotal());
       renderCajaSplitRows();
     });
   }
@@ -4775,11 +5132,13 @@ function renderCajaDetalle() {
     } else {
       paymentData.method = cajaMethod;
     }
-    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
+    const invoiceNumber = await nextInvoiceNumber();
+    paymentData.invoiceNumber = invoiceNumber;
+    await addDoc(collection(db, "payments"), paymentData);
     await setDoc(doc(db, "orders", tableId), { tableId, items: [], status: "cerrado" });
     await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
     lastInvoice = {
-      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      invoiceNo: formatInvoiceNo(invoiceNumber),
       tableLabel, items, subtotal, tax, total, method: paymentData.method, bcvRate, paidAt,
       splitPayments: paymentData.splitPayments || null,
       cashier: (currentStaff && (currentStaff.name || currentStaff.email)) || "-"
@@ -4866,7 +5225,12 @@ function renderSplitBillModal() {
   if (splitBillSplitMode) {
     renderSplitBillSplitRows();
     document.getElementById("split-bill-split-add-btn").addEventListener("click", () => {
-      splitBillSplitLines.push(newSplitLine());
+      splitBillSplitLines.forEach((l) => { l.auto = false; });
+      const line = newSplitLine();
+      line.auto = true;
+      splitBillSplitLines.push(line);
+      splitBillSplitLines.expandedIdx = undefined;
+      applyAutoRemaining(splitBillSplitLines, splitBillSelectedTotal().total);
       renderSplitBillSplitRows();
     });
   }
@@ -4875,39 +5239,12 @@ function renderSplitBillModal() {
 }
 function renderSplitBillSplitRows() {
   const wrap = document.getElementById("split-bill-split-rows");
-  wrap.innerHTML = splitBillSplitLines.map((line, idx) => `
-    <div class="split-pay-row" data-idx="${idx}">
-      <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
-      ${splitCurrencyControlHtml(line)}
-      <input type="text" inputmode="decimal" class="split-pay-amount" placeholder="0.00" value="${line.amount || ""}" />
-      <button type="button" class="split-pay-remove" title="Quitar">✕</button>
-    </div>
-  `).join("");
-  wrap.querySelectorAll(".split-pay-row").forEach((row) => {
-    const idx = Number(row.dataset.idx);
-    row.querySelector(".split-pay-method").addEventListener("change", (ev) => {
-      const line = splitBillSplitLines[idx];
-      line.method = ev.target.value;
-      const opts = currenciesForMethod(line.method);
-      if (!opts.includes(line.currency)) line.currency = opts[0];
-      renderSplitBillSplitRows();
-    });
-    const curSel = row.querySelector(".split-pay-currency");
-    if (curSel) curSel.addEventListener("change", (ev) => {
-      splitBillSplitLines[idx].currency = ev.target.value;
-      updateSplitBillCobrarState();
-    });
-    row.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
-      splitBillSplitLines[idx].amount = sanitizeAmountStr(ev.target.value);
-      updateSplitBillCobrarState();
-    });
-    row.querySelector(".split-pay-remove").addEventListener("click", () => {
-      splitBillSplitLines.splice(idx, 1);
-      if (!splitBillSplitLines.length) splitBillSplitLines.push(newSplitLine());
-      renderSplitBillSplitRows();
-      updateSplitBillCobrarState();
-    });
-  });
+  wrap.innerHTML = splitBillSplitLines.map((line, idx) => splitPayGroupHtml(line, idx, isSplitLineOpen(splitBillSplitLines, idx))).join("");
+  wireSplitPayGroups(
+    wrap, splitBillSplitLines,
+    () => splitBillSelectedTotal().total,
+    renderSplitBillSplitRows, updateSplitBillCobrarState
+  );
   updateSplitBillCobrarState();
 }
 function updateSplitBillCobrarState() {
@@ -4957,7 +5294,9 @@ async function confirmSplitBillPayment() {
     paymentData.method = splitBillMethod;
   }
   try {
-    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
+    const invoiceNumber = await nextInvoiceNumber();
+    paymentData.invoiceNumber = invoiceNumber;
+    await addDoc(collection(db, "payments"), paymentData);
     // Solo quitamos de la cuenta los ítems que se acaban de cobrar; el resto de la mesa
     // sigue pendiente para la próxima persona (o para un cobro normal al final).
     const selectedIds = new Set(selItems.map((l) => l.lineId));
@@ -4970,7 +5309,7 @@ async function confirmSplitBillPayment() {
       await updateDoc(doc(db, "tables", tableId), { status: "libre", openedAt: null });
     }
     const invoice = {
-      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      invoiceNo: formatInvoiceNo(invoiceNumber),
       tableLabel: `${tableLabel} (parte)`, items: selItems, subtotal, tax, total,
       method: paymentData.method, bcvRate, paidAt: new Date(),
       splitPayments: paymentData.splitPayments || null,
@@ -4996,39 +5335,8 @@ document.getElementById("split-bill-overlay").addEventListener("click", (ev) => 
 
 function renderCajaSplitRows() {
   const wrap = document.getElementById("caja-split-rows");
-  wrap.innerHTML = cajaSplitLines.map((line, idx) => `
-    <div class="split-pay-row" data-idx="${idx}">
-      <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
-      ${splitCurrencyControlHtml(line)}
-      <input type="text" inputmode="decimal" class="split-pay-amount" placeholder="0.00" value="${line.amount || ""}" />
-      <button type="button" class="split-pay-remove" title="Quitar">✕</button>
-    </div>
-  `).join("");
-  wrap.querySelectorAll(".split-pay-row").forEach((row) => {
-    const idx = Number(row.dataset.idx);
-    row.querySelector(".split-pay-method").addEventListener("change", (ev) => {
-      const line = cajaSplitLines[idx];
-      line.method = ev.target.value;
-      const opts = currenciesForMethod(line.method);
-      if (!opts.includes(line.currency)) line.currency = opts[0];
-      renderCajaSplitRows();
-    });
-    const curSel = row.querySelector(".split-pay-currency");
-    if (curSel) curSel.addEventListener("change", (ev) => {
-      cajaSplitLines[idx].currency = ev.target.value;
-      updateCajaCobrarState();
-    });
-    row.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
-      cajaSplitLines[idx].amount = sanitizeAmountStr(ev.target.value);
-      updateCajaCobrarState();
-    });
-    row.querySelector(".split-pay-remove").addEventListener("click", () => {
-      cajaSplitLines.splice(idx, 1);
-      if (!cajaSplitLines.length) cajaSplitLines.push(newSplitLine());
-      renderCajaSplitRows();
-      updateCajaCobrarState();
-    });
-  });
+  wrap.innerHTML = cajaSplitLines.map((line, idx) => splitPayGroupHtml(line, idx, isSplitLineOpen(cajaSplitLines, idx))).join("");
+  wireSplitPayGroups(wrap, cajaSplitLines, cajaCurrentTotal, renderCajaSplitRows, updateCajaCobrarState);
   updateCajaCobrarState();
 }
 function updateCajaCobrarState() {
@@ -5175,39 +5483,12 @@ function renderQuickSale() {
 }
 function renderQuickSaleSplitRows() {
   const wrap = document.getElementById("qs-split-rows");
-  wrap.innerHTML = qsSplitLines.map((line, idx) => `
-    <div class="split-pay-row" data-idx="${idx}">
-      <select class="split-pay-method">${PAYMENT_METHODS.map((m) => `<option value="${m}"${m === line.method ? " selected" : ""}>${m}</option>`).join("")}</select>
-      ${splitCurrencyControlHtml(line)}
-      <input type="text" inputmode="decimal" class="split-pay-amount" placeholder="0.00" value="${line.amount || ""}" />
-      <button type="button" class="split-pay-remove" title="Quitar">✕</button>
-    </div>
-  `).join("");
-  wrap.querySelectorAll(".split-pay-row").forEach((row) => {
-    const idx = Number(row.dataset.idx);
-    row.querySelector(".split-pay-method").addEventListener("change", (ev) => {
-      const line = qsSplitLines[idx];
-      line.method = ev.target.value;
-      const opts = currenciesForMethod(line.method);
-      if (!opts.includes(line.currency)) line.currency = opts[0];
-      renderQuickSaleSplitRows();
-    });
-    const curSel = row.querySelector(".split-pay-currency");
-    if (curSel) curSel.addEventListener("change", (ev) => {
-      qsSplitLines[idx].currency = ev.target.value;
-      updateQuickSaleCobrarState();
-    });
-    row.querySelector(".split-pay-amount").addEventListener("input", (ev) => {
-      qsSplitLines[idx].amount = sanitizeAmountStr(ev.target.value);
-      updateQuickSaleCobrarState();
-    });
-    row.querySelector(".split-pay-remove").addEventListener("click", () => {
-      qsSplitLines.splice(idx, 1);
-      if (!qsSplitLines.length) qsSplitLines.push(newSplitLine());
-      renderQuickSaleSplitRows();
-      updateQuickSaleCobrarState();
-    });
-  });
+  wrap.innerHTML = qsSplitLines.map((line, idx) => splitPayGroupHtml(line, idx, isSplitLineOpen(qsSplitLines, idx))).join("");
+  wireSplitPayGroups(
+    wrap, qsSplitLines,
+    () => computeTotals(quickSaleItems).total,
+    renderQuickSaleSplitRows, updateQuickSaleCobrarState
+  );
   updateQuickSaleCobrarState();
 }
 function updateQuickSaleCobrarState() {
@@ -5238,7 +5519,12 @@ document.getElementById("qs-split-toggle-btn").addEventListener("click", () => {
   renderQuickSale();
 });
 document.getElementById("qs-split-add-btn").addEventListener("click", () => {
-  qsSplitLines.push(newSplitLine());
+  qsSplitLines.forEach((l) => { l.auto = false; });
+  const line = newSplitLine();
+  line.auto = true;
+  qsSplitLines.push(line);
+  qsSplitLines.expandedIdx = undefined;
+  applyAutoRemaining(qsSplitLines, computeTotals(quickSaleItems).total);
   renderQuickSaleSplitRows();
 });
 document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
@@ -5259,7 +5545,9 @@ document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
     paymentData.method = quickSaleMethod;
   }
   try {
-    const paymentRef = await addDoc(collection(db, "payments"), paymentData);
+    const invoiceNumber = await nextInvoiceNumber();
+    paymentData.invoiceNumber = invoiceNumber;
+    await addDoc(collection(db, "payments"), paymentData);
     // La Venta directa no pasa por cocina, así que el descuento de inventario por receta
     // se hace aquí mismo, al cobrar (es el único momento en que se "consume" lo vendido).
     const menuByName = Object.fromEntries(menu.map((m) => [m.name, m]));
@@ -5270,7 +5558,7 @@ document.getElementById("qs-cobrar-btn").addEventListener("click", async () => {
       await invBatch.commit();
     }
     lastInvoice = {
-      invoiceNo: "F-" + paymentRef.id.slice(-6).toUpperCase(),
+      invoiceNo: formatInvoiceNo(invoiceNumber),
       tableLabel: "Venta directa", items: quickSaleItems, subtotal, tax, total, method: paymentData.method, bcvRate,
       paidAt: new Date(),
       splitPayments: paymentData.splitPayments || null,
@@ -5425,6 +5713,28 @@ window.addEventListener("resize", () => {
     if (canvas && canvas.clientWidth) renderMesas();
   }, 200);
 });
+
+// El evento "resize" de arriba no alcanza en todos los casos: en el WebView de escritorio
+// (RestPOS.exe) la ventana suele abrir ya en su tamaño final y ese evento nunca se dispara,
+// así que si el primer renderMesas() ocurrió antes de que el WebView terminara de acomodar
+// el layout (clientWidth/clientHeight en 0 en ese instante), computeTableCellSize() caía al
+// tamaño de respaldo (320x320) y las mesas quedaban chiquitas para siempre — bien
+// posicionadas (eso es % del cajón real) pero con un tamaño calculado sobre un cajón que en
+// realidad nunca existió. Un ResizeObserver sobre el propio cajón detecta el tamaño real en
+// cuanto el layout se acomoda (incluida esa primera vez) y no solo cuando la ventana cambia.
+if (typeof ResizeObserver !== "undefined") {
+  const floorCanvasEl = document.getElementById("floor-canvas");
+  if (floorCanvasEl) {
+    let mesasRoTimer = null;
+    const mesasRo = new ResizeObserver(() => {
+      clearTimeout(mesasRoTimer);
+      mesasRoTimer = setTimeout(() => {
+        if (floorCanvasEl.clientWidth) renderMesas();
+      }, 120);
+    });
+    mesasRo.observe(floorCanvasEl);
+  }
+}
 
 // Registrar el service worker: necesario para que el navegador permita
 // "Instalar app" y abra sin barra de direcciones, a pantalla completa.
