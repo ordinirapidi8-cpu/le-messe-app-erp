@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.InventoryItem
 import com.ordinirapidi.pos.data.Printer
+import com.ordinirapidi.pos.data.RestaurantTable
 import com.ordinirapidi.pos.data.StaffMember
 import com.ordinirapidi.pos.print.buildReportPdf
 import com.ordinirapidi.pos.print.tryAutoPrintReporte
@@ -720,6 +721,7 @@ private fun PinScreen(vm: ConfigViewModel, onBack: () -> Unit) {
 private fun VentasScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     var range by remember { mutableStateOf("Hoy") }
     val payments by vm.rangePayments.collectAsState()
+    val tables by vm.tables.collectAsState()
 
     androidx.compose.runtime.LaunchedEffect(range) {
         val (from, to) = when (range) {
@@ -745,12 +747,72 @@ private fun VentasScreen(vm: ConfigViewModel, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        SalesSummaryBody(payments)
+        SalesSummaryBody(payments, tables)
+    }
+}
+
+// Las 4 categorías fijas que distingue el Corte Z — igual que SALE_CHANNELS en la web: las 2
+// zonas de mesa más los 2 canales sin mesa (Delivery y Venta Directa). El orden acá es el
+// orden en que salen en el reporte.
+private val SALE_CHANNELS = listOf("Comedor", "Patio", "Delivery", "Venta Directa")
+
+// Igual que tableZone(tableId) en la web: la zona ACTUAL de la mesa (no la que tenía cuando
+// se cobró), o "Comedor" si la mesa ya no existe.
+private fun tableZone(tableId: String, tables: List<RestaurantTable>): String =
+    tables.find { it.id == tableId }?.zone ?: "Comedor"
+
+// Igual que paymentChannel(r) en la web: si el pago ya tiene channel, se usa ese (Caja,
+// Dividir cuenta, Venta Directa y Delivery ya lo guardan desde que existe este campo); si no
+// (pago de antes de agregarlo), se infiere igual que entonces — sin mesa era siempre Venta
+// Directa (Delivery no existía todavía), y con mesa, la zona actual de esa mesa.
+private fun paymentChannel(r: com.ordinirapidi.pos.data.Payment, tables: List<RestaurantTable>): String {
+    if (!r.channel.isNullOrBlank()) return r.channel
+    if (r.tableId.isEmpty()) return "Venta Directa"
+    return tableZone(r.tableId, tables)
+}
+
+// Igual que paymentMethodBreakdown(rows) en la web: si el pago se cobró con Pago mixto,
+// reparte su monto entre cada método que lo compuso (por su equivalente en USD); si no, todo
+// el monto cae en su único método. Usado SOLO por la nueva sección "Ventas por canal" — el
+// "Por método de pago" de arriba (byMethod en SalesSummaryBody/buildCorteZText) sigue
+// agrupando por el string combinado tal cual, sin tocarlo, para no cambiarle el total a nadie
+// que ya confíe en ese reporte.
+private fun paymentMethodBreakdown(rows: List<com.ordinirapidi.pos.data.Payment>): Map<String, Double> {
+    val out = mutableMapOf<String, Double>()
+    rows.forEach { r ->
+        val splits = r.splitPayments
+        if (!splits.isNullOrEmpty()) {
+            splits.forEach { s -> out[s.method] = (out[s.method] ?: 0.0) + s.usdEquivalent }
+        } else {
+            out[r.method] = (out[r.method] ?: 0.0) + r.amount
+        }
+    }
+    return out
+}
+
+private data class ChannelSummary(val count: Int, val total: Double, val byMethod: Map<String, Double>)
+
+// Igual que salesByChannel(rows) en la web: para cada uno de los 4 canales, cuántas ventas,
+// el total y el desglose por método de pago (con la descomposición de paymentMethodBreakdown
+// de arriba) — lo que pidió el usuario para el Corte Z.
+private fun salesByChannel(rows: List<com.ordinirapidi.pos.data.Payment>, tables: List<RestaurantTable>): Map<String, ChannelSummary> {
+    val byChannel = mutableMapOf<String, MutableList<com.ordinirapidi.pos.data.Payment>>()
+    SALE_CHANNELS.forEach { byChannel[it] = mutableListOf() }
+    rows.forEach { r ->
+        val ch = paymentChannel(r, tables)
+        byChannel.getOrPut(ch) { mutableListOf() }.add(r)
+    }
+    return byChannel.mapValues { (_, list) ->
+        ChannelSummary(
+            count = list.size,
+            total = list.sumOf { it.amount },
+            byMethod = paymentMethodBreakdown(list)
+        )
     }
 }
 
 @Composable
-private fun SalesSummaryBody(payments: List<com.ordinirapidi.pos.data.Payment>) {
+private fun SalesSummaryBody(payments: List<com.ordinirapidi.pos.data.Payment>, tables: List<RestaurantTable> = emptyList()) {
     val subtotal = payments.sumOf { it.subtotal }
     val tax = payments.sumOf { it.tax }
     val total = payments.sumOf { it.amount }
@@ -782,6 +844,32 @@ private fun SalesSummaryBody(payments: List<com.ordinirapidi.pos.data.Payment>) 
                 Text(m, color = Light); Text(money(v), color = Light)
             }
         }
+    }
+    // Lo que pidió el usuario: que el Corte Z especifique las ventas de Comedor/Patio/
+    // Delivery/Venta Directa — igual que la sección "Ventas por canal" nueva en la web. Las
+    // 4 categorías siempre salen, aunque alguna tenga $0 ese día, para que se vea de un
+    // vistazo que no hubo ventas de ese canal en vez de que la sección no aparezca.
+    Spacer(Modifier.height(14.dp))
+    Text("Ventas por canal", color = Muted, style = MaterialTheme.typography.labelMedium)
+    Spacer(Modifier.height(6.dp))
+    val byChannel = salesByChannel(payments, tables)
+    SALE_CHANNELS.forEach { ch ->
+        val c = byChannel[ch] ?: ChannelSummary(0, 0.0, emptyMap())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("$ch (${c.count})", color = Light, style = MaterialTheme.typography.bodyMedium)
+            Text(money(c.total), color = Light, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (c.byMethod.isEmpty()) {
+            Text("  · Sin ventas", color = Muted, style = MaterialTheme.typography.labelSmall)
+        } else {
+            c.byMethod.entries.sortedByDescending { it.value }.forEach { (m, v) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("  · $m", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Text(money(v), color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -975,6 +1063,7 @@ private fun PurchaseDialog(
 @Composable
 private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     val payments by vm.rangePayments.collectAsState()
+    val tables by vm.tables.collectAsState()
     val config by vm.restaurantConfig.collectAsState()
     val printers by vm.printers.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1033,7 +1122,7 @@ private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Text(dayLabel, color = Muted, style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.height(12.dp))
-        SalesSummaryBody(payments)
+        SalesSummaryBody(payments, tables)
         Spacer(Modifier.height(16.dp))
         // Igual que tryAutoPrint(reportPrinterDoc, lastReportText) en docs/index.html (botón
         // "🖨️ Imprimir reporte"): manda el Corte Z directo a la tickera de tipo "factura"
@@ -1042,7 +1131,7 @@ private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
             enabled = !printing,
             onClick = {
                 printing = true; printResult = null
-                val text = buildCorteZText(config, dayLabel, payments)
+                val text = buildCorteZText(config, dayLabel, payments, tables)
                 val printer = printers.firstOrNull { it.type == "factura" }
                 scope.launch {
                     printResult = tryAutoPrintReporte(context, printer, text)
@@ -1067,7 +1156,7 @@ private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         // la impresión directa de arriba.
         Button(
             onClick = {
-                val text = buildCorteZText(config, dayLabel, payments)
+                val text = buildCorteZText(config, dayLabel, payments, tables)
                 val fileLabel = "CorteZ_" + java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(selectedDay.time)
                 val uri = buildReportPdf(context, fileLabel, "Cierre de caja diario · Corte Z — $dayLabel", text)
                 val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -1083,7 +1172,7 @@ private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
-                val text = buildCorteZText(config, dayLabel, payments)
+                val text = buildCorteZText(config, dayLabel, payments, tables)
                 val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(android.content.Intent.EXTRA_SUBJECT, "Corte Z — $dayLabel")
@@ -1103,7 +1192,8 @@ private fun ReportesScreen(vm: ConfigViewModel, onBack: () -> Unit) {
 private fun buildCorteZText(
     config: com.ordinirapidi.pos.data.RestaurantConfig?,
     dayLabel: String,
-    payments: List<com.ordinirapidi.pos.data.Payment>
+    payments: List<com.ordinirapidi.pos.data.Payment>,
+    tables: List<RestaurantTable> = emptyList()
 ): String {
     val name = config?.name?.ifBlank { null } ?: "Restaurant ERP"
     val genAt = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("es", "VE")).format(java.util.Date())
@@ -1129,10 +1219,20 @@ private fun buildCorteZText(
         appendLine(sep)
         appendLine("Por método de pago:")
         if (byMethod.isEmpty()) {
-            append("Sin ventas registradas")
+            appendLine("Sin ventas registradas")
         } else {
-            append(byMethod.joinToString("\n") { (m, v) -> "$m: ${money(v)}" })
+            appendLine(byMethod.joinToString("\n") { (m, v) -> "$m: ${money(v)}" })
         }
+        appendLine(sep)
+        appendLine("Ventas por canal:")
+        val byChannel = salesByChannel(payments, tables)
+        append(SALE_CHANNELS.joinToString("\n") { ch ->
+            val c = byChannel[ch] ?: ChannelSummary(0, 0.0, emptyMap())
+            val methodLines = c.byMethod.entries.sortedByDescending { it.value }
+                .joinToString("\n") { (m, v) -> "  · $m: ${money(v)}" }
+                .ifEmpty { "  · Sin ventas" }
+            "${ch} (${c.count}): ${money(c.total)}\n$methodLines"
+        })
     }
 }
 

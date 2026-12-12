@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ordinirapidi.pos.data.BcvRateProvider
+import com.ordinirapidi.pos.data.DeliveryInfo
+import com.ordinirapidi.pos.data.deliveryDisplayRows
 import com.ordinirapidi.pos.data.FirestoreRepository
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
@@ -368,6 +370,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
     val config by vm.restaurantConfig.collectAsState()
     var method by remember { mutableStateOf(METHODS.first()) }
     var showQuickSale by remember { mutableStateOf(false) }
+    var showDelivery by remember { mutableStateOf(false) }
     var splitMode by remember { mutableStateOf(false) }
     var splitLines by remember { mutableStateOf(listOf<SplitPayLine>()) }
     // Igual que split-bill-overlay en la web: el modal de "Dividir cuenta" (cobro individual
@@ -674,7 +677,7 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
         // del panel de detalle (tapando el bloque "Cobrado: ... — falta ..." del pago mixto
         // y, en pantallas chicas, hasta el botón "Cobrar") en vez de desaparecer al elegir
         // una mesa, como pasa en la web.
-        if (!showQuickSale && factura == null && selected == null) {
+        if (!showQuickSale && !showDelivery && factura == null && selected == null) {
             ExtendedFloatingActionButton(
                 onClick = { showQuickSale = true },
                 containerColor = Accent,
@@ -682,6 +685,16 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 icon = { Text("🛍️") },
                 text = { Text("Venta directa") }
+            )
+            // Apilado arriba del de Venta directa (86dp ≈ 16dp del de abajo + ~56dp de alto +
+            // ~14dp de aire), igual que .fab-delivery en la web.
+            ExtendedFloatingActionButton(
+                onClick = { showDelivery = true },
+                containerColor = Surface2,
+                contentColor = Light,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 86.dp, end = 16.dp),
+                icon = { Text("🛵") },
+                text = { Text("Delivery") }
             )
         }
     }
@@ -697,10 +710,22 @@ fun CajaScreen(vm: CajaViewModel = viewModel(), cashierName: String = "-") {
         )
     }
 
+    if (showDelivery) {
+        DeliveryScreen(
+            cashierName = cashierName,
+            onDismiss = { showDelivery = false },
+            onCharged = { data ->
+                factura = data
+                showDelivery = false
+            }
+        )
+    }
+
     if (showSplitBill && selected != null) {
         SplitBillDialog(
             tableId = selected!!,
             tableLabel = tables.find { it.id == selected }?.label ?: selected!!,
+            channel = tables.find { it.id == selected }?.zone ?: "Comedor",
             items = order?.items ?: emptyList(),
             taxRate = taxRate,
             bcvRate = bcvRate,
@@ -1030,6 +1055,303 @@ private fun QuickSaleScreen(cashierName: String, onDismiss: () -> Unit, onCharge
     }
 
 /**
+ * Igual que Venta directa (QuickSaleScreen arriba: se cobra de una vez, sin pasar por
+ * cocina), con 4 campos opcionales arriba del todo (cliente/teléfono/dirección/repartidor —
+ * igual que DELIVERY_FIELD_IDS/DELIVERY_LABELS en docs/index.html) para que quede registrado
+ * a dónde va el pedido. Es casi un calco de QuickSaleScreen con su propio estado, para no
+ * pisar el carrito de Venta directa si alguna de las dos pantallas queda abierta por error.
+ */
+@Composable
+private fun DeliveryScreen(cashierName: String, onDismiss: () -> Unit, onCharged: (FacturaData) -> Unit) {
+    val repo = remember { FirestoreRepository() }
+    val scope = rememberCoroutineScope()
+    val menuFlow = remember { repo.menu() }
+    val configFlow = remember { repo.restaurantConfig() }
+    val menu by menuFlow.collectAsState(initial = emptyList())
+    val config by configFlow.collectAsState(initial = null)
+    val categories = menu.map { it.category }.distinct()
+    var category by remember(categories) { mutableStateOf(categories.firstOrNull()) }
+    var cart by remember { mutableStateOf(listOf<OrderLine>()) }
+    var method by remember { mutableStateOf(METHODS.first()) }
+    var splitMode by remember { mutableStateOf(false) }
+    var splitLines by remember { mutableStateOf(listOf<SplitPayLine>()) }
+    var charging by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var customerName by remember { mutableStateOf("") }
+    var customerPhone by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var courier by remember { mutableStateOf("") }
+
+    val taxRate = config?.taxRate ?: 0.16
+    val subtotal = cart.sumOf { it.qty * it.price }
+    val tax = subtotal * taxRate
+    val total = subtotal + tax
+    val apiBcvRate by BcvRateProvider.apiRate.collectAsState()
+    val bcvRate = effectiveBcvRate(config, apiBcvRate)
+
+    fun addItem(item: MenuItem) {
+        val idx = cart.indexOfFirst { it.name == item.name }
+        cart = if (idx >= 0) {
+            cart.toMutableList().also { it[idx] = it[idx].copy(qty = it[idx].qty + 1) }
+        } else {
+            cart + OrderLine(name = item.name, qty = 1, price = item.price, description = item.description)
+        }
+    }
+
+    fun removeLine(index: Int) {
+        cart = cart.toMutableList().also { it.removeAt(index) }
+    }
+
+    fun decrementLine(index: Int) {
+        cart = cart.toMutableList().also {
+            val line = it[index]
+            if (line.qty > 1) it[index] = line.copy(qty = line.qty - 1) else it.removeAt(index)
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Bg)
+            .navigationBarsPadding()
+            .padding(16.dp)
+    ) {
+        Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("🛵 Delivery", style = MaterialTheme.typography.titleMedium, color = Light)
+                        Text(
+                            "Pedido para entregar: cobra de una vez, sin pasar por cocina.",
+                            color = Muted, style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Surface2)
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("✕", color = Muted, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                // Los 4 campos son opcionales — igual que en la web, ninguno tiene asterisco
+                // ni bloquea "Cobrar" si se dejan vacíos.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = customerName, onValueChange = { customerName = it },
+                        label = { Text("Cliente") }, placeholder = { Text("Opcional") },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = customerPhone, onValueChange = { customerPhone = it },
+                        label = { Text("Teléfono") }, placeholder = { Text("Opcional") },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = address, onValueChange = { address = it },
+                        label = { Text("Dirección") }, placeholder = { Text("Opcional") },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = courier, onValueChange = { courier = it },
+                        label = { Text("Repartidor") }, placeholder = { Text("Opcional") },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                AdaptiveTwoPane(
+                modifier = Modifier.weight(1f),
+                breakpoint = 480.dp,
+                firstWeight = 1.3f,
+                secondWeight = 1f,
+                stackedScrollTogether = true,
+                first = {
+                    Column(Modifier.fillMaxWidth()) {
+                    LazyVerticalGrid(
+                        modifier = Modifier.heightIn(max = 260.dp),
+                        columns = GridCells.Adaptive(minSize = 140.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(menu.filter { it.category == category }) { item ->
+                            Column(
+                                Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Surface2)
+                                    .clickable { addItem(item) }
+                                    .padding(10.dp)
+                            ) {
+                                Text(item.name, color = Light, style = MaterialTheme.typography.labelMedium)
+                                Text(money(item.price), color = Accent, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    CategoryTileGrid(
+                        categories = categories,
+                        counts = categories.associateWith { c -> menu.count { it.category == c } },
+                        selected = category,
+                        countLabel = { "$it" },
+                        onSelect = { category = it },
+                        compact = true
+                    )
+                    }
+                },
+                second = {
+                    Column(Modifier.fillMaxWidth()) {
+                    Text("Cuenta", style = MaterialTheme.typography.titleSmall, color = Light)
+                    Spacer(Modifier.height(6.dp))
+                    if (cart.isEmpty()) {
+                        Text("Sin ítems todavía.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 180.dp)) {
+                            items(cart.size) { index ->
+                                val line = cart[index]
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${line.qty}× ${line.name}", color = Light, style = MaterialTheme.typography.bodySmall)
+                                    Row {
+                                        Text(money(line.qty * line.price), color = Light, style = MaterialTheme.typography.bodySmall)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("−", color = Muted, modifier = Modifier.clickable { decrementLine(index) })
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("✕", color = Crit, modifier = Modifier.clickable { removeLine(index) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Divider(Modifier.padding(vertical = 8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Subtotal", color = Muted); Text(money(subtotal), color = Light)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("IVA (${pct(taxRate)}%)", color = Muted); Text(money(tax), color = Light)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Total", style = MaterialTheme.typography.titleSmall, color = Light)
+                        Text(money(total), style = MaterialTheme.typography.titleSmall, color = Accent)
+                    }
+                    bsSubline(total, bcvRate)?.let { bs ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Text(bs, color = Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Método de pago", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = {
+                            splitMode = !splitMode
+                            if (splitMode && splitLines.isEmpty()) splitLines = listOf(newSplitLine(bcvRate))
+                        }) {
+                            Text(
+                                if (splitMode) "Un solo método" else "➗ Pago mixto",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    if (splitMode) {
+                        SplitPaymentEditor(
+                            lines = splitLines,
+                            bcvRate = bcvRate,
+                            total = total,
+                            onChange = { splitLines = it }
+                        )
+                    } else {
+                        PaymentMethodGrid(method) { method = it }
+                    }
+                    if (error != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+                    }
+                    }
+                }
+                )
+                Spacer(Modifier.height(10.dp))
+                val canCharge = cart.isNotEmpty() && !charging &&
+                    (!splitMode || kotlin.math.abs(splitLinesTotalUSD(splitLines, bcvRate) - total) < 0.01)
+                Row(
+                    Modifier.padding(bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        enabled = canCharge,
+                        onClick = {
+                            charging = true; error = null
+                            val chargeMethod = if (splitMode) {
+                                splitMethodSummary(splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 })
+                            } else method
+                            val payload = if (splitMode) splitPaymentsPayload(splitLines, bcvRate) else null
+                            val cartSnapshot = cart
+                            val breakdown = if (splitMode) {
+                                splitLines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 }.map {
+                                    it.method to (if (it.currency == "Bs") "Bs ${formatBs((it.amount.toDoubleOrNull() ?: 0.0))}" else money(it.amount.toDoubleOrNull() ?: 0.0))
+                                }
+                            } else emptyList()
+                            // Los 4 campos son opcionales: si quedan vacíos, deliveryInfo queda
+                            // null (no se guarda un objeto con puras cadenas vacías), igual
+                            // que en la web.
+                            val deliveryInfo = DeliveryInfo(
+                                customerName = customerName.trim().ifEmpty { null },
+                                customerPhone = customerPhone.trim().ifEmpty { null },
+                                address = address.trim().ifEmpty { null },
+                                courier = courier.trim().ifEmpty { null }
+                            ).takeIf {
+                                it.customerName != null || it.customerPhone != null ||
+                                    it.address != null || it.courier != null
+                            }
+                            scope.launch {
+                                try {
+                                    val invoiceNumber = repo.directSale(
+                                        cart, chargeMethod, payload,
+                                        tableLabel = "Delivery", channel = "Delivery", delivery = deliveryInfo
+                                    )
+                                    method = chargeMethod
+                                    onCharged(
+                                        FacturaData(
+                                            invoiceNo = formatInvoiceNo(invoiceNumber),
+                                            tableLabel = "Delivery",
+                                            items = cartSnapshot,
+                                            subtotal = subtotal, tax = tax, total = total,
+                                            method = chargeMethod, bcvRate = bcvRate,
+                                            cashier = cashierName,
+                                            splitBreakdown = breakdown,
+                                            delivery = deliveryInfo
+                                        )
+                                    )
+                                } catch (e: Exception) {
+                                    error = "No se pudo cobrar: ${e.message}"
+                                } finally {
+                                    charging = false
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                    ) { Text(if (charging) "Cobrando…" else "Cobrar ${money(total)}") }
+                    Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                        Text("Cancelar")
+                    }
+                }
+            }
+        }
+    }
+
+/**
  * Igual que openSplitBillModal()/renderSplitBillModal()/confirmSplitBillPayment() en la web:
  * "Dividir cuenta" — varias personas en una misma mesa, cada una paga solo lo suyo. Se marcan
  * los ítems que corresponden a esa persona (checkbox por línea) y se cobra solo esa parte; el
@@ -1040,6 +1362,7 @@ private fun QuickSaleScreen(cashierName: String, onDismiss: () -> Unit, onCharge
 private fun SplitBillDialog(
     tableId: String,
     tableLabel: String,
+    channel: String,
     items: List<OrderLine>,
     taxRate: Double,
     bcvRate: Double?,
@@ -1169,7 +1492,7 @@ private fun SplitBillDialog(
                             scope.launch {
                                 try {
                                     val invoiceNumber = repo.recordSplitBillPayment(
-                                        tableId, tableLabel, selSnapshot, remainingItems,
+                                        tableId, tableLabel, channel, selSnapshot, remainingItems,
                                         subtotal, tax, total, chargeMethod, bcvRate, payload
                                     )
                                     // Igual que "(invoice.tableLabel = `${tableLabel} (parte)`)" en
@@ -1246,7 +1569,10 @@ private data class FacturaData(
     val method: String,
     val bcvRate: Double?,
     val cashier: String,
-    val splitBreakdown: List<Pair<String, String>>
+    val splitBreakdown: List<Pair<String, String>>,
+    // Solo presente para un pedido de Delivery (ver DeliveryScreen.kt) — igual que
+    // inv.delivery en openFacturaModal() de la web.
+    val delivery: DeliveryInfo? = null
 )
 
 /**
@@ -1282,7 +1608,8 @@ private fun FacturaDialog(data: FacturaData, config: RestaurantConfig?, onClose:
             total = data.total,
             bcvRate = data.bcvRate,
             method = data.method,
-            splitBreakdown = data.splitBreakdown
+            splitBreakdown = data.splitBreakdown,
+            delivery = data.delivery
         )
     }
 
@@ -1324,6 +1651,17 @@ private fun FacturaDialog(data: FacturaData, config: RestaurantConfig?, onClose:
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Atendido", color = Muted, style = MaterialTheme.typography.bodySmall); Text(data.cashier.ifBlank { "-" }, color = Light, style = MaterialTheme.typography.bodySmall)
+                }
+                // Datos del pedido de Delivery (los 4 son opcionales: solo sale la fila de los
+                // que el cajero llenó) — igual que deliveryRowsHtml en openFacturaModal() de
+                // la web, para que el repartidor sepa a quién y a dónde llevarlo.
+                data.delivery?.let { d ->
+                    deliveryDisplayRows(d).forEach { (label, value) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(label, color = Muted, style = MaterialTheme.typography.bodySmall)
+                            Text(value, color = Light, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
                 Divider(Modifier.padding(vertical = 10.dp))
                 data.items.forEach { line ->

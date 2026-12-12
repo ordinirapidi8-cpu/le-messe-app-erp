@@ -5,9 +5,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.ordinirapidi.pos.data.DeliveryInfo
 import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.OrderLine
 import com.ordinirapidi.pos.data.Printer
+import com.ordinirapidi.pos.data.deliveryDisplayRows
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
@@ -262,7 +264,8 @@ fun buildFacturaText(
     total: Double,
     bcvRate: Double?,
     method: String,
-    splitBreakdown: List<Pair<String, String>>
+    splitBreakdown: List<Pair<String, String>>,
+    delivery: DeliveryInfo? = null
 ): String {
     val sb = StringBuilder()
     sb.append("$restaurantName\n")
@@ -271,6 +274,9 @@ fun buildFacturaText(
     if (phone.isNotBlank()) sb.append("Tel: $phone\n")
     sb.append("--------------------------------\n")
     sb.append("Documento: $invoiceNo\n$tableLabel — $dateStr\nAtendido: ${cashier.ifBlank { "-" }}\n")
+    // Igual que el bloque "if (inv.delivery)" en buildReportTextVersion/openFacturaModal de
+    // la web: los campos de Delivery que el cajero llenó, antes de pasar al detalle de ítems.
+    delivery?.let { d -> deliveryDisplayRows(d).forEach { (label, value) -> sb.append("$label: $value\n") } }
     sb.append("--------------------------------\n")
     sb.append(items.joinToString("\n") { "${it.qty}x ${it.name} ${money(it.qty * it.price)}" })
     sb.append("\n--------------------------------\n")

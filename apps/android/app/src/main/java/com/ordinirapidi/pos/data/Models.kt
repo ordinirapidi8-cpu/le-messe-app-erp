@@ -198,6 +198,11 @@ data class Payment(
     @DocumentId val id: String = "",
     val tableId: String = "",
     val tableLabel: String = "",
+    // "Comedor" | "Patio" | "Delivery" | "Venta Directa" — igual que channel en la web.
+    // Los pagos de antes de este campo lo tienen vacío/null; ver paymentChannel() en
+    // SalesSummaryBody/buildCorteZText para cómo se infiere el canal en ese caso.
+    val channel: String? = null,
+    val delivery: DeliveryInfo? = null,
     val items: List<OrderLine> = emptyList(),
     val subtotal: Double = 0.0,
     val tax: Double = 0.0,
@@ -208,6 +213,29 @@ data class Payment(
     val splitPayments: List<SplitPayment>? = null,
     val createdAt: Timestamp? = null
 )
+
+/** Datos de un pedido de Delivery, todos opcionales — igual que DELIVERY_FIELD_IDS/
+ * DELIVERY_LABELS en docs/index.html. Solo se guarda cuando el canal es "Delivery" y el
+ * cajero llenó al menos uno de los 4 campos (ver DeliveryScreen.kt). */
+data class DeliveryInfo(
+    val customerName: String? = null,
+    val customerPhone: String? = null,
+    val address: String? = null,
+    val courier: String? = null
+)
+
+/** Igual que DELIVERY_LABELS + el filtro de deliveryRowsHtml en la web: una fila (etiqueta,
+ * valor) por cada campo que el cajero llenó, en el mismo orden en que se ven en el modal de
+ * Delivery — usado tanto en el comprobante en pantalla (CajaScreen.kt) como en el texto que
+ * se manda a imprimir (ComandaPrinter.kt), para no duplicar esta lista en los dos lugares. */
+fun deliveryDisplayRows(d: DeliveryInfo): List<Pair<String, String>> {
+    val rows = mutableListOf<Pair<String, String>>()
+    d.customerName?.let { rows.add("Cliente" to it) }
+    d.customerPhone?.let { rows.add("Teléfono" to it) }
+    d.address?.let { rows.add("Dirección" to it) }
+    d.courier?.let { rows.add("Repartidor" to it) }
+    return rows
+}
 
 /** Comprobante/factura armado en memoria justo después de cobrar, para mostrar/imprimir
  * (no es una colección propia: se arma a partir de un Payment recién creado). */

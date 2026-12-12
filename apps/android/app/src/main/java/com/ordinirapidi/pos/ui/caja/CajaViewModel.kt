@@ -50,13 +50,17 @@ class CajaViewModel : ViewModel() {
         val tableId = _selected.value ?: return
         val items = _order.value?.items ?: return
         if (items.isEmpty()) return
-        val tableLabel = tables.value.find { it.id == tableId }?.label ?: tableId
+        val table = tables.value.find { it.id == tableId }
+        val tableLabel = table?.label ?: tableId
+        // Igual que tableZone() en la web: la zona ACTUAL de la mesa (Comedor/Patio), no la
+        // que tenía cuando se abrió — para que el Corte Z sepa en qué canal cae esta venta.
+        val channel = table?.zone ?: "Comedor"
         val subtotal = items.sumOf { it.qty * it.price }
         val tax = subtotal * (restaurantConfig.value?.taxRate ?: 0.16)
         val total = subtotal + tax
         viewModelScope.launch {
             val bcvRate = effectiveBcvRate(restaurantConfig.value, BcvRateProvider.apiRate.value)
-            val invoiceNumber = repo.recordPayment(tableId, tableLabel, items, subtotal, tax, total, method, bcvRate = bcvRate, splitPayments = splitPayments)
+            val invoiceNumber = repo.recordPayment(tableId, tableLabel, channel, items, subtotal, tax, total, method, bcvRate = bcvRate, splitPayments = splitPayments)
             _lastInvoiceNumber.value = invoiceNumber
             _paid.value = true
         }

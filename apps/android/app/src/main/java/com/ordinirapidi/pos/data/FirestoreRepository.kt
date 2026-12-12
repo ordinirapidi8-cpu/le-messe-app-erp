@@ -291,6 +291,7 @@ class FirestoreRepository {
     suspend fun recordPayment(
         tableId: String,
         tableLabel: String,
+        channel: String,
         items: List<OrderLine>,
         subtotal: Double,
         tax: Double,
@@ -301,7 +302,7 @@ class FirestoreRepository {
     ): Long {
         val invoiceNumber = db.nextInvoiceNumber()
         val paymentData = mutableMapOf<String, Any?>(
-            "tableId" to tableId, "tableLabel" to tableLabel, "items" to items,
+            "tableId" to tableId, "tableLabel" to tableLabel, "channel" to channel, "items" to items,
             "subtotal" to subtotal, "tax" to tax, "amount" to amount, "method" to method,
             "bcvRate" to bcvRate, "splitBill" to false, "invoiceNumber" to invoiceNumber,
             "createdAt" to FieldValue.serverTimestamp()
@@ -323,6 +324,7 @@ class FirestoreRepository {
     suspend fun recordSplitBillPayment(
         tableId: String,
         tableLabel: String,
+        channel: String,
         selectedItems: List<OrderLine>,
         remainingItems: List<OrderLine>,
         subtotal: Double,
@@ -334,7 +336,7 @@ class FirestoreRepository {
     ): Long {
         val invoiceNumber = db.nextInvoiceNumber()
         val paymentData = mutableMapOf<String, Any?>(
-            "tableId" to tableId, "tableLabel" to tableLabel, "items" to selectedItems,
+            "tableId" to tableId, "tableLabel" to tableLabel, "channel" to channel, "items" to selectedItems,
             "subtotal" to subtotal, "tax" to tax, "amount" to amount, "method" to method,
             "bcvRate" to bcvRate, "splitBill" to true, "invoiceNumber" to invoiceNumber,
             "createdAt" to FieldValue.serverTimestamp()
@@ -583,20 +585,41 @@ class FirestoreRepository {
      * vez el inventario de receta de lo vendido (en una mesa normal ese descuento ya pasó al
      * mandar a cocina; acá, como nunca pasa por cocina, es el único momento en que se
      * "consume" lo vendido). */
-    suspend fun directSale(items: List<OrderLine>, method: String, splitPayments: List<Map<String, Any>>? = null): Long {
+    // tableLabel/channel por defecto son los de Venta directa (el único canal sin mesa que
+    // había antes de Delivery); DeliveryScreen.kt llama esto mismo con
+    // tableLabel = "Delivery", channel = "Delivery" y delivery = los 4 campos que haya
+    // llenado el cajero (ver DeliveryInfo) — comparten toda esta función porque ambos canales
+    // cobran de una vez y nunca pasan por cocina, así que el descuento de inventario (abajo)
+    // es idéntico para los dos.
+    suspend fun directSale(
+        items: List<OrderLine>,
+        method: String,
+        splitPayments: List<Map<String, Any>>? = null,
+        tableLabel: String = "Venta directa",
+        channel: String = "Venta Directa",
+        delivery: DeliveryInfo? = null
+    ): Long {
         val subtotal = items.sumOf { it.qty * it.price }
         val config = db.collection("config").document("restaurant").get().await().toObject(RestaurantConfig::class.java)
         val tax = subtotal * (config?.taxRate ?: 0.16)
         val total = subtotal + tax
         val invoiceNumber = db.nextInvoiceNumber()
         val paymentData = mutableMapOf<String, Any?>(
-            "tableId" to null, "tableLabel" to "Venta directa", "items" to items,
+            "tableId" to null, "tableLabel" to tableLabel, "channel" to channel, "items" to items,
             "subtotal" to subtotal, "tax" to tax, "amount" to total, "method" to method,
             "bcvRate" to effectiveBcvRate(config, BcvRateProvider.apiRate.value), "splitBill" to false,
             "invoiceNumber" to invoiceNumber,
             "createdAt" to FieldValue.serverTimestamp()
         )
         if (splitPayments != null) paymentData["splitPayments"] = splitPayments
+        if (delivery != null) {
+            paymentData["delivery"] = mapOf(
+                "customerName" to delivery.customerName,
+                "customerPhone" to delivery.customerPhone,
+                "address" to delivery.address,
+                "courier" to delivery.courier
+            )
+        }
         db.collection("payments").add(paymentData).await()
         val menuByName = db.collection("menu").get().await().documents
             .mapNotNull { it.toObject(MenuItem::class.java) }.associateBy { it.name }

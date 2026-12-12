@@ -9,6 +9,7 @@ import com.ordinirapidi.pos.data.MenuItem
 import com.ordinirapidi.pos.data.Payment
 import com.ordinirapidi.pos.data.Printer
 import com.ordinirapidi.pos.data.RestaurantConfig
+import com.ordinirapidi.pos.data.RestaurantTable
 import com.ordinirapidi.pos.data.StaffMember
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,6 +39,11 @@ class ConfigViewModel : ViewModel() {
 
     val printers: StateFlow<List<Printer>> =
         repo.printers().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Para el Corte Z ("Ventas por canal"): resolver la zona ACTUAL de la mesa de un pago
+    // viejo que no tiene el campo channel todavía — igual que tableZone()/ZONES en la web.
+    val tables: StateFlow<List<RestaurantTable>> =
+        repo.tables().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _license = MutableStateFlow<License?>(null)
     val license: StateFlow<License?> = _license
