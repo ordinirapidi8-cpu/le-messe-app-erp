@@ -50,6 +50,22 @@ else
 fi
 
 echo ""
+echo "==> Habilitando el inicio de sesión con correo/contraseña"
+# Antes este paso quedaba pendiente a mano en la consola (Authentication → Sign-in
+# method → Correo electrónico/contraseña) — sin él, seed.js ya crea el usuario admin
+# (admin.auth().createUser(), que no depende de este interruptor) pero NADIE puede
+# iniciar sesión desde la app hasta que alguien lo prenda. Se automatiza acá con la API
+# de Identity Toolkit (misma que usa la consola por detrás).
+gcloud services enable identitytoolkit.googleapis.com --project="${PROJECT_ID}"
+ACCESS_TOKEN="$(gcloud auth print-access-token)"
+curl -sS -X PATCH \
+  "https://identitytoolkit.googleapis.com/admin/v2/projects/${PROJECT_ID}/config?updateMask=signIn.email.enabled,signIn.email.passwordRequired" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"signIn":{"email":{"enabled":true,"passwordRequired":true}}}' \
+  | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.error){console.error('Error al habilitar correo/contraseña:', d.error.message); process.exit(1);} console.log('   correo/contraseña: habilitado');"
+
+echo ""
 echo "==> Habilitando Firestore"
 gcloud services enable firestore.googleapis.com --project="${PROJECT_ID}"
 

@@ -121,11 +121,16 @@ El script:
 1. Crea el proyecto Firebase `resto-sabor-criollo`.
 2. Lo vincula a tu cuenta de facturación (si se la pasaste) — así puede usar Functions/Storage
    el día que lo necesites, sin tocar nada más.
-3. Habilita Firestore en modo nativo, región `southamerica-east1` (São Paulo — la más cercana
+3. **Habilita el inicio de sesión con correo/contraseña** (vía la API de Identity Toolkit,
+   lo mismo que hace la consola en Authentication → Sign-in method). Antes esto quedaba
+   pendiente a mano: `seed.js` ya creaba el usuario admin de todas formas, pero sin este
+   paso nadie podía iniciar sesión desde la app hasta que alguien lo prendiera en la
+   consola — ahora el script deja todo listo, cero clics en el navegador.
+4. Habilita Firestore en modo nativo, región `southamerica-east1` (São Paulo — la más cercana
    a Venezuela con Firestore disponible; revisa `gcloud firestore locations list` si prefieres otra).
-4. Despliega `firestore.rules` y los índices.
-5. Registra una app Web (para el Panel Admin) y te imprime su `firebaseConfig`.
-6. Corre `seed/seed.js`: crea la config del restaurante (IVA 16%, métodos de pago), las
+5. Despliega `firestore.rules` y los índices.
+6. Registra una app Web (para el Panel Admin) y te imprime su `firebaseConfig`.
+7. Corre `seed/seed.js`: crea la config del restaurante (IVA 16%, métodos de pago), las
    12 mesas en estado `libre`, el menú base y, si le diste un correo, el primer usuario admin.
    Nota: esto duplica lo que ya hace el botón "Crear datos iniciales" dentro de la app —
    úsalo solo si prefieres sembrar los datos antes de que el cliente abra la app por primera vez.
