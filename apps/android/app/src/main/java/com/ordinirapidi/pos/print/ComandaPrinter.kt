@@ -27,14 +27,52 @@ data class ComandaItem(val qty: Long, val name: String, val station: String, val
  * tickera de tipo "comanda" registrada todavía — la comanda igual queda en kitchenTickets). */
 data class ComandaGroup(val groupName: String?, val printer: Printer?, val items: List<ComandaItem>)
 
+/** Igual que mergeComandaItems() en docs/index.html: junta en UNA sola fila (sumando la
+ * cantidad) el mismo producto que aparece varias veces en "flat" — ej. una gaseosa pedida
+ * suelta Y la misma gaseosa que trae el Combo 1 Y la que trae el Combo 2 son, antes de esto,
+ * TRES filas idénticas de "1x Refrescos de Lata" en la comanda impresa, una por cada combo
+ * del que viene — pedido del usuario: que no se repita así. Solo junta por nombre+estación
+ * (una bebida de Cocina nunca se junta con una de Bar). La nota se combina: la descripción
+ * propia del producto (si la hay, igual para cualquier pedido suelto de ese nombre) más,
+ * si corresponde, "parte del combo: X" nombrando TODOS los combos que lo traen, en vez de
+ * repetir una fila por cada uno. */
+private fun mergeComandaItems(flat: List<ComandaItem>): List<ComandaItem> {
+    data class Group(var qty: Long = 0, val combos: MutableList<String> = mutableListOf(), var description: String = "")
+    val byKey = linkedMapOf<Pair<String, String>, Group>()
+    val comboNotePrefix = "Parte del combo: "
+    flat.forEach { item ->
+        val g = byKey.getOrPut(item.name to item.station) { Group() }
+        g.qty += item.qty
+        if (item.note.startsWith(comboNotePrefix)) {
+            val comboName = item.note.removePrefix(comboNotePrefix)
+            if (comboName !in g.combos) g.combos.add(comboName)
+        } else if (item.note.isNotBlank() && g.description.isEmpty()) {
+            g.description = item.note
+        }
+    }
+    return byKey.entries.map { (key, g) ->
+        val (name, station) = key
+        var note = g.description
+        if (g.combos.isNotEmpty()) {
+            val comboPhrase = if (g.combos.size > 1) {
+                "parte de los combos: ${g.combos.joinToString(", ")}"
+            } else {
+                "parte del combo: ${g.combos.first()}"
+            }
+            note = if (note.isNotEmpty()) "$note + $comboPhrase" else comboPhrase.replaceFirstChar { it.uppercase() }
+        }
+        ComandaItem(qty = g.qty, name = name, station = station, note = note)
+    }
+}
+
 /**
- * Reparte los ítems de un pedido (combos incluidos, cada componente por separado) entre la
- * tickera de Bar y la de Cocina — misma regla fija que groupOrderForPrinters() en
- * docs/index.html: solo las bebidas (station == "Bebidas") van a una impresora cuyo
- * `stations` incluya "Bebidas"; todo lo demás va a una impresora de tipo "comanda" que NO
- * tenga "Bebidas" en sus stations. Sin ninguna impresora de tipo "comanda" registrada, todo
- * queda en un solo grupo sin impresora (no se intenta imprimir, pero la comanda ya se guardó
- * en kitchenTickets para los tableros de Cocina/Bar).
+ * Reparte los ítems de un pedido (combos incluidos, cada componente por separado, ya
+ * combinados por mergeComandaItems) entre la tickera de Bar y la de Cocina — misma regla fija
+ * que groupOrderForPrinters() en docs/index.html: solo las bebidas (station == "Bebidas") van
+ * a una impresora cuyo `stations` incluya "Bebidas"; todo lo demás va a una impresora de tipo
+ * "comanda" que NO tenga "Bebidas" en sus stations. Sin ninguna impresora de tipo "comanda"
+ * registrada, todo queda en un solo grupo sin impresora (no se intenta imprimir, pero la
+ * comanda ya se guardó en kitchenTickets para los tableros de Cocina/Bar).
  */
 fun groupOrderForPrinters(
     lines: List<OrderLine>,
@@ -66,10 +104,11 @@ fun groupOrderForPrinters(
             )
         }
     }
+    val merged = mergeComandaItems(flat)
 
     val comandaPrinters = printers.filter { it.type == "comanda" }
     if (comandaPrinters.isEmpty()) {
-        return listOf(ComandaGroup(null, null, flat))
+        return listOf(ComandaGroup(null, null, merged))
     }
 
     val barPrinters = comandaPrinters.filter { it.stations.contains("Bebidas") }
@@ -77,7 +116,7 @@ fun groupOrderForPrinters(
     val itemsByPrinterId = linkedMapOf<String, MutableList<ComandaItem>>()
     val sinAsignar = mutableListOf<ComandaItem>()
 
-    flat.forEach { item ->
+    merged.forEach { item ->
         val target = if (item.station == "Bebidas") {
             barPrinters.firstOrNull() ?: cocinaPrinters.firstOrNull()
         } else {
@@ -224,8 +263,15 @@ fun buildFacturaText(
         sb.append("IVA (16%): ${money(tax)}\n")
         sb.append("TOTAL US$: ${money(total)}\n")
     }
-    sb.append("Forma de pago: $method\n")
-    splitBreakdown.forEach { (label, amt) -> sb.append("  · $label: $amt\n") }
+    // Si hay desglose (pago mixto), no se repite el resumen "Pago móvil + Dólar efectivo"
+    // justo arriba de esas mismas dos formas de pago en el desglose — el desglose ya las
+    // nombra, con su monto, así que alcanza con un encabezado sin repetir los nombres.
+    if (splitBreakdown.isEmpty()) {
+        sb.append("Forma de pago: $method\n")
+    } else {
+        sb.append("Forma de pago:\n")
+        splitBreakdown.forEach { (label, amt) -> sb.append("  · $label: $amt\n") }
+    }
     sb.append("\n¡Gracias por su visita!")
     return sb.toString()
 }

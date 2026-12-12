@@ -3196,10 +3196,48 @@ function decrementLine(idx) {
   renderMesas();
 }
 
-// Reparte los ítems de un pedido (combos incluidos, cada componente por separado) en
-// los grupos de impresora que correspondan, según las estaciones que el admin asignó
-// a cada tickera de tipo "comanda" en el módulo 🖨️ Impresoras. Sin impresoras
-// configuradas, todo queda en un solo grupo (comportamiento de antes).
+// Junta en UNA sola fila (sumando la cantidad) el mismo producto que aparece varias veces en
+// "flat" — ej. una gaseosa pedida suelta Y la misma gaseosa que trae el Combo 1 Y la que trae
+// el Combo 2 son, antes de esto, TRES filas idénticas de "1x Refrescos de Lata" en la comanda
+// impresa, una por cada combo del que viene — pedido del usuario: que no se repita así. Solo
+// junta por nombre+estación (una bebida de Cocina nunca se junta con una de Bar). La nota de
+// "Parte del combo: X" se combina: si viene de un solo combo, queda igual que antes; si viene
+// de varios combos y/o también suelta, se arma una sola nota que los nombra a todos, en vez de
+// mostrar cada nota por separado en filas repetidas.
+function mergeComandaItems(flat) {
+  const byKey = new Map();
+  flat.forEach((item) => {
+    const key = item.name + "||" + item.station;
+    if (!byKey.has(key)) {
+      byKey.set(key, { qty: 0, name: item.name, station: item.station, combos: [], description: "" });
+    }
+    const g = byKey.get(key);
+    g.qty += item.qty;
+    const comboName = /^Parte del combo:\s*/.test(item.note || "") ? item.note.replace(/^Parte del combo:\s*/, "") : null;
+    if (comboName) {
+      if (!g.combos.includes(comboName)) g.combos.push(comboName);
+    } else if (item.note && !g.description) {
+      // Descripción propia del producto (no una nota de combo), ej. "Refrescos de lata 355ml
+      // cualquier sabor": es la misma para cualquier pedido suelto de este nombre, así que
+      // basta con guardarla una vez (la primera que aparezca).
+      g.description = item.note;
+    }
+  });
+  return Array.from(byKey.values()).map((g) => {
+    let note = g.description || "";
+    if (g.combos.length) {
+      const comboPhrase = g.combos.length > 1
+        ? `parte de los combos: ${g.combos.join(", ")}`
+        : `parte del combo: ${g.combos[0]}`;
+      note = note ? `${note} + ${comboPhrase}` : comboPhrase.charAt(0).toUpperCase() + comboPhrase.slice(1);
+    }
+    return { qty: g.qty, name: g.name, station: g.station, note };
+  });
+}
+// Reparte los ítems de un pedido (combos incluidos, cada componente por separado, ya
+// combinados por mergeComandaItems) en los grupos de impresora que correspondan, según las
+// estaciones que el admin asignó a cada tickera de tipo "comanda" en el módulo 🖨️ Impresoras.
+// Sin impresoras configuradas, todo queda en un solo grupo (comportamiento de antes).
 function groupOrderForPrinters(lines, menuByName) {
   const flat = [];
   lines.forEach((line) => {
@@ -3218,10 +3256,11 @@ function groupOrderForPrinters(lines, menuByName) {
       });
     }
   });
+  const merged = mergeComandaItems(flat);
   const comandaPrinters = printers.filter((p) => p.type === "comanda");
   const groups = [];
   if (comandaPrinters.length === 0) {
-    groups.push({ name: null, items: flat, printer: null });
+    groups.push({ name: null, items: merged, printer: null });
     return groups;
   }
   // Regla fija: solo las bebidas van al Bar, todo lo demás va a la Cocina.
@@ -3232,7 +3271,7 @@ function groupOrderForPrinters(lines, menuByName) {
   // nativo (ver tryAutoPrint) necesita connType/ip/mac para poder imprimir solo.
   comandaPrinters.forEach((p) => { byPrinterId[p.id] = { name: p.name, items: [], printer: p }; });
   const sinAsignar = { name: "Sin impresora asignada", items: [], printer: null };
-  flat.forEach((item) => {
+  merged.forEach((item) => {
     if (item.station === "Bebidas") {
       if (barPrinters.length) byPrinterId[barPrinters[0].id].items.push(item);
       else if (cocinaPrinters.length) byPrinterId[cocinaPrinters[0].id].items.push(item);
@@ -5618,10 +5657,15 @@ function openFacturaModal(inv) {
     <div class="factura-row"><span class="flbl">IVA (16%)</span><span class="fval">${bsTax !== null ? `Bs ${formatBs(bsTax)}` : money(inv.tax)}</span></div>
     <div class="factura-total-usd"><span>TOTAL</span><span>${bsTotal !== null ? `Bs ${formatBs(bsTotal)}` : money(inv.total)}</span></div>
     ${bsTotal !== null ? `<div class="factura-total-bs"><span>TOTAL US$</span><span>${money(inv.total)}</span></div>` : ""}
-    <div class="factura-row"><span class="flbl">Forma de pago</span><span class="fval">${inv.method}</span></div>
-    ${Array.isArray(inv.splitPayments) && inv.splitPayments.length ? inv.splitPayments.map((sp) => `
-      <div class="factura-row" style="font-size:11px;"><span class="flbl">· ${sp.method}${sp.currency === "Bs" ? " (Bs)" : ""}</span><span class="fval">${sp.currency === "Bs" ? "Bs " + formatBs(sp.amount) : money(sp.amount)}</span></div>
-    `).join("") : ""}
+    <!-- Si hay desglose (pago mixto), no se repite "Pago móvil + Dólar efectivo" justo
+         arriba de esas mismas dos formas de pago en el desglose — el desglose ya las
+         nombra, con su monto, así que alcanza con la etiqueta sola. -->
+    ${Array.isArray(inv.splitPayments) && inv.splitPayments.length ? `
+      <div class="factura-row"><span class="flbl">Forma de pago</span><span class="fval"></span></div>
+      ${inv.splitPayments.map((sp) => `
+        <div class="factura-row" style="font-size:11px;"><span class="flbl">· ${sp.method}${sp.currency === "Bs" ? " (Bs)" : ""}</span><span class="fval">${sp.currency === "Bs" ? "Bs " + formatBs(sp.amount) : money(sp.amount)}</span></div>
+      `).join("")}
+    ` : `<div class="factura-row"><span class="flbl">Forma de pago</span><span class="fval">${inv.method}</span></div>`}
     <div class="factura-thanks">¡Gracias por su visita!</div>
     <div class="factura-disclaimer">Documento generado por el sistema del restaurante. No es una factura fiscal autorizada por el SENIAT.</div>
   `;
@@ -5644,9 +5688,11 @@ function openFacturaModal(inv) {
   } else {
     txt += `Subtotal: ${money(inv.subtotal)}\nIVA (16%): ${money(inv.tax)}\nTOTAL US$: ${money(inv.total)}\n`;
   }
-  txt += `Forma de pago: ${inv.method}\n`;
   if (Array.isArray(inv.splitPayments) && inv.splitPayments.length) {
+    txt += `Forma de pago:\n`;
     txt += inv.splitPayments.map((sp) => `  · ${sp.method}: ${sp.currency === "Bs" ? "Bs " + formatBs(sp.amount) : money(sp.amount)}`).join("\n") + "\n";
+  } else {
+    txt += `Forma de pago: ${inv.method}\n`;
   }
   txt += `\n¡Gracias por su visita!`;
   lastFacturaText = txt;

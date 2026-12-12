@@ -1354,13 +1354,20 @@ private fun FacturaDialog(data: FacturaData, config: RestaurantConfig?, onClose:
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Forma de pago", color = Muted, style = MaterialTheme.typography.bodySmall); Text(data.method, color = Light, style = MaterialTheme.typography.bodySmall)
-                }
-                data.splitBreakdown.forEach { (label, amt) ->
+                // Si hay desglose (pago mixto), no se repite "Pago móvil + Dólar efectivo"
+                // justo arriba de esas mismas dos formas de pago en el desglose de abajo — el
+                // desglose ya las nombra, con su monto, así que alcanza con la etiqueta sola.
+                if (data.splitBreakdown.isEmpty()) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("· $label", color = Muted, style = MaterialTheme.typography.labelSmall)
-                        Text(amt, color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text("Forma de pago", color = Muted, style = MaterialTheme.typography.bodySmall); Text(data.method, color = Light, style = MaterialTheme.typography.bodySmall)
+                    }
+                } else {
+                    Text("Forma de pago", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    data.splitBreakdown.forEach { (label, amt) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("· $label", color = Light, style = MaterialTheme.typography.bodySmall)
+                            Text(amt, color = Light, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
