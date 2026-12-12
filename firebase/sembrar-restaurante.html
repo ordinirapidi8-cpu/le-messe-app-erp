@@ -324,7 +324,7 @@ document.getElementById("setup-run-btn").addEventListener("click", async () => {
   runBtn.textContent = "Creando…";
   try {
     const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
-    const { getAuth, createUserWithEmailAndPassword } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+    const { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
     const {
       getFirestore, doc, setDoc, writeBatch, serverTimestamp, Timestamp
     } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
@@ -333,8 +333,20 @@ document.getElementById("setup-run-btn").addEventListener("click", async () => {
     const auth = getAuth(fbApp);
     const db = getFirestore(fbApp);
 
-    const cred = await createUserWithEmailAndPassword(auth, email, password);
-    const uid = cred.user.uid;
+    // Si un intento anterior creó el usuario de Auth pero falló más adelante (por
+    // ejemplo, las reglas temporales todavía no estaban publicadas), no hace falta
+    // borrar nada a mano: en vez de fallar con "correo ya en uso", entra con ese mismo
+    // usuario y sigue sembrando lo que falte — todos los setDoc/writeBatch de abajo
+    // usan ids fijos (sobrescriben, nunca duplican), así que reintentar es seguro.
+    let uid;
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      uid = cred.user.uid;
+    } catch (createErr) {
+      if (createErr.code !== "auth/email-already-in-use") throw createErr;
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      uid = cred.user.uid;
+    }
 
     await setDoc(doc(db, "staff", uid), { email, name: "Administrador", role: "admin" });
     await setDoc(doc(db, "config", "principalAdmin"), { uid });
@@ -368,7 +380,18 @@ document.getElementById("setup-run-btn").addEventListener("click", async () => {
     okEl.textContent = "Listo. Ahora publica las reglas reales (Fase 3) y seguí con la Fase 4.";
     okEl.style.display = "block";
   } catch (e) {
-    errEl.textContent = "Error: " + (e.message || e.code) + " — revisa que hayas publicado las reglas TEMPORALES (Fase 1) antes de sembrar.";
+    const code = e.code || "";
+    let hint;
+    if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
+      hint = "Ya existe un usuario con ese correo (de un intento anterior) pero la contraseña no coincide con la de ese intento. Usá la MISMA contraseña de la vez anterior, o borrá ese usuario en Authentication → Users en la consola de Firebase y volvé a intentar con la contraseña que quieras.";
+    } else if (code.startsWith("auth/")) {
+      hint = "Error de Authentication, no de reglas de Firestore — revisa el correo y la contraseña.";
+    } else if (code === "permission-denied" || code === "firestore/permission-denied") {
+      hint = "revisa que hayas publicado las reglas TEMPORALES (Fase 1) antes de sembrar.";
+    } else {
+      hint = "revisa la consola del navegador (F12) para más detalle.";
+    }
+    errEl.textContent = "Error: " + (e.message || code) + " — " + hint;
     errEl.style.display = "block";
   } finally {
     runBtn.disabled = false;
