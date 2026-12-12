@@ -27,6 +27,24 @@ data class ComandaItem(val qty: Long, val name: String, val station: String, val
  * tickera de tipo "comanda" registrada todavía — la comanda igual queda en kitchenTickets). */
 data class ComandaGroup(val groupName: String?, val printer: Printer?, val items: List<ComandaItem>)
 
+/** El campo "station" de cada producto es texto libre que escribe el admin, así que para
+ * decidir qué va al Bar se compara sin distinguir mayúsculas/minúsculas ni espacios de más —
+ * igual que isBebidaStation() en docs/index.html. */
+private fun isBebidaStation(station: String?): Boolean = station?.trim()?.lowercase() == "bebidas"
+
+/** "Bar" si todos los ítems de la comanda son de la estación Bebidas, "Cocina" si ninguno lo
+ * es, o null (encabezado genérico "COMANDA") si la tickera recibe de ambos tipos mezclados —
+ * igual que comandaStationLabel() en docs/index.html. */
+private fun comandaStationLabel(items: List<ComandaItem>): String? {
+    val hasBebida = items.any { isBebidaStation(it.station) }
+    val hasOtro = items.any { !isBebidaStation(it.station) }
+    return when {
+        hasBebida && !hasOtro -> "Bar"
+        hasOtro && !hasBebida -> "Cocina"
+        else -> null
+    }
+}
+
 /** Igual que mergeComandaItems() en docs/index.html: junta en UNA sola fila (sumando la
  * cantidad) el mismo producto que aparece varias veces en "flat" — ej. una gaseosa pedida
  * suelta Y la misma gaseosa que trae el Combo 1 Y la que trae el Combo 2 son, antes de esto,
@@ -111,13 +129,13 @@ fun groupOrderForPrinters(
         return listOf(ComandaGroup(null, null, merged))
     }
 
-    val barPrinters = comandaPrinters.filter { it.stations.contains("Bebidas") }
-    val cocinaPrinters = comandaPrinters.filter { !it.stations.contains("Bebidas") }
+    val barPrinters = comandaPrinters.filter { p -> p.stations.any { isBebidaStation(it) } }
+    val cocinaPrinters = comandaPrinters.filter { p -> p.stations.none { isBebidaStation(it) } }
     val itemsByPrinterId = linkedMapOf<String, MutableList<ComandaItem>>()
     val sinAsignar = mutableListOf<ComandaItem>()
 
     merged.forEach { item ->
-        val target = if (item.station == "Bebidas") {
+        val target = if (isBebidaStation(item.station)) {
             barPrinters.firstOrNull() ?: cocinaPrinters.firstOrNull()
         } else {
             cocinaPrinters.firstOrNull()
@@ -138,13 +156,16 @@ fun groupOrderForPrinters(
     return groups
 }
 
-/** Igual que buildComandaText() en docs/index.html — mismo encabezado "COMANDA COCINA" aun
- * para el grupo que va al Bar, para que el texto impreso sea idéntico al de la web. */
+/** Igual que buildComandaText() en docs/index.html: el encabezado dice "COMANDA BAR" cuando
+ * todos los ítems de este grupo son bebidas, "COMANDA COCINA" cuando ninguno lo es, y
+ * "COMANDA" genérico cuando la tickera recibe de ambos tipos mezclados (una sola impresora
+ * configurada, sin ninguna marcada como Bar). */
 fun buildComandaText(tableLabel: String, items: List<ComandaItem>): String {
     // Igual que toLocaleTimeString("es-VE", {hour:"2-digit", minute:"2-digit"}) en la web:
     // 12 horas con a. m./p. m., no 24 horas.
     val timeStr = SimpleDateFormat("hh:mm a", Locale("es", "VE")).format(Date())
-    val header = "*COMANDA COCINA*\n$tableLabel — $timeStr\n\n"
+    val label = comandaStationLabel(items)
+    val header = "*COMANDA${if (label != null) " " + label.uppercase() else ""}*\n$tableLabel — $timeStr\n\n"
     val body = items.joinToString("\n") { it ->
         var row = "${it.qty}x ${it.name}"
         if (it.note.isNotBlank()) row += "\n   (${it.note})"
