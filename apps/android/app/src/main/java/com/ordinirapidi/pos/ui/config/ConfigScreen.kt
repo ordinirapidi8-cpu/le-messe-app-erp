@@ -3,6 +3,7 @@ package com.ordinirapidi.pos.ui.config
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -146,9 +147,24 @@ private fun ConfigMenu(onSelect: (String) -> Unit) {
     }
 }
 
+// scrollable = true (por defecto): el contenido puede ser más largo que la pantalla (ej.
+// Corte Z con muchas combinaciones de "método de pago", una por cada pago mixto distinto),
+// y sin esto los botones de abajo quedaban fuera de la pantalla y SIN FORMA de llegar a
+// ellos — ni un scroll los mostraba, porque esta Column no se desplazaba. scrollable = false
+// lo usan las 3 pantallas que ya traen su propia lista con scroll (LazyColumn +
+// Modifier.weight(1f, fill=false)): una Column que se desplaza Y además tiene un hijo con
+// weight() no es válida en Compose (weight necesita que el padre le dé una altura acotada,
+// y verticalScroll se la vuelve "infinita"), así que esas pantallas se quedan con el
+// comportamiento de antes — su propia LazyColumn interna ya resuelve el scroll de su lista.
 @Composable
-private fun ConfigSubScreen(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+private fun ConfigSubScreen(
+    title: String,
+    onBack: () -> Unit,
+    scrollable: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val base = Modifier.fillMaxWidth().padding(16.dp)
+    Column(if (scrollable) base.verticalScroll(rememberScrollState()) else base) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.Filled.ArrowBack, contentDescription = "Volver", tint = Light)
@@ -192,7 +208,7 @@ private fun RolesScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack: 
     // afuera por accidente (además de la protección del admin principal, que es aparte).
     var deleteConfirmUid by remember { mutableStateOf<String?>(null) }
 
-    ConfigSubScreen("Roles de usuario", onBack) {
+    ConfigSubScreen("Roles de usuario", onBack, scrollable = false) {
         Text(
             "Crea una cuenta para cada persona del equipo y asígnale un rol. Cada rol solo ve y puede usar su propio módulo.",
             color = Muted, style = MaterialTheme.typography.bodySmall
@@ -461,7 +477,7 @@ private fun ImpresorasScreen(vm: ConfigViewModel, onBack: () -> Unit) {
     var showForm by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Printer?>(null) }
 
-    ConfigSubScreen("Impresoras", onBack) {
+    ConfigSubScreen("Impresoras", onBack, scrollable = false) {
         Text(
             "Identifica cada tickera física: cuál manda los pedidos a cocina/bar y cuál imprime la factura en caja.",
             color = Muted, style = MaterialTheme.typography.bodySmall
@@ -826,7 +842,7 @@ private fun InsumosScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack
     var purchaseTarget by remember { mutableStateOf<InventoryItem?>(null) }
     var showNew by remember { mutableStateOf(false) }
 
-    ConfigSubScreen("Insumos y compras", onBack) {
+    ConfigSubScreen("Insumos y compras", onBack, scrollable = false) {
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(inventory, key = { it.id }) { item ->
                 val low = item.stock <= item.min
