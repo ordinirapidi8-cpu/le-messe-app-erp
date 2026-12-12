@@ -124,6 +124,15 @@ android {
     packaging {
         resources.excludes.add("META-INF/*")
     }
+
+    lint {
+        // Falso positivo conocido (bug 152554847 de androidx.activity): esta regla asume que
+        // cualquier uso de registerForActivityResult() depende de FragmentActivity con un
+        // Fragment viejo (<1.3.0) con onRequestPermissionsResult() roto. MainActivity extiende
+        // ComponentActivity (no FragmentActivity) y este proyecto no usa la librería Fragment
+        // para nada — es 100% Compose — así que la condición que detecta no aplica acá.
+        disable += "InvalidFragmentVersionForActivityResult"
+    }
 }
 
 dependencies {
