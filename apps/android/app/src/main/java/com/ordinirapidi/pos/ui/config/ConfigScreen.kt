@@ -767,8 +767,15 @@ private fun tableZone(tableId: String, tables: List<RestaurantTable>): String =
 // Directa (Delivery no existía todavía), y con mesa, la zona actual de esa mesa.
 private fun paymentChannel(r: com.ordinirapidi.pos.data.Payment, tables: List<RestaurantTable>): String {
     if (!r.channel.isNullOrBlank()) return r.channel
-    if (r.tableId.isEmpty()) return "Venta Directa"
-    return tableZone(r.tableId, tables)
+    // OJO: Payment.tableId está tipado como String (no nulable), pero los pagos "sin mesa"
+    // (Venta directa/Delivery, de antes de que existiera el campo channel) se guardaron en
+    // Firestore con tableId: null literal — y Firestore lo deserializa como null real por
+    // reflexión, saltándose el chequeo de nulidad de Kotlin en tiempo de compilación. Por eso
+    // acá se trata como nullable a propósito (NullPointerException real si no: tableId.isEmpty()
+    // revienta al llamar .length() sobre null) en vez de confiar en el tipo declarado.
+    val tid: String? = r.tableId
+    if (tid.isNullOrEmpty()) return "Venta Directa"
+    return tableZone(tid, tables)
 }
 
 // Igual que paymentMethodBreakdown(rows) en la web: si el pago se cobró con Pago mixto,
