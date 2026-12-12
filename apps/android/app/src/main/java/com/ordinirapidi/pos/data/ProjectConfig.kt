@@ -134,9 +134,13 @@ object ProjectConfigPrefs {
         )
     }
 
-    /** Para "Reconfigurar / cambiar de restaurante" en Configuración — ver ConfigScreen.kt. */
+    /** Para "Reconfigurar / cambiar de restaurante" en Configuración — ver ConfigScreen.kt.
+     * commit() (síncrono, bloquea hasta terminar) y NO apply() (asíncrono) a propósito: justo
+     * después de esto, ese mismo botón mata el proceso a propósito (Process.killProcess) — con
+     * apply() esa escritura podía no alcanzar a llegar al disco antes de que el proceso muriera,
+     * dejando el restaurante viejo guardado como si nunca se hubiera tocado "Reconfigurar". */
     fun clear(context: Context) {
-        prefs(context).edit().clear().apply()
+        prefs(context).edit().clear().commit()
     }
 
     fun hasConfig(context: Context): Boolean = load(context) != null

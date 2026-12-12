@@ -1588,7 +1588,7 @@ private fun DispositivoScreen(onBack: () -> Unit) {
                     onClick = {
                         showConfirm = false
                         com.ordinirapidi.pos.data.ProjectConfigPrefs.clear(context)
-                        com.ordinirapidi.pos.data.SessionPrefs.clear(context)
+                        com.ordinirapidi.pos.data.SessionPrefs.clearBlocking(context)
                         // Reinicia la app entera (no solo la sesión): así Firebase se vuelve a
                         // inicializar desde cero con el próximo google-services.json que se
                         // ingrese, sin listeners viejos del restaurante anterior colgando en

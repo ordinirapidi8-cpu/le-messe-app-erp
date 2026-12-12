@@ -32,6 +32,15 @@ object SessionPrefs {
         prefs(context).edit().remove(KEY_LOGIN_AT).apply()
     }
 
+    /** Igual que [clear], pero escribe en el disco de forma síncrona (bloquea hasta terminar)
+     * en vez de en segundo plano. Usar SOLO justo antes de matar el proceso a propósito (ver
+     * "Reconfigurar" en ConfigScreen.kt) — con [clear] normal (apply(), asíncrono) la escritura
+     * podía no alcanzar a llegar al disco antes de que Process.killProcess() cortara el proceso,
+     * dejando la marca vieja guardada como si nada. */
+    fun clearBlocking(context: Context) {
+        prefs(context).edit().remove(KEY_LOGIN_AT).commit()
+    }
+
     /** true si hay una marca de login guardada y todavía no pasaron 24 horas desde esa marca. */
     fun isSessionStillValid(context: Context): Boolean {
         val loginAt = prefs(context).getLong(KEY_LOGIN_AT, -1L)
