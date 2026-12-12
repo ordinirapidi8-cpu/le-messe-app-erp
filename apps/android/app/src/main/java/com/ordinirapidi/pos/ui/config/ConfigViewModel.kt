@@ -10,6 +10,7 @@ import com.ordinirapidi.pos.data.Payment
 import com.ordinirapidi.pos.data.PendingPurchaseImportRow
 import com.ordinirapidi.pos.data.Printer
 import com.ordinirapidi.pos.data.PurchaseCostMode
+import com.ordinirapidi.pos.data.PurchaseOrder
 import com.ordinirapidi.pos.data.RestaurantConfig
 import com.ordinirapidi.pos.data.RestaurantTable
 import com.ordinirapidi.pos.data.StaffMember
@@ -162,6 +163,16 @@ class ConfigViewModel : ViewModel() {
                 onDone(e)
             }
         }
+    }
+
+    // Igual que lastPurchaseRows en la web (se llena al abrir Insumos, ver InsumosScreen),
+    // para el botón "📤 Exportar compras (CSV)" — no es un listener en vivo, se recarga cada
+    // vez que se llama loadPurchaseHistory().
+    private val _purchaseHistory = MutableStateFlow<List<PurchaseOrder>>(emptyList())
+    val purchaseHistory: StateFlow<List<PurchaseOrder>> = _purchaseHistory
+
+    fun loadPurchaseHistory() {
+        viewModelScope.launch { _purchaseHistory.value = repo.recentPurchaseOrders() }
     }
 
     // ---------------- Impresoras ----------------

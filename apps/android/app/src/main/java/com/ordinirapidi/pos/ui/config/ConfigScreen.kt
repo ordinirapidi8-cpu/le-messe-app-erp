@@ -75,6 +75,11 @@ import java.util.Locale
 
 private fun money(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
 
+// Igual que Number(x) en un valor de celda .xlsx (la web): sin ceros de relleno ni "." suelto
+// si es entero — para que el CSV de exportación no muestre "10.00" cuando es "10".
+private fun trimmedDecimal(v: Double): String =
+    String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+
 private data class ConfigItem(
     val key: String,
     val icon: String,
@@ -949,6 +954,12 @@ private fun InsumosScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack
     var purchaseImportError by remember { mutableStateOf<String?>(null) }
     var showPurchaseImport by remember { mutableStateOf(false) }
 
+    // Igual que "📤 Excel" (stock) y "📤 Excel" (historial de compras) en la web, pero a CSV
+    // (ver CsvExport.kt). El historial no tiene pantalla propia en nativo todavía — se carga
+    // en segundo plano al abrir Insumos, solo para tener algo que exportar.
+    val purchaseHistory by vm.purchaseHistory.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadPurchaseHistory() }
+
     val purchaseImportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri ->
@@ -1023,6 +1034,63 @@ private fun InsumosScreen(vm: ConfigViewModel, currentStaff: StaffMember, onBack
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Surface2)
             ) { Text("📦 Compra del distribuidor (CSV)", color = Accent, style = MaterialTheme.typography.bodySmall) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    val sorted = inventory.sortedWith(
+                        compareBy({ it.category }, { it.name })
+                    )
+                    val rows = sorted.map { item ->
+                        listOf(
+                            item.name, item.category, item.unit,
+                            trimmedDecimal(item.stock), trimmedDecimal(item.min),
+                            if (item.stock <= item.min) "Bajo mínimo" else "OK"
+                        )
+                    }
+                    val dateStr = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+                    val uri = com.ordinirapidi.pos.print.buildCsvFile(
+                        context, "inventario_$dateStr",
+                        listOf("Nombre", "Categoría", "Unidad", "Stock actual", "Mínimo", "Estado"),
+                        rows
+                    )
+                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(sendIntent, "Exportar inventario"))
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+            ) { Text("📤 Exportar stock (CSV)", color = Light, style = MaterialTheme.typography.bodySmall) }
+            Button(
+                onClick = {
+                    val rows = purchaseHistory.map { r ->
+                        val when_ = r.createdAt?.toDate()
+                        val whenStr = when_?.let {
+                            java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("es", "VE")).format(it)
+                        } ?: ""
+                        listOf(
+                            whenStr, r.itemName, trimmedDecimal(r.quantity), r.unit,
+                            trimmedDecimal(r.totalCost), r.supplier ?: "", r.createdBy
+                        )
+                    }
+                    val dateStr = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+                    val uri = com.ordinirapidi.pos.print.buildCsvFile(
+                        context, "compras_$dateStr",
+                        listOf("Fecha", "Insumo", "Cantidad", "Unidad", "Costo total (US$)", "Proveedor", "Registrado por"),
+                        rows
+                    )
+                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(sendIntent, "Exportar compras"))
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+            ) { Text("📤 Exportar compras (CSV)", color = Light, style = MaterialTheme.typography.bodySmall) }
         }
         if (showNew) {
             Spacer(Modifier.height(10.dp))

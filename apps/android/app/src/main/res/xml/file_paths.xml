@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Rutas que el FileProvider (ver AndroidManifest.xml) puede compartir como content://.
-     Por ahora solo hace falta "cache-path" para los PDF de Reportes (ver PdfExport.kt),
-     que se guardan en context.cacheDir/pdfs/. -->
+     "pdfs" es para los PDF de Reportes (ver PdfExport.kt), en context.cacheDir/pdfs/.
+     "csv" es para los .csv de Insumos (ver CsvExport.kt: exportar stock/compras), en
+     context.cacheDir/csv/. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="pdfs" path="pdfs/" />
+    <cache-path name="csv" path="csv/" />
 </paths>

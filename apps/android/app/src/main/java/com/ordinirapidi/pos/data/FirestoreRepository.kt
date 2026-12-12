@@ -491,6 +491,18 @@ class FirestoreRepository {
         }
     }
 
+    /** Igual que loadAndRenderPurchaseHistory() en la web: últimas compras (más reciente
+     * primero, tope 100), para el botón "📤 Exportar compras (CSV)" en Insumos — ver
+     * InsumosScreen/CsvExport.kt. Trae todo de una vez (no es un listener en vivo, como
+     * paymentsBetween() para Reportes). */
+    suspend fun recentPurchaseOrders(limit: Long = 100): List<PurchaseOrder> {
+        val snap = db.collection("purchaseOrders")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(limit)
+            .get().await()
+        return snap.documents.mapNotNull { it.toObject(PurchaseOrder::class.java) }
+    }
+
     // ---------------- Impresoras (Config → Impresoras) ----------------
     /** Igual que "pr-new-save-btn" en la web: registra una tickera física. connType null =
      * "Sin conexión directa" (solo un registro organizativo, como hasta ahora). */
