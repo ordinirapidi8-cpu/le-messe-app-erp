@@ -72,7 +72,6 @@ import com.ordinirapidi.pos.print.buildFacturaText
 import com.ordinirapidi.pos.print.tryAutoPrintFactura
 import com.ordinirapidi.pos.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.ui.components.CategoryTileGrid
-import com.ordinirapidi.pos.ui.components.ProductImage
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.AccentSoft
 import com.ordinirapidi.pos.ui.theme.Bg
@@ -799,6 +798,9 @@ private fun QuickSaleScreen(cashierName: String, onDismiss: () -> Unit, onCharge
                     Column(Modifier.fillMaxWidth()) {
                     // Igual que en el Menú de Mesas: las tarjetas de producto van ANTES que
                     // la grilla de categorías (pedido del usuario, igual que en la web).
+                    // Pedido del usuario: "más sencillo" — ya no la imagen del producto,
+                    // solo el nombre (blanco) y el precio (naranja), para hacerlo más
+                    // compacto y dejarle más espacio a las categorías/carrito de abajo.
                     LazyVerticalGrid(
                         modifier = Modifier.heightIn(max = 260.dp),
                         columns = GridCells.Adaptive(minSize = 140.dp),
@@ -811,27 +813,24 @@ private fun QuickSaleScreen(cashierName: String, onDismiss: () -> Unit, onCharge
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Surface2)
                                     .clickable { addItem(item) }
+                                    .padding(10.dp)
                             ) {
-                                ProductImage(
-                                    image = item.image,
-                                    modifier = Modifier.fillMaxWidth().height(80.dp)
-                                )
-                                Column(Modifier.padding(10.dp)) {
-                                    Text(item.name, color = Light, style = MaterialTheme.typography.labelMedium)
-                                    Text(money(item.price), color = Accent, style = MaterialTheme.typography.bodySmall)
-                                }
+                                Text(item.name, color = Light, style = MaterialTheme.typography.labelMedium)
+                                Text(money(item.price), color = Accent, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    // Igual que .cat-grid/.cat-chip en la web: bloques de color de 3
-                    // columnas con ícono + nombre + conteo (ya no los FilterChip chicos).
+                    // Pedido del usuario: categorías más delgadas, una abajo de la otra (en
+                    // vez de la grilla de 3 columnas con tarjetas altas) — compact=true, sin
+                    // tocar el modo normal que sigue usando Mesas.
                     CategoryTileGrid(
                         categories = categories,
                         counts = categories.associateWith { c -> menu.count { it.category == c } },
                         selected = category,
                         countLabel = { "$it" },
-                        onSelect = { category = it }
+                        onSelect = { category = it },
+                        compact = true
                     )
                     }
                 },
