@@ -159,6 +159,51 @@ keyPassword=TU_PASSWORD
 juntos, fuera de este repo** (un gestor de contraseñas, un disco externo, un
 Drive privado) — son, literalmente, la única copia de tu identidad de firma.
 
+## Instalar/actualizar varias tablets a la vez (sin USB/Drive por tablet)
+
+Pasar el `.apk` por USB o Drive tablet por tablet funciona, pero no escala si
+tienes varias. Con **ADB** (viene con el SDK que ya instaló Android Studio)
+se puede instalar o actualizar en todas las tablets conectadas con un solo
+comando:
+
+```powershell
+cd apps/android
+.\install-all.ps1          # instala el APK ya compilado en cada tablet conectada
+.\install-all.ps1 -Build   # compila de nuevo y luego instala
+```
+
+(o doble clic en `install-all.bat`, que corre lo mismo).
+
+**Preparación, una sola vez por tablet:**
+1. Ajustes → Acerca de la tablet → toca "Número de compilación" 7 veces
+   (activa "Opciones de desarrollador").
+2. Ajustes → Sistema → Opciones de desarrollador → activa **"Depuración USB"**.
+3. Conecta el cable USB a tu PC → en la tablet aparece "¿Permitir depuración
+   USB?" → acepta y marca "Permitir siempre desde esta computadora".
+
+Desde ahí, cada vez que corras el script con esa tablet conectada, se
+actualiza sola — sin copiar ningún archivo a mano.
+
+**Sin cable, por Wi-Fi (Android 11+):** en la misma tablet, dentro de
+Opciones de desarrollador, activa **"Depuración inalámbrica"** → "Emparejar
+dispositivo con código" → te da una IP:puerto y un código de 6 dígitos.
+En tu PC, una sola vez:
+
+```powershell
+adb pair <ip>:<puerto_de_emparejado> <código>
+adb connect <ip>:<puerto_que_muestra_la_pantalla_principal>
+```
+
+De ahí en adelante, mientras la tablet esté en la misma red Wi-Fi,
+`install-all.ps1` la encuentra sola — no hace falta volver a conectar el
+cable para instalar actualizaciones.
+
+Si vas a manejar muchas tablets en varios restaurantes y ADB empieza a quedar
+corto, lo siguiente en escala es una solución de MDM (ej. Hexnode, Miradore,
+Scalefusion — todas tienen un plan gratis para pocos dispositivos) que
+instala/actualiza la app sola, por aire, sin tocar cada tablet. No hace
+falta hoy con pocas tablets, pero vale saber que existe si el proyecto crece.
+
 ## Primer arranque (en Android Studio)
 
 1. Instala Android Studio (incluye el SDK y un emulador de Android).
