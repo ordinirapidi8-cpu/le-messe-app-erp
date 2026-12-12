@@ -18,6 +18,18 @@ val localProps = Properties().apply {
 }
 val firebaseEmulatorHost = (localProps.getProperty("firebase.emulator.host") ?: "10.0.2.2")
 
+// Firma de release: credenciales en apps/android/keystore.properties, que NUNCA se sube a
+// git (ver .gitignore) — el .jks real vive en apps/android/keystore/release.jks, también
+// gitignored. Generado con keytool -genkeypair (ver apps/android/README.md: "Firmar el APK
+// de release"). Si este archivo no existe (ej. clonaste el repo en otra PC y todavía no
+// tienes el keystore), el release queda SIN FIRMAR: compila igual, pero no se puede
+// instalar hasta tener el keystore y volver a compilar.
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val hasReleaseKeystore = keystoreProps.getProperty("storeFile") != null
+
 android {
     namespace = "com.ordinirapidi.pos"
     compileSdk = 36
@@ -88,10 +100,24 @@ android {
         jvmTarget = "17"
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

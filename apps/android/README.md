@@ -99,6 +99,66 @@ de Gradle eliminó una API interna que AGP 8.x todavía usa. Si ves ese error,
 revisa que `gradle/wrapper/gradle-wrapper.properties` siga apuntando a
 `gradle-8.10.2-bin.zip` y no a una 9.x.
 
+## Firmar el APK de release (distribución directa, sin Play Store)
+
+Como se definió "distribución directa, sin Play Store" (ver "Pendiente" más
+abajo), el certificado con el que firmes el APK es **tu propia identidad
+permanente para esta app**: Android exige que TODA actualización futura esté
+firmada con el MISMO certificado que la instalación que ya tienen tus
+restaurantes — si lo pierdes, no hay forma de recuperarlo ni de "resetearlo"
+con Google (eso solo existe con Play App Signing, que acá no aplica). La
+única salida sería publicar la app con otro `applicationId`, lo que para
+cada restaurante significa desinstalar la vieja (perdiendo lo que tenga en
+caché local) e instalar la nueva desde cero.
+
+**Dónde viven las credenciales** (ninguna de las dos se sube a git — ver
+`.gitignore` en la raíz):
+- `apps/android/keystore.properties` — `storeFile`, `storePassword`,
+  `keyAlias`, `keyPassword`.
+- `apps/android/keystore/release.jks` — el keystore mismo (formato PKCS12:
+  una sola password sirve tanto para el store como para la clave).
+
+Si ya existen ambos archivos, **no tienes que hacer nada más**: `app/build.gradle.kts`
+los detecta solo (`hasReleaseKeystore`) y firma automáticamente cualquier
+build `release` con ese certificado. Compila con:
+
+```bash
+cd apps/android
+./gradlew assembleProdRelease
+```
+
+El APK firmado queda en
+`apps/android/app/build/outputs/apk/prod/release/app-prod-release.apk`,
+listo para copiar a una tablet e instalar (con "Orígenes desconocidos"
+habilitado, ya que no viene de Play Store).
+
+**Si todavía no existen** (por ejemplo, clonaste el repo en otra PC y es la
+primera vez): generas tu propio keystore con `keytool` (viene con el JDK
+que ya usa Android Studio) —
+
+```bash
+cd apps/android
+mkdir -p keystore
+keytool -genkeypair -v -keystore keystore/release.jks -alias restpos \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=RestPOS, OU=RestPOS, O=RestPOS, L=Caracas, ST=Distrito Capital, C=VE"
+```
+
+Te va a pedir una contraseña (dos veces, para el store y para la clave —
+`keytool` avisa que con PKCS12 usa la misma para ambas, está bien). Después
+creas `apps/android/keystore.properties` con ese mismo formato:
+
+```properties
+storeFile=keystore/release.jks
+storePassword=TU_PASSWORD
+keyAlias=restpos
+keyPassword=TU_PASSWORD
+```
+
+**En cuanto termines, respalda `keystore.properties` y `keystore/release.jks`
+juntos, fuera de este repo** (un gestor de contraseñas, un disco externo, un
+Drive privado) — son, literalmente, la única copia de tu identidad de firma.
+
 ## Primer arranque (en Android Studio)
 
 1. Instala Android Studio (incluye el SDK y un emulador de Android).
@@ -176,7 +236,13 @@ revisa que `gradle/wrapper/gradle-wrapper.properties` siga apuntando a
   confirmar que el corte automático funciona con tu modelo de impresora
   (si los acentos salen mal, revisar el comentario sobre `SELECT_CODEPAGE`
   en `EscPos.kt` — puede que tu impresora use otro número de tabla).
-- **Ícono/nombre de la app** y firma del APK para distribución directa
-  (sin Play Store, según se definió).
-- El prototipo Kotlin/Compose (`ui/`, `data/`) quedó sin usar — evaluar más
-  adelante si se borra o si en algún momento conviene retomarlo.
+- **Ícono/nombre de la app**: todavía pendiente (la firma del APK para
+  distribución directa ya está resuelta — ver "Firmar el APK de release"
+  arriba).
+- **Nota sobre la introducción de este README (arriba)**: describe el enfoque
+  WebView como el actual, pero eso quedó desactualizado — `MainActivity.kt`
+  ya arranca directo en `AppNav()` (Jetpack Compose nativo, carpetas `ui/` y
+  `data/`), que es donde ha estado pasando el desarrollo real desde entonces.
+  El flujo WebView (`docs/index.html` empaquetado + `PrinterBridge` como
+  `window.AndroidPrinter`) sigue en el repo por si hiciera falta volver atrás,
+  pero no es lo que corre hoy.

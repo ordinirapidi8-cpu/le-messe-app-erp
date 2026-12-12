@@ -17,6 +17,12 @@ apps/android/local.properties
 apps/android/.idea/
 **/google-services.json
 
+# Keystore de firma de release (ver apps/android/README.md: "Firmar el APK de release").
+# Si esto se pierde, no se pueden volver a publicar actualizaciones de la misma app —
+# respáldalo tú mismo FUERA del repo, nunca lo subas a git.
+apps/android/keystore.properties
+apps/android/keystore/
+
 # Web
 apps/web-admin/dist/
 apps/web-admin/.env*
