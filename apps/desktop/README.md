@@ -72,9 +72,8 @@ JDK 17 fijo, nunca pega con ninguno de estos problemas.
 ## Próximos pasos (en orden; los dos primeros ya cumplidos)
 
 1. ~~Confirmar que `gradlew run` abre la ventana con el login~~ — listo.
-2. ~~Implementar el cliente REST de Firestore/Identity Toolkit~~ — listo (login real,
-   restaura sesión 24hs, pantalla de configurar dispositivo). Pendiente de que el usuario lo
-   pruebe de punta a punta en su PC.
+2. ~~Implementar el cliente REST de Firestore/Identity Toolkit~~ — listo y confirmado de
+   punta a punta en la PC del usuario: login real, lee `staff/{uid}` y muestra nombre/rol.
 3. Portar pantalla por pantalla el resto de la app (mesas, cocina, menú, etc.), reusando
    `ui/theme/Theme.kt` y el mismo patrón de `LoginScreen.kt` — reemplazando la `HomeScreen.kt`
    provisoria de a poco.
