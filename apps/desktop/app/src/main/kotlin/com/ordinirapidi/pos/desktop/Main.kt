@@ -7,15 +7,17 @@ package com.ordinirapidi.pos.desktop
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.ordinirapidi.pos.desktop.ui.login.LoginScreen
 import com.ordinirapidi.pos.ui.theme.RestaurantPOSTheme
 
 fun main() = application {
+    // Sin "position": por defecto ya es WindowPosition.PlatformDefault (que decida Windows
+    // dónde ponerla). Antes la sacábamos a mano con WindowPosition(PlatformDefault.x, .y) —
+    // PlatformDefault no tiene coordenadas reales (es un valor "sin especificar"), así que
+    // esos .x/.y daban NaN y reventaban al abrir la ventana ("Cannot round NaN value").
     val windowState = rememberWindowState(
-        position = WindowPosition(WindowPosition.PlatformDefault.x, WindowPosition.PlatformDefault.y),
         size = DpSize(1100.dp, 700.dp)
     )
     Window(
