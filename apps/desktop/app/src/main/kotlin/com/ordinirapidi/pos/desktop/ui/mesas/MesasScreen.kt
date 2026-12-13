@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -294,12 +296,24 @@ fun MesasScreen(role: String) {
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 Row(Modifier.fillMaxSize()) {
-                    Column(Modifier.weight(1.3f).fillMaxHeight()) {
+                    // OJO: acá NO se le pone weight(1f) a la LazyVerticalGrid de productos. Eso
+                    // ya causó un bug (ver el comentario de Android en MesasScreen.kt línea 426):
+                    // si lo que queda abajo (categorías) pide más que la parte que le tocaría a
+                    // la grilla, la grilla termina con alto cero -- productos invisibles, como
+                    // pasó acá. En vez de eso: toda esta columna con su propio scroll, y la
+                    // grilla con un alto máximo fijo (heightIn), igual que el layout angosto de
+                    // Android (el que sí quedó probado que nunca colapsa).
+                    Column(
+                        Modifier
+                            .weight(1.3f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                    ) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 150.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.heightIn(max = 460.dp)
                         ) {
                             items(menu.filter { it.category == activeCategory }, key = { it.id }) { item ->
                                 ProductCard(
