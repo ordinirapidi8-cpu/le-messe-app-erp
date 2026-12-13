@@ -16,12 +16,34 @@ modo kiosco). Esta carpeta es el punto de partida de un reemplazo nativo, todav�
   `data/FirestoreRestClient.kt`. Incluye una pantalla de "Configurar esta PC" (pegar el bloque
   `firebaseConfig` del restaurante, la primera vez) y restaura la sesión sola al reabrir la app
   durante 24hs, igual que Android (ver `data/SessionStore.kt`).
-- **Sí, pero PROVISORIO**: después de iniciar sesión se ve una pantalla simple que solo
-  confirma el nombre/rol del personal (`ui/home/HomeScreen.kt`) — no son las pantallas reales
-  de mesas/cocina/menú todavía.
-- **Todavía NO**: el resto de las pantallas de la app (mesas, cocina, menú, caja, etc.).
+- **Sí**: después de iniciar sesión, `ui/home/AppShell.kt` (reemplaza a la `HomeScreen.kt`
+  provisoria) muestra la barra superior (restaurante/personal/"Cerrar sesión"), revisa la
+  licencia (`config/license`, igual que Android) y la navegación por pestañas según el rol del
+  personal (`mesero` ve Mesas/Pedidos, `admin` ve todas, etc. — igual que `allowedTabsFor()` en
+  Android/web).
+- **Sí**: la pestaña **Mesas** (`ui/mesas/MesasScreen.kt`) — zonas (Comedor/Patio), grilla de
+  mesas con el mismo color según el tiempo que llevan abiertas, tomar un pedido (categorías +
+  productos + carrito), "Hacer pedido" (manda a `kitchenTickets` y descuenta inventario, igual
+  que Android), agregar/eliminar mesa, alta/edición/borrado de productos del menú y administrar
+  categorías (renombrar/borrar). Ver "Limitaciones conocidas" abajo para lo que falta de Mesas.
+- **Todavía NO**: Pedidos/Cocina, Bar, Caja y Config — las pestañas aparecen (si el rol las ve)
+  pero muestran "todavía no portado a escritorio".
 - **Todavía NO**: empaquetado en un instalador (.msi/.exe). Por ahora se corre directo con
   Gradle (`run`), que alcanza para probar que todo compila y se ve bien.
+
+## Limitaciones conocidas de este enfoque (REST en vez del SDK de Firebase)
+
+- **Sin tiempo real**: el SDK de Android/web se entera al instante de cualquier cambio
+  (`addSnapshotListener`). La API REST simple no tiene eso — acá se refresca por *polling* cada
+  3 segundos (`data/DesktopRepository.kt`). Un cambio hecho desde la web o un celular puede
+  tardar hasta ese rato en aparecer en esta PC, y viceversa.
+- **Dentro de Mesas, todavía falta**: combos (`comboItems`) y receta (`recipe`) en el
+  formulario de producto — el formulario de acá solo edita nombre/categoría/estación/precio/
+  descripción; selector de foto del producto; fusionar/mover mesas (la función ya existe en
+  `DesktopRepository.mergeTables()`, falta la UI); imprimir la comanda o la cuenta en una
+  tickera física (`PrinterBridge.kt`/`ComandaPrinter.kt` en Android son específicos de Android,
+  Bluetooth/USB incluido) — el pedido igual queda guardado en Firestore, pero hay que mirar la
+  pantalla de Cocina (cuando esté portada) o imprimir a mano mientras tanto.
 
 ## Requisitos
 
@@ -74,8 +96,10 @@ JDK 17 fijo, nunca pega con ninguno de estos problemas.
 1. ~~Confirmar que `gradlew run` abre la ventana con el login~~ — listo.
 2. ~~Implementar el cliente REST de Firestore/Identity Toolkit~~ — listo y confirmado de
    punta a punta en la PC del usuario: login real, lee `staff/{uid}` y muestra nombre/rol.
-3. Portar pantalla por pantalla el resto de la app (mesas, cocina, menú, etc.), reusando
-   `ui/theme/Theme.kt` y el mismo patrón de `LoginScreen.kt` — reemplazando la `HomeScreen.kt`
-   provisoria de a poco.
+3. Portar pantalla por pantalla el resto de la app:
+   - ~~Mesas~~ — listo (ver "Limitaciones conocidas" arriba para lo que falta puntualmente).
+   - Pedidos/Cocina (y Bar, si el Módulo de Bar está prendido).
+   - Caja (cobrar, dividir cuenta, venta directa/delivery, reportes/Corte Z).
+   - Config (empresa, roles de usuario, insumos y compras, impresoras, menú/categorías a fondo).
 4. Recién ahí pensar en empaquetar un instalador `.msi`/`.exe` de verdad
    (`compose.desktop.application.nativeDistributions`).

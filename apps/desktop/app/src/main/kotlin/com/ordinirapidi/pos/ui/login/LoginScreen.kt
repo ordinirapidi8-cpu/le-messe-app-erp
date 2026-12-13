@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.ordinirapidi.pos.desktop.data.AuthSessionManager
+import com.ordinirapidi.pos.desktop.data.DesktopRepository
 import com.ordinirapidi.pos.desktop.data.FirebaseProjectConfig
 import com.ordinirapidi.pos.desktop.data.FirestoreRestClient
 import com.ordinirapidi.pos.desktop.data.IdentityToolkitClient
@@ -97,11 +99,14 @@ fun LoginScreen(config: FirebaseProjectConfig, onSignedIn: (StaffMember) -> Unit
                                         ?: throw IllegalStateException(
                                             "Este usuario no está registrado como personal del restaurante."
                                         )
+                                    val sessionWithEmail = session.copy(email = session.email.ifBlank { emailTrimmed })
                                     SessionStore.markLogin(
-                                        refreshToken = session.refreshToken,
-                                        uid = session.uid,
-                                        email = session.email.ifBlank { emailTrimmed }
+                                        refreshToken = sessionWithEmail.refreshToken,
+                                        uid = sessionWithEmail.uid,
+                                        email = sessionWithEmail.email
                                     )
+                                    AuthSessionManager.start(config, sessionWithEmail)
+                                    DesktopRepository.start()
                                     staff
                                 }
                         }

@@ -15,12 +15,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.ordinirapidi.pos.desktop.data.AuthSessionManager
+import com.ordinirapidi.pos.desktop.data.BcvRateProvider
+import com.ordinirapidi.pos.desktop.data.DesktopRepository
 import com.ordinirapidi.pos.desktop.data.DeviceConfigStore
 import com.ordinirapidi.pos.desktop.data.FirestoreRestClient
 import com.ordinirapidi.pos.desktop.data.IdentityToolkitClient
 import com.ordinirapidi.pos.desktop.data.SessionStore
 import com.ordinirapidi.pos.desktop.data.StaffMember
-import com.ordinirapidi.pos.desktop.ui.home.HomeScreen
+import com.ordinirapidi.pos.desktop.ui.home.AppShell
 import com.ordinirapidi.pos.desktop.ui.login.LoginScreen
 import com.ordinirapidi.pos.desktop.ui.setup.DeviceSetupScreen
 import com.ordinirapidi.pos.ui.theme.RestaurantPOSTheme
@@ -38,6 +41,9 @@ private sealed class Screen {
 }
 
 fun main() = application {
+    // Igual que RestaurantApp.onCreate() en Android: arranca una sola vez, sin importar si
+    // hay sesión — es una API pública, no necesita estar logueado.
+    BcvRateProvider.startAutoRefresh()
     val windowState = rememberWindowState(size = DpSize(1100.dp, 700.dp))
     Window(onCloseRequest = ::exitApplication, title = "RestPOS", state = windowState) {
         RestaurantPOSTheme {
@@ -70,6 +76,8 @@ fun main() = application {
                             .getOrThrow()
                             ?: throw IllegalStateException("Usuario ya no registrado como personal.")
                         SessionStore.markLogin(session.refreshToken, session.uid, session.email)
+                        AuthSessionManager.start(cfg, session)
+                        DesktopRepository.start()
                         staff
                     }
                 }
@@ -94,14 +102,18 @@ fun main() = application {
                     onReconfigure = {
                         DeviceConfigStore.clear()
                         SessionStore.clear()
+                        AuthSessionManager.clear()
+                        DesktopRepository.stop()
                         config = null
                         screen = Screen.DeviceSetup
                     }
                 )
-                is Screen.Home -> HomeScreen(
+                is Screen.Home -> AppShell(
                     staff = s.staff,
                     onLogout = {
                         SessionStore.clear()
+                        AuthSessionManager.clear()
+                        DesktopRepository.stop()
                         screen = Screen.Login
                     }
                 )
