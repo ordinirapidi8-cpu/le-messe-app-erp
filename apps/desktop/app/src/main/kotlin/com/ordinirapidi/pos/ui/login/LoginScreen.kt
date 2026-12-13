@@ -1,9 +1,7 @@
-// Basado en apps/android/.../ui/login/LoginScreen.kt — misma estructura visual (Regla 1).
-// Lo que falta acá, a propósito, es la conexión real a Firestore: Firebase no tiene SDK
-// oficial para un escritorio Java/Kotlin puro (sí para Android y para navegador/web), así
-// que ese pedazo hay que reescribirlo a mano contra la API REST de Firestore/Identity
-// Toolkit — es el siguiente paso, no esta pantalla. Mientras tanto, windows-kiosk/ ya
-// resuelve esto mismo en producción (reusa el SDK web dentro de un navegador en modo kiosco).
+// Basado en apps/android/.../ui/login/LoginScreen.kt — misma estructura visual (Regla 1), pero
+// en vez de FirebaseAuth.signInWithEmailAndPassword() + Firestore SDK, acá se habla directo
+// con las APIs REST (IdentityToolkitClient + FirestoreRestClient), porque Firebase no tiene SDK
+// oficial para un escritorio Java/Kotlin puro.
 package com.ordinirapidi.pos.desktop.ui.login
 
 import androidx.compose.foundation.layout.Box
@@ -19,24 +17,36 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.ordinirapidi.pos.desktop.data.FirebaseProjectConfig
+import com.ordinirapidi.pos.desktop.data.FirestoreRestClient
+import com.ordinirapidi.pos.desktop.data.IdentityToolkitClient
+import com.ordinirapidi.pos.desktop.data.SessionStore
+import com.ordinirapidi.pos.desktop.data.StaffMember
 import com.ordinirapidi.pos.ui.theme.Light
 import com.ordinirapidi.pos.ui.theme.Muted
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
-fun LoginScreen() {
+fun LoginScreen(config: FirebaseProjectConfig, onSignedIn: (StaffMember) -> Unit, onReconfigure: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -74,14 +84,42 @@ fun LoginScreen() {
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
-                    // TODO: acá va la llamada real a Firestore/Identity Toolkit por REST,
-                    // no un mensaje fijo — ver el comentario de arriba del archivo.
-                    error = "Conexión a Firestore todavía no implementada en la versión de escritorio."
+                    loading = true
+                    error = null
+                    val emailTrimmed = email.trim()
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            IdentityToolkitClient.signInWithPassword(config.apiKey, emailTrimmed, password)
+                                .mapCatching { session ->
+                                    val staff = FirestoreRestClient
+                                        .getStaffMember(config.projectId, session.idToken, session.uid)
+                                        .getOrThrow()
+                                        ?: throw IllegalStateException(
+                                            "Este usuario no está registrado como personal del restaurante."
+                                        )
+                                    SessionStore.markLogin(
+                                        refreshToken = session.refreshToken,
+                                        uid = session.uid,
+                                        email = session.email.ifBlank { emailTrimmed }
+                                    )
+                                    staff
+                                }
+                        }
+                        loading = false
+                        result.fold(
+                            onSuccess = { staff -> onSignedIn(staff) },
+                            onFailure = { e -> error = e.message ?: "No se pudo iniciar sesión." }
+                        )
+                    }
                 },
-                enabled = email.isNotBlank() && password.isNotBlank(),
+                enabled = !loading && email.isNotBlank() && password.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Entrar")
+                Text(if (loading) "Entrando…" else "Entrar")
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onReconfigure) {
+                Text("¿Problema para conectar? Reconfigurar este dispositivo", color = Muted)
             }
         }
     }

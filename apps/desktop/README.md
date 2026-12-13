@@ -9,12 +9,17 @@ modo kiosco). Esta carpeta es el punto de partida de un reemplazo nativo, todav�
 
 - **Sí**: una ventana de escritorio real, con la misma pantalla de login y los mismos colores
   que la app Android (Regla 1) — `app/src/main/kotlin/com/ordinirapidi/pos/ui/theme/Theme.kt`
-  es copia exacta del archivo de Android, y `ui/login/LoginScreen.kt` tiene la misma estructura
-  visual que `apps/android/.../ui/login/LoginScreen.kt`.
-- **Todavía NO**: conexión real a Firestore. El botón "Entrar" solo muestra un mensaje fijo.
-  Firebase Auth/Firestore no tienen SDK oficial para un escritorio Java/Kotlin puro (sí para
-  Android y para navegador/web) — hay que hablarle a su API REST a mano. Ese es el siguiente
-  paso grande, no está hecho todavía.
+  es copia exacta del archivo de Android.
+- **Sí**: login de verdad, hablando directo con las APIs REST de Firebase (Identity Toolkit
+  para auth, Firestore REST para leer `staff/{uid}`) ya que no hay SDK de Firebase para un
+  escritorio Java/Kotlin puro — ver `data/IdentityToolkitClient.kt` y
+  `data/FirestoreRestClient.kt`. Incluye una pantalla de "Configurar esta PC" (pegar el bloque
+  `firebaseConfig` del restaurante, la primera vez) y restaura la sesión sola al reabrir la app
+  durante 24hs, igual que Android (ver `data/SessionStore.kt`).
+- **Sí, pero PROVISORIO**: después de iniciar sesión se ve una pantalla simple que solo
+  confirma el nombre/rol del personal (`ui/home/HomeScreen.kt`) — no son las pantallas reales
+  de mesas/cocina/menú todavía.
+- **Todavía NO**: el resto de las pantallas de la app (mesas, cocina, menú, caja, etc.).
 - **Todavía NO**: empaquetado en un instalador (.msi/.exe). Por ahora se corre directo con
   Gradle (`run`), que alcanza para probar que todo compila y se ve bien.
 
@@ -64,12 +69,14 @@ verificado corriendo `gradlew run` de verdad, no adivinado:
 `apps/android` se queda tal cual (Gradle 8.10.2, Kotlin 2.0.21): ahí se compila siempre con un
 JDK 17 fijo, nunca pega con ninguno de estos problemas.
 
-## Próximos pasos (en orden; el primero ya cumplido)
+## Próximos pasos (en orden; los dos primeros ya cumplidos)
 
 1. ~~Confirmar que `gradlew run` abre la ventana con el login~~ — listo.
-2. Implementar el cliente REST de Firestore/Identity Toolkit (reemplaza a
-   `FirestoreRepository`/`SessionPrefs` de Android, que dependen del SDK de Android).
+2. ~~Implementar el cliente REST de Firestore/Identity Toolkit~~ — listo (login real,
+   restaura sesión 24hs, pantalla de configurar dispositivo). Pendiente de que el usuario lo
+   pruebe de punta a punta en su PC.
 3. Portar pantalla por pantalla el resto de la app (mesas, cocina, menú, etc.), reusando
-   `ui/theme/Theme.kt` y el mismo patrón de `LoginScreen.kt`.
+   `ui/theme/Theme.kt` y el mismo patrón de `LoginScreen.kt` — reemplazando la `HomeScreen.kt`
+   provisoria de a poco.
 4. Recién ahí pensar en empaquetar un instalador `.msi`/`.exe` de verdad
    (`compose.desktop.application.nativeDistributions`).

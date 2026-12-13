@@ -31,6 +31,16 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
+
+    // Para hablar con las APIs REST de Firebase (Identity Toolkit + Firestore) a mano, ya que
+    // no hay SDK oficial de Firebase para un escritorio Java/Kotlin puro — ver data/*.kt.
+    // org.json: la misma librería que ya usa Android por dentro (misma API JSONObject que
+    // ProjectConfig.kt), acá declarada explícita porque un JVM plano no la trae de fábrica.
+    implementation("org.json:json:20260814")
+    // kotlinx-coroutines: Compose ya lo trae transitivamente para sus propios mecanismos
+    // (LaunchedEffect, etc.), pero se declara explícito para no depender de esa transitividad
+    // al usar Dispatchers/launch/withContext directamente en el código de la app.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
 }
 
 compose.desktop {
