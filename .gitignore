@@ -23,6 +23,15 @@ apps/android/.idea/
 apps/android/keystore.properties
 apps/android/keystore/
 
+# Desktop (Kotlin + Compose Multiplatform)
+apps/desktop/.gradle/
+apps/desktop/build/
+apps/desktop/app/build/
+apps/desktop/*.iml
+apps/desktop/app/*.iml
+apps/desktop/.idea/
+apps/desktop/local.properties
+
 # Web
 apps/web-admin/dist/
 apps/web-admin/.env*

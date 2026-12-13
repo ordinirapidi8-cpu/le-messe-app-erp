@@ -1,0 +1,30 @@
+// Punto de entrada de la versión de escritorio "de verdad nativa" (Kotlin + Compose
+// Multiplatform, target Desktop) — no es un navegador embebido, es una app JVM normal con
+// su propia ventana. Por ahora solo muestra la pantalla de login (mismo look que Android,
+// Regla 1); todavía no habla con Firestore (ver comentario en ui/login/LoginScreen.kt).
+package com.ordinirapidi.pos.desktop
+
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.ordinirapidi.pos.desktop.ui.login.LoginScreen
+import com.ordinirapidi.pos.ui.theme.RestaurantPOSTheme
+
+fun main() = application {
+    val windowState = rememberWindowState(
+        position = WindowPosition(WindowPosition.PlatformDefault.x, WindowPosition.PlatformDefault.y),
+        size = DpSize(1100.dp, 700.dp)
+    )
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "RestPOS",
+        state = windowState
+    ) {
+        RestaurantPOSTheme {
+            LoginScreen()
+        }
+    }
+}
