@@ -28,6 +28,18 @@ fijo a uno solo. Sirve para instalar en cualquier cliente.
 
 ## Instalación
 
+### Opción simple: un solo archivo
+
+Pedile a Claude `RestPOS-Setup.bat` (un instalador de un solo archivo que ya trae
+`docs/` y `windows-kiosk/` adentro, comprimidos — no es parte del repositorio, hay
+que generarlo de nuevo cada vez que cambie algo en esas dos carpetas). Copialo a la
+PC como quieras (USB, un enlace, un chat) y hacele doble clic: pregunta en qué
+carpeta instalar (por defecto `%USERPROFILE%\RestPOS`), copia todo ahí y deja el
+arranque automático listo — sin clonar nada, sin Git, sin ZIP de GitHub. Después
+seguí desde el paso 3 de abajo.
+
+### Opción manual (clonando o descargando el repositorio)
+
 1. Copia **estas dos carpetas juntas** (una al lado de la otra, mismo padre) a la PC:
    `docs/` y `windows-kiosk/`. Si la PC tiene Git, lo más simple es clonar todo el
    repositorio ahí (`git clone https://github.com/ordinirapidi8-cpu/le-messe-app-erp`);
