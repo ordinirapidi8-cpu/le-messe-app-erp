@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -56,9 +58,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -295,16 +297,46 @@ fun MesasScreen(role: String) {
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 Row(Modifier.fillMaxSize()) {
-                    // Categorías FIJAS arriba (sin scroll) y la grilla de productos debajo con
-                    // su propio scroll interno (una LazyVerticalGrid ya scrollea sola). Antes
-                    // tenían las dos un solo scroll compartido, con la grilla primero: si el
-                    // mesero bajaba para tocar una categoría de la fila de más abajo, el scroll
-                    // se quedaba ahí abajo y los productos de esa categoría -- que aparecen
-                    // arriba de todo -- quedaban fuera de vista (parecía que "se perdían").
-                    // Con las categorías siempre visibles, tocar cualquiera no requiere scroll,
-                    // y como la grilla cambia de contenido, se le pone key(activeCategory) para
-                    // que also arranque de nuevo scrolleada arriba del todo cada vez.
-                    Column(Modifier.weight(1.3f).fillMaxHeight()) {
+                    // Igual que nativo: los productos van arriba y las categorías debajo (ver
+                    // el mismo comentario en Android -- con la categoría ya elegida, lo que se
+                    // toca todo el rato son los productos). El problema de antes NO era el
+                    // orden: es que, en esta ventana, productos + categorías juntos no entran
+                    // enteros sin scrollear -- y con un solo scroll compartido, si para tocar
+                    // una categoría de más abajo había que bajarlo, se quedaba abajo después de
+                    // elegirla y los productos (que están arriba de todo) quedaban fuera de
+                    // vista. El arreglo de verdad es ESTE: scrollState propio, y cada vez que
+                    // cambia la categoría elegida, lo manda de nuevo arriba del todo solo.
+                    val menuScrollState = rememberScrollState()
+                    LaunchedEffect(activeCategory) { menuScrollState.scrollTo(0) }
+                    Column(
+                        Modifier
+                            .weight(1.3f)
+                            .fillMaxHeight()
+                            .verticalScroll(menuScrollState)
+                    ) {
+                        LazyVerticalGrid(
+                            // Alto máximo fijo (no weight()), porque esta grilla vive adentro
+                            // de la Column de afuera que ya scrollea -- necesita un límite para
+                            // poder medirse. Para categorías con pocos productos (el caso de
+                            // hoy) entra entera, sin scroll propio. Si algún día una categoría
+                            // tuviera más productos de los que entran en ese alto, la grilla
+                            // scrollea sola adentro de ese espacio (scroll anidado -- Compose lo
+                            // resuelve solo, sin tener que desactivarle el scroll propio acá).
+                            columns = GridCells.Adaptive(minSize = 150.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.heightIn(max = 460.dp)
+                        ) {
+                            items(menu.filter { it.category == activeCategory }, key = { it.id }) { item ->
+                                ProductCard(
+                                    item = item, isAdmin = isAdmin, bcvRate = bcvRate,
+                                    onAdd = { addItem(item) },
+                                    onEdit = { editingProduct = item; showProductForm = true },
+                                    onDelete = { deletingProduct = item }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
                         CategoryTileGrid(
                             categories = categories,
                             counts = categories.associateWith { c -> menu.count { it.category == c } },
@@ -312,24 +344,6 @@ fun MesasScreen(role: String) {
                             countLabel = { "$it artículo${if (it == 1) "" else "s"}" },
                             onSelect = { selectedCategory = it }
                         )
-                        Spacer(Modifier.height(10.dp))
-                        key(activeCategory) {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 150.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                items(menu.filter { it.category == activeCategory }, key = { it.id }) { item ->
-                                    ProductCard(
-                                        item = item, isAdmin = isAdmin, bcvRate = bcvRate,
-                                        onAdd = { addItem(item) },
-                                        onEdit = { editingProduct = item; showProductForm = true },
-                                        onDelete = { deletingProduct = item }
-                                    )
-                                }
-                            }
-                        }
                     }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.width(360.dp).fillMaxHeight()) {
