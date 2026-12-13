@@ -4,9 +4,13 @@ plugins {
     id("org.jetbrains.compose")
 }
 
-kotlin {
-    jvmToolchain(17)
-}
+// Sin "kotlin { jvmToolchain(17) }" a propósito: eso obligaba a Gradle a descargar un JDK
+// 17 aparte (vía api.foojay.io) solo para compilar, y esa descarga se trabó en la PC del
+// usuario (probablemente antivirus/firewall de su red). Sin esto, Kotlin compila con el
+// mismo JDK que ya corre Gradle (el jbr de Android Studio) — no hace falta bajar nada más.
+// Si el JDK de Android Studio es más nuevo que el que Kotlin soporta como "target" formal,
+// Kotlin solo avisa con un warning y compila igual contra la versión soportada más alta
+// que conozca; no rompe nada para una app que corre en esta misma PC.
 
 dependencies {
     // Mismas piezas de Compose que usa apps/android (Material3 + íconos extendidos),
