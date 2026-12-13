@@ -20,50 +20,53 @@ modo kiosco). Esta carpeta es el punto de partida de un reemplazo nativo, todav�
 
 ## Requisitos
 
-- JDK 17 o más nuevo (Android Studio ya trae uno propio integrado; si corres esto fuera de
-  Android Studio con el JDK del sistema, `java -version` tiene que dar 17+).
-- Nada más que el repo ya no tenga: **no hace falta instalar un IDE nuevo**. Como
-  `apps/android` ya usa Gradle + Kotlin, Android Studio (o IntelliJ IDEA, si preferís) puede
-  abrir esta carpeta y correrla igual — Compose Multiplatform para escritorio es, para Gradle,
-  un módulo Kotlin/JVM común y corriente, no algo exclusivo de Android.
+- Nada que instalar aparte: corre con el JDK que ya trae Android Studio (la carpeta `jbr`
+  dentro de su instalación). No hace falta un IDE nuevo tampoco — Android Studio (o IntelliJ
+  IDEA) puede abrir esta carpeta igual, porque para Gradle esto es un módulo Kotlin/JVM común.
+- Importante: esto se probó en una PC donde ese `jbr` es **JDK 25** — por eso las versiones de
+  Gradle/Kotlin/Compose de acá son más nuevas que las de `apps/android` (ver abajo). Si en otra
+  PC el `jbr` de Android Studio fuera más viejo (17/21), debería funcionar igual sin cambiar
+  nada — estas versiones son compatibles con esos JDK también, no solo con el 25.
 
 ## Cómo correrlo
-
-Primera vez (sincronizar dependencias) y después para correr la ventana:
 
 ```powershell
 cd apps\desktop
 .\gradlew.bat run
 ```
 
-La primera corrida va a tardar: Gradle descarga Compose Multiplatform 1.7.0 (unos cuantos
-JAR) desde Maven Central + el Gradle Plugin Portal — ya están declarados en
-`settings.gradle.kts`, no hace falta tocar nada ahí. Si da un error de "plugin not found" para
-`org.jetbrains.compose`, avisame: existe un repositorio extra
-(`maven.pkg.jetbrains.space/public/p/compose/dev`) que versiones viejas necesitaban y que acá
-no agregué porque no debería hacer falta para la 1.7.0 estable — pero no lo pude probar de
-verdad desde este entorno (ver "Qué no pude verificar yo mismo" más abajo).
+La primera vez tarda bastante (descarga Gradle 9.8.2, después Kotlin/Compose Multiplatform);
+las siguientes son rápidas porque queda todo cacheado. Ya probado de punta a punta en la PC
+del usuario: abre la ventana con el login.
 
 También se puede abrir `apps/desktop` como proyecto en Android Studio/IntelliJ (File → Open) y
 correr la función `main()` de `Main.kt` con el botón ▶ que aparece al lado, en vez de la
 terminal.
 
-## Qué no pude verificar yo mismo
+## Versiones usadas, y por qué (no son las "normales")
 
-Firebase SDK aparte, esta vez el límite fue otro: desde este entorno no tengo salida de red a
-Maven Central/Google (ya me pasó antes este mismo proyecto, al intentar instalar `kotlinc`), así
-que no pude correr `gradlew run` de verdad para confirmar que compila. Sí verifiqué a mano:
-llaves/paréntesis balanceados en los 3 archivos `.kt`, los imports contra la documentación
-oficial de Compose Multiplatform (los mismos nombres de paquete que ya usa Android, porque
-Compose Multiplatform expone las mismas APIs de `androidx.compose.*`), y que la versión del
-plugin (1.7.0) es la primera estable confirmada compatible con Kotlin 2.0.21 (la misma versión
-de Kotlin que ya usa `apps/android`, para no meter un segundo compilador de Kotlin en el repo).
-La compilación real, como con `windows-kiosk/instalar.ps1`, queda pendiente de que la corras
-vos y me cuentes qué tal salió.
+Esto se armó primero con las mismas versiones que `apps/android` (Gradle 8.10.2, Kotlin
+2.0.21) y se fue subiendo de a una según lo que realmente falló al correrlo en esta PC — todo
+verificado corriendo `gradlew run` de verdad, no adivinado:
 
-## Próximos pasos (en orden, ninguno empezado todavía)
+- **Gradle 9.8.2** (no 8.10.2 como Android): 8.10.2 solo sabe correr hasta JDK 23, y este
+  `jbr` es JDK 25 — recién Gradle 9.1.0 agregó soporte para JDK 25.
+- **Kotlin 2.1.20** (no 2.0.21 como Android) **+ Compose Multiplatform 1.8.0**: con 2.0.21 el
+  propio compilador de Kotlin se caía con "Internal compiler error" al correr arriba de un
+  JDK 25 (bug conocido, arreglado en la 2.1.20). 1.8.0 es la versión de Compose Multiplatform
+  que JetBrains documenta como compatible con Kotlin 2.1.x.
+- **Sin `jvmToolchain(...)`**: eso hace que Gradle intente bajar un JDK aparte desde
+  api.foojay.io, y esa descarga se colgó en esta red (probablemente antivirus/firewall). En
+  cambio, `app/build.gradle.kts` fija a mano `sourceCompatibility`/`targetCompatibility` (Java)
+  y `jvmTarget` (Kotlin) a la versión 21 — así Java y Kotlin compilan consistentes entre sí,
+  usando el mismo JDK que ya corre Gradle, sin descargar nada más.
 
-1. Confirmar que `gradlew run` abre la ventana con el login (este paso).
+`apps/android` se queda tal cual (Gradle 8.10.2, Kotlin 2.0.21): ahí se compila siempre con un
+JDK 17 fijo, nunca pega con ninguno de estos problemas.
+
+## Próximos pasos (en orden; el primero ya cumplido)
+
+1. ~~Confirmar que `gradlew run` abre la ventana con el login~~ — listo.
 2. Implementar el cliente REST de Firestore/Identity Toolkit (reemplaza a
    `FirestoreRepository`/`SessionPrefs` de Android, que dependen del SDK de Android).
 3. Portar pantalla por pantalla el resto de la app (mesas, cocina, menú, etc.), reusando
