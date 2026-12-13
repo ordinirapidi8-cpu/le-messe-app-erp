@@ -681,6 +681,25 @@
 <body>
 <div id="app">
 
+  <div class="modal-overlay" id="device-setup-screen" style="display:none; z-index:200;">
+    <div class="modal-box" style="max-width:420px; text-align:center;">
+      <img src="icon-512.png" alt="" class="login-icon" />
+      <h3 style="margin:10px 0 2px;">Configurar este dispositivo</h3>
+      <div class="field" style="margin-top:14px;">
+        <label>Nombre del restaurante</label>
+        <input type="text" id="device-setup-label" placeholder="Ej: Restaurante Demo" />
+      </div>
+      <button class="btn secondary" type="button" id="device-setup-file-btn" style="width:100%;">📂 Agregar archivo (conexión)</button>
+      <input type="file" id="device-setup-file-input" accept=".txt,.js,.json" style="display:none;" />
+      <div class="field" style="margin-top:14px;">
+        <label>Colocar código</label>
+        <textarea id="device-setup-textarea" rows="6" placeholder="const firebaseConfig = { ... }"></textarea>
+      </div>
+      <button class="btn" type="button" id="device-setup-save-btn" style="width:100%;">Guardar y continuar</button>
+      <div class="err" id="device-setup-error" style="display:none; margin-top:10px; text-align:left;"></div>
+    </div>
+  </div>
+
   <div id="login-screen">
     <div class="login-box">
       <img src="icon-512.png" alt="" class="login-icon" />
@@ -697,6 +716,9 @@
       </div>
       <button class="btn" id="login-btn">Entrar</button>
       <div class="err" id="login-error" style="display:none;"></div>
+      <div style="text-align:center; margin-top:10px;">
+        <a href="#" id="device-reconfigure-link" style="font-size:12px; color:var(--muted);">¿Problema para conectar? Reconfigurar este dispositivo</a>
+      </div>
       <div style="height:18px;"></div>
       <button class="btn secondary" id="setup-toggle-btn" type="button">Primera vez — configuración inicial</button>
       <div id="setup-box" style="display:none; text-align:left; margin-top:14px; border-top:1px solid var(--border); padding-top:14px;">
@@ -905,6 +927,14 @@
             <span class="cmi-text">
               <span class="cmi-title">Licencia</span>
               <span class="cmi-sub">Plan, estado y vencimiento de tu suscripción</span>
+            </span>
+            <span class="cmi-arrow">›</span>
+          </button>
+          <button type="button" id="device-reconfigure-btn" class="config-menu-item">
+            <span class="cmi-ic">🔄</span>
+            <span class="cmi-text">
+              <span class="cmi-title">Reconfigurar dispositivo</span>
+              <span class="cmi-sub">Cambiar a qué restaurante se conecta esta PC</span>
             </span>
             <span class="cmi-arrow">›</span>
           </button>
@@ -1523,19 +1553,111 @@ import {
   runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyBv1Fj-2T5QIvm95sjrRIntxwEa42EKYCA",
-  authDomain: "restaurant-erp-d1117.firebaseapp.com",
-  projectId: "restaurant-erp-d1117",
-  storageBucket: "restaurant-erp-d1117.firebasestorage.app",
-  messagingSenderId: "415001130393",
-  appId: "1:415001130393:web:cac1674a74cbc056734f08",
-  measurementId: "G-PCXDPS6MMN"
+// ---------------------------------------------------------------------------
+// Config de Firebase configurable por dispositivo (paridad con Android, ver
+// apps/android/.../data/ProjectConfig.kt). Cada PC/tablet guarda SU PROPIO
+// proyecto Firebase en localStorage (no hay un único restaurante hardcodeado);
+// si no hay nada guardado, se muestra #device-setup-screen tapando todo hasta
+// que alguien pegue o suba el firebaseConfig de ese restaurante (el mismo
+// bloque que se usó en firebase/sembrar-restaurante.html al darlo de alta).
+const DEVICE_CONFIG_KEY = "restpos_device_firebase_config";
+const DEVICE_LABEL_KEY = "restpos_device_label";
+
+// Mismo parser que firebase/sembrar-restaurante.html — si cambia uno, cambiar el otro.
+function parseFirebaseConfigBlock(raw) {
+  let text = (raw || "").trim();
+  text = text.replace(/^\s*(const|var|let)\s+firebaseConfig\s*=\s*/, "");
+  text = text.replace(/;\s*$/, "");
+  text = text.replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, '$1"$2":');
+  text = text.replace(/'([^']*)'/g, '"$1"');
+  text = text.replace(/,(\s*[}\]])/g, "$1");
+  return JSON.parse(text);
+}
+
+function loadDeviceFirebaseConfig() {
+  try {
+    const raw = localStorage.getItem(DEVICE_CONFIG_KEY);
+    if (!raw) return null;
+    const cfg = JSON.parse(raw);
+    if (!cfg || !cfg.projectId || !cfg.apiKey) return null;
+    return cfg;
+  } catch (e) {
+    return null;
+  }
+}
+
+const storedDeviceConfig = loadDeviceFirebaseConfig();
+// Placeholder inofensivo: deja que initializeApp() no truene mientras se muestra
+// la pantalla de configuración (nadie puede tocar el login detrás del overlay,
+// así que nunca se intenta usar este config "falso" para iniciar sesión de verdad).
+const firebaseConfig = storedDeviceConfig || {
+  apiKey: "sin-configurar", authDomain: "sin-configurar.firebaseapp.com",
+  projectId: "sin-configurar", storageBucket: "sin-configurar.firebasestorage.app",
+  messagingSenderId: "0", appId: "1:0:web:0000000000000000000000"
 };
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
 const db = getFirestore(fbApp);
+
+(function initDeviceSetupScreen() {
+  const overlay = document.getElementById("device-setup-screen");
+  const labelInput = document.getElementById("device-setup-label");
+  const fileBtn = document.getElementById("device-setup-file-btn");
+  const fileInput = document.getElementById("device-setup-file-input");
+  const textarea = document.getElementById("device-setup-textarea");
+  const saveBtn = document.getElementById("device-setup-save-btn");
+  const errEl = document.getElementById("device-setup-error");
+
+  function showOverlay() {
+    labelInput.value = localStorage.getItem(DEVICE_LABEL_KEY) || "";
+    overlay.style.display = "flex";
+  }
+  function hideOverlay() {
+    overlay.style.display = "none";
+  }
+
+  fileBtn.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { textarea.value = reader.result; };
+    reader.readAsText(file);
+  });
+
+  saveBtn.addEventListener("click", () => {
+    errEl.style.display = "none";
+    let cfg;
+    try {
+      cfg = parseFirebaseConfigBlock(textarea.value);
+      if (!cfg.projectId || !cfg.apiKey) throw new Error("Falta projectId o apiKey");
+    } catch (e) {
+      errEl.textContent = "No se pudo leer el código: " + e.message + ". Revisa que hayas pegado o subido el bloque completo de firebaseConfig.";
+      errEl.style.display = "block";
+      return;
+    }
+    localStorage.setItem(DEVICE_CONFIG_KEY, JSON.stringify(cfg));
+    localStorage.setItem(DEVICE_LABEL_KEY, labelInput.value || "");
+    location.reload();
+  });
+
+  if (!storedDeviceConfig) showOverlay();
+
+  // Vías de escape para reconfigurar un dispositivo ya configurado (login screen,
+  // por si el config guardado es incorrecto y nunca se llega a iniciar sesión; y
+  // el menú de Config, para moverlo deliberadamente a otro restaurante).
+  const reconfigureHandler = (e) => {
+    if (e) e.preventDefault();
+    if (!confirm("¿Reconfigurar este dispositivo? Esto lo desconecta del restaurante actual; tendrás que pegar de nuevo el código de conexión.")) return;
+    localStorage.removeItem(DEVICE_CONFIG_KEY);
+    location.reload();
+  };
+  const loginLink = document.getElementById("device-reconfigure-link");
+  if (loginLink) loginLink.addEventListener("click", reconfigureHandler);
+  const configBtn = document.getElementById("device-reconfigure-btn");
+  if (configBtn) configBtn.addEventListener("click", reconfigureHandler);
+})();
 
 let pendingImageItemId = null;
 const menuImageInput = document.createElement("input");

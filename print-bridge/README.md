@@ -1,5 +1,10 @@
 # Puente de impresión local (RestPOS para PC/Windows)
 
+> **Si estás armando una PC/pantalla touch con Windows desde cero**, usá
+> `windows-kiosk/` en vez de esta carpeta: trae esto mismo ya integrado, más el sitio
+> servido localmente y abierto en modo kiosco (pantalla completa). Esta carpeta
+> (`print-bridge/`) queda tal cual para quien ya la tenga instalada así.
+
 ## Por qué hace falta esto
 
 Dentro de la app Android nativa, cuando se toca "Hacer pedido" la comanda se manda sola a la
