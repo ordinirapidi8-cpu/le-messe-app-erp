@@ -255,7 +255,9 @@ data class Printer(
     val type: String = "comanda",
     val stations: List<String> = emptyList(),
     val ip: String? = null,
-    val connType: String? = null
+    val connType: String? = null,
+    val port: Long? = null,
+    val mac: String? = null
 ) {
     companion object {
         fun from(doc: FirestoreDoc): Printer = with(doc.fields) {
@@ -265,7 +267,9 @@ data class Printer(
                 type = str("type", "comanda"),
                 stations = stringList("stations"),
                 ip = strOrNull("ip"),
-                connType = strOrNull("connType")
+                connType = strOrNull("connType"),
+                port = longOrNull("port"),
+                mac = strOrNull("mac")
             )
         }
     }

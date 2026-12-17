@@ -16,6 +16,8 @@ fun Map<String, Any?>.numOrNull(key: String): Double? = (this[key] as? Number)?.
 fun Map<String, Any?>.long(key: String, default: Long = 0L): Long =
     (this[key] as? Number)?.toLong() ?: default
 
+fun Map<String, Any?>.longOrNull(key: String): Long? = (this[key] as? Number)?.toLong()
+
 fun Map<String, Any?>.bool(key: String, default: Boolean = false): Boolean =
     this[key] as? Boolean ?: default
 

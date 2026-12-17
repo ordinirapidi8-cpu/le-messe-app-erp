@@ -34,6 +34,9 @@ object DesktopRepository {
     private val _restaurantConfig = MutableStateFlow<RestaurantConfig?>(null)
     val restaurantConfig: StateFlow<RestaurantConfig?> = _restaurantConfig
 
+    private val _printers = MutableStateFlow<List<Printer>>(emptyList())
+    val printers: StateFlow<List<Printer>> = _printers
+
     /** Arranca el polling — llamar una sola vez, justo después de AuthSessionManager.start(). */
     fun start() {
         if (scope != null) return
@@ -56,6 +59,7 @@ object DesktopRepository {
         _menu.value = emptyList()
         _inventory.value = emptyList()
         _restaurantConfig.value = null
+        _printers.value = emptyList()
     }
 
     private suspend fun refreshOnce() {
@@ -68,6 +72,9 @@ object DesktopRepository {
         }
         FirestoreRestClient.listDocuments(projectId, token, "inventory").onSuccess { docs ->
             _inventory.value = docs.map { InventoryItem.from(it) }
+        }
+        FirestoreRestClient.listDocuments(projectId, token, "printers").onSuccess { docs ->
+            _printers.value = docs.map { Printer.from(it) }
         }
         FirestoreRestClient.getDocument(projectId, token, "config/restaurant").onSuccess { doc ->
             _restaurantConfig.value = RestaurantConfig.from(doc)
@@ -184,10 +191,10 @@ object DesktopRepository {
      * marca la mesa ocupada y descuenta del inventario la receta de lo vendido — todo en un
      * solo commit atómico.
      *
-     * Nota: a diferencia de Android, acá todavía NO se imprime la comanda sola en la tickera de
-     * Cocina/Bar (ver PrinterBridge.kt/ComandaPrinter.kt, que son específicos de Android) — el
-     * pedido queda igual en kitchenTickets, pero hay que mirar la pantalla de Cocina/imprimir a
-     * mano mientras eso no esté portado. */
+     * Nota: esta función solo guarda en Firestore (kitchenTickets/orders/tables/inventory). La
+     * impresión real de la comanda en la tickera de Cocina/Bar la dispara quien llama a esto
+     * (ver MesasScreen.sendToKitchen() + print/Printing.kt), igual que Android separa
+     * sendOrderToKitchen() del auto-print en el ViewModel. */
     suspend fun sendOrderToKitchen(tableId: String, tableLabel: String, lines: List<OrderLine>, menuByName: Map<String, MenuItem>): Result<Unit> {
         val (projectId, token) = auth() ?: return noSession()
         val linesWithId = lines.map { if (it.lineId.isNotEmpty()) it else it.copy(lineId = UUID.randomUUID().toString()) }

@@ -2,17 +2,16 @@
 // solo Composable (Compose Desktop no tiene androidx.lifecycle.ViewModel — el estado de pantalla
 // vive en "remember", que en una app de una sola ventana dura todo lo que dura la pantalla).
 //
-// Portado en esta primera pasada: zonas, grilla de mesas con color según tiempo abierta, tomar
-// pedido (categorías + productos + carrito), enviar a cocina, agregar/eliminar mesa, alta/edición/
-// borrado de productos del menú, administrar categorías (renombrar/borrar).
+// Portado acá, a paridad con nativo: zonas, grilla de mesas con color según tiempo abierta, tomar
+// pedido (categorías + productos + carrito), enviar a cocina (con impresión real de comanda en
+// tickeras de red), dar la cuenta (con impresión real de la cuenta), agregar/eliminar/mover/
+// fusionar mesa, alta/edición/borrado de productos del menú (con receta, combo y foto),
+// administrar categorías (renombrar/mover productos/borrar).
 //
-// Todavía NO portado acá (ver README.md "Próximos pasos"): combos (comboItems) y receta
-// (recipe) en el formulario de producto -- se pueden seguir editando desde la web o Android
-// mientras tanto, acá el formulario solo toca nombre/categoría/estación/precio/descripción;
-// selector de foto del producto; fusionar mesas (la función ya existe en DesktopRepository,
-// falta la UI); e imprimir la comanda/la cuenta en una tickera física (PrinterBridge.kt/
-// ComandaPrinter.kt son específicos de Android) -- el pedido igual queda en Firestore, pero hay
-// que mirar la pantalla de Cocina o imprimir a mano mientras tanto.
+// Única diferencia real frente a Android (ver print/Printing.kt): acá solo imprime de verdad una
+// tickera conectada por IP/red (connType "ip") — Bluetooth y USB son APIs específicas de Android,
+// no existen en un JVM de escritorio puro. El pedido/la cuenta igual quedan guardados en
+// Firestore aunque la tickera configurada no sea de red o falle al imprimir.
 package com.ordinirapidi.pos.desktop.ui.mesas
 
 import androidx.compose.foundation.background
@@ -31,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -70,11 +71,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.ordinirapidi.pos.desktop.data.BcvRateProvider
 import com.ordinirapidi.pos.desktop.data.ComboItem
+import com.ordinirapidi.pos.desktop.data.DesktopImageUtil
 import com.ordinirapidi.pos.desktop.data.DesktopRepository
+import com.ordinirapidi.pos.desktop.data.InventoryItem
 import com.ordinirapidi.pos.desktop.data.MenuItem
 import com.ordinirapidi.pos.desktop.data.OrderLine
 import com.ordinirapidi.pos.desktop.data.RecipeLine
@@ -82,14 +88,21 @@ import com.ordinirapidi.pos.desktop.data.RestaurantTable
 import com.ordinirapidi.pos.desktop.data.bsSubline
 import com.ordinirapidi.pos.desktop.data.effectiveBcvRate
 import com.ordinirapidi.pos.desktop.data.elapsedMinutes
+import com.ordinirapidi.pos.desktop.print.buildComandaText
+import com.ordinirapidi.pos.desktop.print.buildCuentaText
+import com.ordinirapidi.pos.desktop.print.groupOrderForPrinters
+import com.ordinirapidi.pos.desktop.print.tryAutoPrintComanda
+import com.ordinirapidi.pos.desktop.print.tryAutoPrintFactura
 import com.ordinirapidi.pos.desktop.ui.components.AdaptiveTwoPane
 import com.ordinirapidi.pos.desktop.ui.components.CategoryTileGrid
+import com.ordinirapidi.pos.desktop.ui.components.ProductImage
 import com.ordinirapidi.pos.ui.theme.Accent
 import com.ordinirapidi.pos.ui.theme.Border
 import com.ordinirapidi.pos.ui.theme.Crit
 import com.ordinirapidi.pos.ui.theme.Light
 import com.ordinirapidi.pos.ui.theme.Muted
 import com.ordinirapidi.pos.ui.theme.Ok
+import com.ordinirapidi.pos.ui.theme.Surface
 import com.ordinirapidi.pos.ui.theme.Surface2
 import com.ordinirapidi.pos.ui.theme.TableFresh
 import com.ordinirapidi.pos.ui.theme.TableFreshBorder
@@ -97,6 +110,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private val ZONES = listOf("Comedor", "Patio")
@@ -132,6 +147,7 @@ fun MesasScreen(role: String) {
     val menu by DesktopRepository.menu.collectAsState()
     val inventory by DesktopRepository.inventory.collectAsState()
     val config by DesktopRepository.restaurantConfig.collectAsState()
+    val printers by DesktopRepository.printers.collectAsState()
     val apiBcvRate by BcvRateProvider.apiRate.collectAsState()
     val bcvRate = effectiveBcvRate(config, apiBcvRate)
     val isAdmin = role == "admin"
@@ -152,6 +168,7 @@ fun MesasScreen(role: String) {
     var deletingTable by remember { mutableStateOf<RestaurantTable?>(null) }
     var continuingOrderFor by remember { mutableStateOf<RestaurantTable?>(null) }
     var cuentaFor by remember { mutableStateOf<RestaurantTable?>(null) }
+    var mergingTable by remember { mutableStateOf<RestaurantTable?>(null) }
 
     LaunchedEffectBanner(banner) { banner = null }
 
@@ -193,11 +210,26 @@ fun MesasScreen(role: String) {
         val tableLabel = selectedTable?.label ?: selectedTableId
         val menuByName = menu.associateBy { it.name }
         val tableId = selectedTableId
+        val printersNow = printers
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 DesktopRepository.sendOrderToKitchen(tableId, tableLabel, lines, menuByName)
             }
             result.onFailure { banner = it.message ?: "No se pudo enviar el pedido." }
+            // Igual que en Android: apenas se confirma el envío, se imprime la comanda directo
+            // en la tickera de Cocina y/o Bar que corresponda. Un fallo de impresión (tickera
+            // no configurada, apagada o Bluetooth/USB sin soportar acá) nunca bloquea el envío:
+            // el pedido ya quedó guardado en kitchenTickets de todas formas.
+            if (result.isSuccess) {
+                withContext(Dispatchers.IO) {
+                    val groups = groupOrderForPrinters(lines, menuByName, printersNow)
+                    groups.forEach { group ->
+                        if (group.printer != null) {
+                            tryAutoPrintComanda(group.printer, buildComandaText(tableLabel, group.items))
+                        }
+                    }
+                }
+            }
         }
         draftOrders[tableId] = emptyList()
         lastSent = tableLabel
@@ -297,15 +329,9 @@ fun MesasScreen(role: String) {
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 Row(Modifier.fillMaxSize()) {
-                    // Igual que nativo: los productos van arriba y las categorías debajo (ver
-                    // el mismo comentario en Android -- con la categoría ya elegida, lo que se
-                    // toca todo el rato son los productos). El problema de antes NO era el
-                    // orden: es que, en esta ventana, productos + categorías juntos no entran
-                    // enteros sin scrollear -- y con un solo scroll compartido, si para tocar
-                    // una categoría de más abajo había que bajarlo, se quedaba abajo después de
-                    // elegirla y los productos (que están arriba de todo) quedaban fuera de
-                    // vista. El arreglo de verdad es ESTE: scrollState propio, y cada vez que
-                    // cambia la categoría elegida, lo manda de nuevo arriba del todo solo.
+                    // Igual que nativo: los productos van arriba y las categorías debajo, con un
+                    // scrollState propio que, cada vez que cambia la categoría elegida, lo manda
+                    // de nuevo arriba del todo solo (ver README.md para el detalle del porqué).
                     val menuScrollState = rememberScrollState()
                     LaunchedEffect(activeCategory) { menuScrollState.scrollTo(0) }
                     Column(
@@ -315,13 +341,6 @@ fun MesasScreen(role: String) {
                             .verticalScroll(menuScrollState)
                     ) {
                         LazyVerticalGrid(
-                            // Alto máximo fijo (no weight()), porque esta grilla vive adentro
-                            // de la Column de afuera que ya scrollea -- necesita un límite para
-                            // poder medirse. Para categorías con pocos productos (el caso de
-                            // hoy) entra entera, sin scroll propio. Si algún día una categoría
-                            // tuviera más productos de los que entran en ese alto, la grilla
-                            // scrollea sola adentro de ese espacio (scroll anidado -- Compose lo
-                            // resuelve solo, sin tener que desactivarle el scroll propio acá).
                             columns = GridCells.Adaptive(minSize = 150.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -329,8 +348,21 @@ fun MesasScreen(role: String) {
                         ) {
                             items(menu.filter { it.category == activeCategory }, key = { it.id }) { item ->
                                 ProductCard(
-                                    item = item, isAdmin = isAdmin, bcvRate = bcvRate,
+                                    item = item, isAdmin = isAdmin, bcvRate = bcvRate, categories = categories,
                                     onAdd = { addItem(item) },
+                                    onPhotoPicked = { dataUrl ->
+                                        scope.launch {
+                                            DesktopRepository.updateMenuItemImage(item.id, dataUrl).onFailure { banner = it.message }
+                                        }
+                                    },
+                                    onMoveCategory = { newCat ->
+                                        scope.launch {
+                                            DesktopRepository.saveMenuItem(
+                                                item.id, item.name, newCat, item.station, item.price, item.description, item.image,
+                                                recipe = item.recipe, isCombo = item.isCombo, comboItems = item.comboItems
+                                            ).onFailure { banner = it.message }
+                                        }
+                                    },
                                     onEdit = { editingProduct = item; showProductForm = true },
                                     onDelete = { deletingProduct = item }
                                 )
@@ -409,16 +441,21 @@ fun MesasScreen(role: String) {
         ProductFormDialog(
             initial = editingProduct,
             categories = categories,
-            onSave = { name, category, station, price, description ->
+            inventory = inventory,
+            menu = menu,
+            onSave = { name, category, station, price, description, recipe, isCombo, comboItems ->
                 scope.launch {
                     DesktopRepository.saveMenuItem(
                         editingProduct?.id, name, category, station, price, description, editingProduct?.image,
-                        recipe = editingProduct?.recipe ?: emptyList(),
-                        isCombo = editingProduct?.isCombo ?: false,
-                        comboItems = editingProduct?.comboItems ?: emptyList()
+                        recipe = recipe, isCombo = isCombo, comboItems = comboItems
                     ).onFailure { banner = it.message }
                 }
                 showProductForm = false; editingProduct = null
+            },
+            onImagePicked = { dataUrl ->
+                editingProduct?.let { ep ->
+                    scope.launch { DesktopRepository.updateMenuItemImage(ep.id, dataUrl).onFailure { banner = it.message } }
+                }
             },
             onDismiss = { showProductForm = false; editingProduct = null }
         )
@@ -475,10 +512,17 @@ fun MesasScreen(role: String) {
                 Column {
                     if (actionsFor.status != "libre") {
                         Text(
-                            "🧾 Dar la cuenta",
+                            "🧾 Dar la cuenta (imprimir)",
                             color = Light,
                             modifier = Modifier.fillMaxWidth().clickable {
                                 cuentaFor = actionsFor; tableActionsFor = null
+                            }.padding(vertical = 10.dp)
+                        )
+                        Text(
+                            "🔀 Mover / fusionar mesa",
+                            color = Light,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                mergingTable = actionsFor; tableActionsFor = null
                             }.padding(vertical = 10.dp)
                         )
                     }
@@ -520,25 +564,67 @@ fun MesasScreen(role: String) {
         )
     }
 
-    // "Dar la cuenta" todavía no imprime (ver nota arriba de archivo) — muestra el monto a
-    // pagar en pantalla, para que el mesero se lo diga al cliente mientras eso no esté portado.
+    mergingTable?.let { toMerge ->
+        MergeTableDialog(
+            fromTable = toMerge,
+            allTables = tables,
+            onConfirm = { targetIds ->
+                val primaryId = targetIds.first()
+                val sourceIds = listOf(toMerge.id) + targetIds.drop(1)
+                scope.launch { DesktopRepository.mergeTables(primaryId, sourceIds).onFailure { banner = it.message } }
+                if (sourceIds.contains(selectedTableId)) selectedTableId = primaryId
+                mergingTable = null
+            },
+            onDismiss = { mergingTable = null }
+        )
+    }
+
+    // "Dar la cuenta": muestra el monto a pagar en pantalla (como respaldo, sobre todo útil
+    // mientras no haya tickera configurada en el entorno de pruebas) Y, en paralelo, intenta
+    // imprimir la cuenta de verdad en la tickera configurada como type="factura" — igual que
+    // darLaCuenta() en Android.
     cuentaFor?.let { table ->
         var cuentaText by remember(table.id) { mutableStateOf<String?>(null) }
+        var printMsg by remember(table.id) { mutableStateOf<String?>(null) }
         LaunchedEffectOnce(table.id) {
             val o = DesktopRepository.getOrder(table.id)
             val items = o?.items.orEmpty()
-            cuentaText = if (items.isEmpty()) {
-                "Esta mesa todavía no tiene un pedido enviado."
+            if (items.isEmpty()) {
+                cuentaText = "Esta mesa todavía no tiene un pedido enviado."
             } else {
                 val sub = items.sumOf { it.qty * it.price }
                 val tx = sub * taxRate
-                "Subtotal: ${money(sub)}\nIVA (${pct(taxRate)}%): ${money(tx)}\nTotal: ${money(sub + tx)}"
+                val tot = sub + tx
+                cuentaText = "Subtotal: ${money(sub)}\nIVA (${pct(taxRate)}%): ${money(tx)}\nTotal: ${money(tot)}"
+                withContext(Dispatchers.IO) {
+                    val dateStr = SimpleDateFormat("dd/MM/yyyy hh:mm a", Locale("es", "VE")).format(Date())
+                    val text = buildCuentaText(
+                        restaurantName = config?.name?.ifBlank { null } ?: "Restaurant ERP",
+                        tableLabel = table.label, dateStr = dateStr, items = items,
+                        subtotal = sub, tax = tx, total = tot, bcvRate = bcvRate
+                    )
+                    val printer = printers.firstOrNull { it.type == "factura" }
+                    val ok = tryAutoPrintFactura(printer, text)
+                    printMsg = if (ok) {
+                        "🧾 Cuenta enviada a imprimir."
+                    } else {
+                        "No se pudo imprimir la cuenta automáticamente (revisa la tickera configurada en Config → Impresoras)."
+                    }
+                }
             }
         }
         AlertDialog(
             onDismissRequest = { cuentaFor = null },
             title = { Text("Cuenta — ${table.label}") },
-            text = { Text(cuentaText ?: "Cargando…") },
+            text = {
+                Column {
+                    Text(cuentaText ?: "Cargando…")
+                    printMsg?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, color = if (it.startsWith("🧾")) Ok else Crit, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
             confirmButton = {
                 Button(onClick = { cuentaFor = null }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Cerrar") }
             }
@@ -546,76 +632,496 @@ fun MesasScreen(role: String) {
     }
 }
 
+// Igual que .menu-card/.menu-card-admin en la web y ProductCard() en Android: foto arriba (con
+// 📷/🗑️ propios para admin, aparte del formulario de edición), nombre/descripción recortados a 2
+// líneas, precio + "≈ Bs", y para admin un selector para mover de categoría + Editar/Borrar.
 @Composable
-private fun ProductCard(item: MenuItem, isAdmin: Boolean, bcvRate: Double?, onAdd: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
-    var showMenu by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth().clickable { onAdd() }) {
-        Box {
-            Column(Modifier.padding(10.dp)) {
-                Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(money(item.price), color = Accent, style = MaterialTheme.typography.labelMedium)
-                bsSubline(item.price, bcvRate)?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
-                if (item.description.isNotBlank()) {
-                    Text(item.description, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun ProductCard(
+    item: MenuItem,
+    isAdmin: Boolean,
+    bcvRate: Double?,
+    categories: List<String>,
+    onAdd: () -> Unit,
+    onPhotoPicked: (String?) -> Unit,
+    onMoveCategory: (String) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var catMenuExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Surface)
+            .border(1.dp, Border, RoundedCornerShape(14.dp))
+            .clickable { onAdd() }
+    ) {
+        Box(Modifier.fillMaxWidth().height(100.dp)) {
+            ProductImage(image = item.image, modifier = Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Accent),
+                contentAlignment = Alignment.Center
+            ) { Text("+", color = Color.White, fontWeight = FontWeight.Bold) }
+            if (isAdmin) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Surface2)
+                        .clickable {
+                            scope.launch {
+                                val file = withContext(Dispatchers.IO) { DesktopImageUtil.pickImageFile() }
+                                if (file != null) {
+                                    val dataUrl = withContext(Dispatchers.IO) {
+                                        runCatching { DesktopImageUtil.compressToDataUrl(file) }.getOrNull()
+                                    }
+                                    if (dataUrl != null) onPhotoPicked(dataUrl)
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) { Text("📷", fontSize = 13.sp) }
+                if (!item.image.isNullOrBlank()) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Crit)
+                            .clickable { onPhotoPicked(null) },
+                        contentAlignment = Alignment.Center
+                    ) { Text("🗑️", fontSize = 13.sp, color = Color.White) }
                 }
             }
-            if (isAdmin) {
+        }
+        Column(Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
+            Text(
+                item.name,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.5.sp,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (item.description.isNotBlank()) {
                 Text(
-                    "⋮", modifier = Modifier.align(Alignment.TopEnd).clickable { showMenu = true }.padding(6.dp),
-                    style = MaterialTheme.typography.titleMedium
+                    item.description,
+                    color = Muted,
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp)
                 )
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    DropdownMenuItem(text = { Text("Editar") }, onClick = { showMenu = false; onEdit() })
-                    DropdownMenuItem(text = { Text("Eliminar") }, onClick = { showMenu = false; onDelete() })
+            }
+            Text(
+                money(item.price),
+                color = Accent,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            bsSubline(item.price, bcvRate)?.let { bs ->
+                Text(bs, color = Muted, fontSize = 10.sp, lineHeight = 12.sp)
+            }
+            if (isAdmin) {
+                Spacer(Modifier.height(6.dp))
+                Box {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Surface2)
+                            .border(1.dp, Border, RoundedCornerShape(6.dp))
+                            .clickable { catMenuExpanded = true }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Text(item.category, color = Light, fontSize = 10.5.sp, lineHeight = 13.sp)
+                    }
+                    DropdownMenu(expanded = catMenuExpanded, onDismissRequest = { catMenuExpanded = false }) {
+                        categories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat) },
+                                onClick = { catMenuExpanded = false; onMoveCategory(cat) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Surface2)
+                            .border(1.dp, Border, RoundedCornerShape(6.dp))
+                            .clickable { onEdit() }
+                            .padding(vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("✏️ Editar", color = Light, fontSize = 10.5.sp, lineHeight = 13.sp) }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Crit)
+                            .clickable { onDelete() }
+                            .padding(vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("🗑️ Borrar", color = Color.White, fontSize = 10.5.sp, lineHeight = 13.sp) }
                 }
             }
         }
     }
 }
 
+private data class RecipeRowState(val inventoryId: String, val qty: String)
+
+private fun MenuItem.toRecipeRows(): List<RecipeRowState> =
+    recipe.map { RecipeRowState(it.inventoryId, if (it.qty > 0) String.format(Locale.US, "%.2f", it.qty).trimEnd('0').trimEnd('.') else "") }
+
+// Igual que #combo-rows en la web: productos (no-combo) que arma este combo, con su cantidad.
+private data class ComboRowState(val selectedName: String, val qty: String)
+
+private fun MenuItem.toComboRows(): List<ComboRowState> =
+    comboItems.map { ComboRowState(it.name, it.qty.toString()) }
+
+// Igual que product-modal-overlay en la web / ProductFormDialog() en Android: nombre, categoría,
+// estación, precio, descripción, receta, combo y foto en el mismo paso.
 @Composable
 private fun ProductFormDialog(
     initial: MenuItem?,
     categories: List<String>,
-    onSave: (name: String, category: String, station: String, price: Double, description: String) -> Unit,
+    inventory: List<InventoryItem>,
+    menu: List<MenuItem>,
+    onSave: (
+        name: String, category: String, station: String, price: Double, description: String,
+        recipe: List<RecipeLine>, isCombo: Boolean, comboItems: List<ComboItem>
+    ) -> Unit,
+    onImagePicked: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var category by remember { mutableStateOf(initial?.category ?: categories.firstOrNull() ?: "") }
-    var station by remember { mutableStateOf(initial?.station ?: "Parrilla") }
-    var priceText by remember { mutableStateOf(initial?.price?.toString() ?: "") }
-    var description by remember { mutableStateOf(initial?.description ?: "") }
+    val scope = rememberCoroutineScope()
+    var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
+    var category by remember(initial) { mutableStateOf(initial?.category ?: categories.firstOrNull() ?: "") }
+    var station by remember(initial) { mutableStateOf(initial?.station ?: "") }
+    var price by remember(initial) { mutableStateOf(if (initial != null) String.format(Locale.US, "%.2f", initial.price) else "") }
+    var description by remember(initial) { mutableStateOf(initial?.description ?: "") }
+    var recipeRows by remember(initial) { mutableStateOf(initial?.toRecipeRows() ?: emptyList()) }
+    var isCombo by remember(initial) { mutableStateOf(initial?.isCombo ?: false) }
+    var comboRows by remember(initial) { mutableStateOf(initial?.toComboRows() ?: emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var uploading by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Nuevo producto" else "Editar producto") },
-        text = {
-            Column {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Categoría") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = station, onValueChange = { station = it }, label = { Text("Estación (cocina)") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("Precio (USD)") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Descripción") }, modifier = Modifier.fillMaxWidth())
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Surface)
+                .padding(16.dp)
+        ) {
+            LazyColumn {
+                item {
+                    Text(
+                        if (initial == null) "Nuevo producto" else "Editar producto",
+                        style = MaterialTheme.typography.titleMedium, color = Light
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    if (initial != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProductImage(
+                                image = initial.image,
+                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Button(
+                                onClick = {
+                                    uploading = true
+                                    scope.launch {
+                                        val file = withContext(Dispatchers.IO) { DesktopImageUtil.pickImageFile() }
+                                        if (file != null) {
+                                            val dataUrl = withContext(Dispatchers.IO) {
+                                                runCatching { DesktopImageUtil.compressToDataUrl(file) }
+                                            }
+                                            dataUrl.onSuccess { onImagePicked(it) }
+                                            dataUrl.onFailure { error = it.message ?: "No se pudo procesar la foto." }
+                                        }
+                                        uploading = false
+                                    }
+                                },
+                                enabled = !uploading,
+                                colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+                            ) { Text(if (uploading) "Subiendo…" else "📷 Cambiar foto", color = Accent) }
+                            if (initial.image != null) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "🗑️", color = Crit,
+                                    modifier = Modifier.clickable { onImagePicked(null) }.padding(6.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    } else {
+                        Text(
+                            "La foto se puede agregar después de crear el producto, editándolo.",
+                            color = Muted, style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = category, onValueChange = { category = it },
+                        label = { Text("Categoría / submenú") }, modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = station, onValueChange = { station = it },
+                        label = { Text("Estación de cocina (vacío = usa la categoría)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = price, onValueChange = { price = it },
+                        label = { Text("Precio") }, modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = description, onValueChange = { description = it },
+                        label = { Text("Descripción (qué trae)") }, modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Receta (insumos que descuenta del inventario al vender 1 unidad)",
+                        color = Light, style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val sortedInventory = remember(inventory) { inventory.sortedBy { it.name } }
+                    recipeRows.forEachIndexed { idx, row ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            var invExpanded by remember { mutableStateOf(false) }
+                            val selectedInv = sortedInventory.find { it.id == row.inventoryId }
+                            Box(Modifier.weight(1.4f)) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Surface2)
+                                        .clickable { invExpanded = true }
+                                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        selectedInv?.name ?: "— elegir insumo —",
+                                        color = Light, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                DropdownMenu(expanded = invExpanded, onDismissRequest = { invExpanded = false }) {
+                                    if (sortedInventory.isEmpty()) {
+                                        DropdownMenuItem(text = { Text("— sin insumos cargados —") }, onClick = { invExpanded = false })
+                                    }
+                                    sortedInventory.forEach { inv ->
+                                        DropdownMenuItem(text = { Text(inv.name) }, onClick = {
+                                            recipeRows = recipeRows.toMutableList().also { it[idx] = row.copy(inventoryId = inv.id) }
+                                            invExpanded = false
+                                        })
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = row.qty,
+                                onValueChange = { v ->
+                                    val cleaned = v.replace(",", ".").filter { it.isDigit() || it == '.' }
+                                    recipeRows = recipeRows.toMutableList().also { it[idx] = row.copy(qty = cleaned) }
+                                },
+                                modifier = Modifier.width(80.dp),
+                                singleLine = true,
+                                placeholder = { Text("Cant.") },
+                                textStyle = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                selectedInv?.unit ?: "",
+                                color = Muted, style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.width(28.dp)
+                            )
+                            Text(
+                                "✕", color = Crit,
+                                modifier = Modifier.clickable {
+                                    recipeRows = recipeRows.toMutableList().also { it.removeAt(idx) }
+                                }
+                            )
+                        }
+                    }
+                    TextButton(onClick = {
+                        val firstFree = sortedInventory.firstOrNull { inv -> recipeRows.none { it.inventoryId == inv.id } }
+                        recipeRows = recipeRows + RecipeRowState(firstFree?.id ?: "", "")
+                    }) {
+                        Text("➕ Agregar insumo a la receta", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Text(
+                        "Opcional. Se descuenta al enviar el pedido a cocina.",
+                        color = Muted, style = MaterialTheme.typography.labelSmall
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    val comboToggle: (Boolean) -> Unit = { checked ->
+                        isCombo = checked
+                        if (checked && comboRows.isEmpty()) {
+                            val firstOpt = menu.firstOrNull { !it.isCombo }?.name ?: ""
+                            comboRows = listOf(ComboRowState(firstOpt, "1"), ComboRowState(firstOpt, "1"))
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { comboToggle(!isCombo) },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = isCombo, onCheckedChange = comboToggle)
+                        Text(
+                            "Es un combo (incluye varios productos)",
+                            color = Light, style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (isCombo) {
+                        Spacer(Modifier.height(6.dp))
+                        val comboOptions = remember(menu) { menu.filter { !it.isCombo } }
+                        comboRows.forEachIndexed { idx, row ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                var comboExpanded by remember { mutableStateOf(false) }
+                                val selectedCombo = comboOptions.find { it.name == row.selectedName }
+                                Box(Modifier.weight(1.4f)) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Surface2)
+                                            .clickable { comboExpanded = true }
+                                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            selectedCombo?.let { "${it.name} (${it.category})" } ?: "— elegir producto —",
+                                            color = Light, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    DropdownMenu(expanded = comboExpanded, onDismissRequest = { comboExpanded = false }) {
+                                        if (comboOptions.isEmpty()) {
+                                            DropdownMenuItem(text = { Text("— no hay otros productos —") }, onClick = { comboExpanded = false })
+                                        }
+                                        comboOptions.forEach { opt ->
+                                            DropdownMenuItem(text = { Text("${opt.name} (${opt.category})") }, onClick = {
+                                                comboRows = comboRows.toMutableList().also { it[idx] = row.copy(selectedName = opt.name) }
+                                                comboExpanded = false
+                                            })
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = row.qty,
+                                    onValueChange = { v ->
+                                        val cleaned = v.filter { it.isDigit() }
+                                        comboRows = comboRows.toMutableList().also { it[idx] = row.copy(qty = cleaned) }
+                                    },
+                                    modifier = Modifier.width(70.dp),
+                                    singleLine = true,
+                                    placeholder = { Text("Cant.") },
+                                    textStyle = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "✕", color = Crit,
+                                    modifier = Modifier.clickable {
+                                        comboRows = comboRows.toMutableList().also { it.removeAt(idx) }
+                                    }
+                                )
+                            }
+                        }
+                        TextButton(onClick = {
+                            val firstOpt = comboOptions.firstOrNull()?.name ?: ""
+                            comboRows = comboRows + ComboRowState(firstOpt, "1")
+                        }) {
+                            Text("➕ Agregar producto al combo", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(
+                            "Cada producto del combo se enviará a su propia estación de cocina.",
+                            color = Muted, style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    if (error != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(error!!, color = Crit, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val p = price.replace(",", ".").toDoubleOrNull()
+                                when {
+                                    name.isBlank() -> error = "Escribe un nombre."
+                                    category.isBlank() -> error = "Escribe una categoría."
+                                    p == null || p < 0 -> error = "Escribe un precio válido."
+                                    else -> {
+                                        val menuByName = menu.associateBy { it.name }
+                                        val comboItemsBuilt = if (isCombo) {
+                                            comboRows.mapNotNull { row ->
+                                                val comp = menuByName[row.selectedName] ?: return@mapNotNull null
+                                                val qty = row.qty.toLongOrNull()?.coerceAtLeast(1) ?: 1L
+                                                ComboItem(comp.name, qty, comp.station.ifBlank { "Parrilla" })
+                                            }
+                                        } else emptyList()
+                                        if (isCombo && comboItemsBuilt.size < 2) {
+                                            error = "Un combo necesita al menos 2 productos (ej: plato + bebida)."
+                                        } else {
+                                            val finalDescription = if (isCombo && description.isBlank()) {
+                                                comboItemsBuilt.joinToString(", ") { it.name }
+                                            } else description.trim()
+                                            val recipeBuilt = recipeRows.mapNotNull { row ->
+                                                val qty = row.qty.toDoubleOrNull()
+                                                if (row.inventoryId.isNotBlank() && qty != null && qty > 0) RecipeLine(row.inventoryId, qty) else null
+                                            }
+                                            onSave(
+                                                name.trim(), category.trim(), station.trim(), p, finalDescription,
+                                                recipeBuilt, isCombo, comboItemsBuilt
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                        ) { Text("Guardar") }
+                        Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                            Text("Cancelar")
+                        }
+                    }
+                }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val price = priceText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                    if (name.isNotBlank() && category.isNotBlank()) onSave(name.trim(), category.trim(), station.trim(), price, description.trim())
-                },
-                enabled = name.isNotBlank() && category.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent)
-            ) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
-    )
+        }
+    }
 }
 
+// Igual que category-modal-overlay en la web / CategoryManageDialog() en Android: renombrar,
+// mover sus productos a otra categoría o borrarla (con o sin sus productos).
 @Composable
 private fun CategoryManageDialog(
     categories: List<String>,
@@ -624,52 +1130,203 @@ private fun CategoryManageDialog(
     onDelete: (category: String, moveTarget: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var renaming by remember { mutableStateOf<String?>(null) }
-    var renameText by remember { mutableStateOf("") }
-    var deleting by remember { mutableStateOf<String?>(null) }
+    var confirming by remember { mutableStateOf<Pair<String, String?>?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Categorías") },
-        text = {
-            Column(Modifier.heightIn(max = 400.dp)) {
-                categories.forEach { cat ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("$cat (${counts[cat] ?: 0})", modifier = Modifier.weight(1f))
-                        Text("✏️", modifier = Modifier.clickable { renaming = cat; renameText = cat }.padding(horizontal = 6.dp))
-                        Text("🗑️", color = Crit, modifier = Modifier.clickable { deleting = cat }.padding(horizontal = 6.dp))
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Surface)
+                .padding(16.dp)
+        ) {
+            Column {
+                Text("Categorías del menú", style = MaterialTheme.typography.titleMedium, color = Light)
+                Text(
+                    "Cambia el nombre, mueve sus productos a otra categoría o bórrala.",
+                    color = Muted, style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(10.dp))
+                if (categories.isEmpty()) {
+                    Text("No hay categorías todavía.", color = Muted)
+                }
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(categories) { cat ->
+                        CategoryManageRow(
+                            category = cat,
+                            count = counts[cat] ?: 0,
+                            otherCategories = categories.filter { it != cat },
+                            onRename = { newName -> onRename(cat, newName) },
+                            onRequestDelete = { moveTarget -> confirming = cat to moveTarget }
+                        )
+                        Divider()
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) { Text("Cerrar") }
+            }
+        }
+    }
+
+    confirming?.let { (cat, moveTarget) ->
+        val count = counts[cat] ?: 0
+        val msg = when {
+            count == 0 -> "¿Eliminar la categoría \"$cat\"?"
+            moveTarget == null -> "Esto eliminará los $count producto(s) de \"$cat\". ¿Continuar?"
+            else -> "Esto moverá los $count producto(s) de \"$cat\" a \"$moveTarget\". ¿Continuar?"
+        }
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text(msg) },
+            confirmButton = {
+                Button(onClick = { onDelete(cat, moveTarget); confirming = null }, colors = ButtonDefaults.buttonColors(containerColor = Crit)) {
+                    Text("Continuar")
+                }
+            },
+            dismissButton = {
+                Button(onClick = { confirming = null }, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CategoryManageRow(
+    category: String,
+    count: Int,
+    otherCategories: List<String>,
+    onRename: (String) -> Unit,
+    onRequestDelete: (moveTarget: String?) -> Unit
+) {
+    var name by remember(category) { mutableStateOf(category) }
+    var moveMenuOpen by remember { mutableStateOf(false) }
+
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it },
+                modifier = Modifier.weight(1f),
+                textStyle = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                "💾", modifier = Modifier.clickable {
+                    val newName = name.trim()
+                    if (newName.isNotBlank() && newName != category) onRename(newName)
+                }.padding(8.dp)
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$count prod.", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.width(10.dp))
+            Box {
+                Text(
+                    "🗑️ Eliminar categoría", color = Crit, style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.clickable {
+                        if (otherCategories.isEmpty()) onRequestDelete(null) else moveMenuOpen = true
+                    }
+                )
+                DropdownMenu(expanded = moveMenuOpen, onDismissRequest = { moveMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("🗑️ Eliminar productos") },
+                        onClick = { moveMenuOpen = false; onRequestDelete(null) }
+                    )
+                    otherCategories.forEach { other ->
+                        DropdownMenuItem(
+                            text = { Text("Mover a: $other") },
+                            onClick = { moveMenuOpen = false; onRequestDelete(other) }
+                        )
                     }
                 }
             }
-        },
-        confirmButton = { Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) { Text("Cerrar") } }
-    )
-
-    renaming?.let { old ->
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("Renombrar \"$old\"") },
-            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Nuevo nombre") }, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = {
-                Button(onClick = {
-                    if (renameText.isNotBlank()) onRename(old, renameText.trim())
-                    renaming = null
-                }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Guardar") }
-            },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancelar") } }
-        )
+        }
     }
+}
 
-    deleting?.let { cat ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("¿Eliminar la categoría \"$cat\"?") },
-            text = { Text("Los productos de esta categoría se eliminan también. Esta acción no se puede deshacer.") },
-            confirmButton = {
-                Button(onClick = { onDelete(cat, null); deleting = null }, colors = ButtonDefaults.buttonColors(containerColor = Crit)) { Text("Eliminar todo") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } }
-        )
+// Igual que openMoveTableModal()/renderMoveTableList() en la web y MergeTableDialog() en Android:
+// lista de las demás mesas con checkbox, en el orden en que se van marcando — la primera marcada
+// es la que se queda con la cuenta final; marcar más de una fusiona varias a la vez.
+@Composable
+private fun MergeTableDialog(
+    fromTable: RestaurantTable,
+    allTables: List<RestaurantTable>,
+    onConfirm: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selection by remember { mutableStateOf(listOf<String>()) }
+    val others = allTables.filter { it.id != fromTable.id }
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Surface)
+                .padding(16.dp)
+        ) {
+            Column {
+                Text(
+                    "¿Con cuál mesa se junta/muda lo que hay en ${fromTable.label}?",
+                    style = MaterialTheme.typography.titleSmall, color = Light
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(others, key = { it.id }) { t ->
+                        val checked = selection.contains(t.id)
+                        val order = selection.indexOf(t.id)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selection = if (checked) selection - t.id else selection + t.id
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = {
+                                selection = if (checked) selection - t.id else selection + t.id
+                            })
+                            Column {
+                                Text(
+                                    t.label + if (checked) " (${order + 1})" else "",
+                                    color = Light,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    if (t.status == "libre") "Libre" else "Ocupada",
+                                    color = Muted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                    if (others.isEmpty()) {
+                        item { Text("No hay otra mesa a la cual mover.", color = Muted) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                val btnLabel = when {
+                    selection.isEmpty() -> "Selecciona al menos una mesa"
+                    selection.size == 1 -> {
+                        val t = others.find { it.id == selection.first() }
+                        if (t != null && t.status == "libre") "Mover a ${t.label}" else "Fusionar con ${t?.label ?: ""}"
+                    }
+                    else -> "Fusionar ${selection.size + 1} mesas"
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onConfirm(selection) },
+                        enabled = selection.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                    ) { Text(btnLabel) }
+                    Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) {
+                        Text("Cancelar")
+                    }
+                }
+            }
+        }
     }
 }
 

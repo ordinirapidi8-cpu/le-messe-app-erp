@@ -21,11 +21,14 @@ modo kiosco). Esta carpeta es el punto de partida de un reemplazo nativo, todav�
   licencia (`config/license`, igual que Android) y la navegación por pestañas según el rol del
   personal (`mesero` ve Mesas/Pedidos, `admin` ve todas, etc. — igual que `allowedTabsFor()` en
   Android/web).
-- **Sí**: la pestaña **Mesas** (`ui/mesas/MesasScreen.kt`) — zonas (Comedor/Patio), grilla de
-  mesas con el mismo color según el tiempo que llevan abiertas, tomar un pedido (categorías +
-  productos + carrito), "Hacer pedido" (manda a `kitchenTickets` y descuenta inventario, igual
-  que Android), agregar/eliminar mesa, alta/edición/borrado de productos del menú y administrar
-  categorías (renombrar/borrar). Ver "Limitaciones conocidas" abajo para lo que falta de Mesas.
+- **Sí**: la pestaña **Mesas** (`ui/mesas/MesasScreen.kt`) — a paridad completa con Android:
+  zonas (Comedor/Patio), grilla de mesas con el mismo color según el tiempo que llevan abiertas,
+  tomar un pedido (categorías + productos + carrito), "Hacer pedido" (manda a `kitchenTickets`,
+  descuenta inventario e imprime la comanda directo en la tickera de Cocina/Bar, igual que
+  Android), "Dar la cuenta" (imprime la cuenta no fiscal en la tickera de Caja/factura),
+  mover/fusionar mesas, agregar/eliminar mesa, alta/edición/borrado de productos del menú (con
+  receta, combo y foto) y administrar categorías (renombrar/mover sus productos/borrar). Ver
+  "Limitaciones conocidas" abajo para la única diferencia real que queda frente a Android.
 - **Todavía NO**: Pedidos/Cocina, Bar, Caja y Config — las pestañas aparecen (si el rol las ve)
   pero muestran "todavía no portado a escritorio".
 - **Todavía NO**: empaquetado en un instalador (.msi/.exe). Por ahora se corre directo con
@@ -37,13 +40,14 @@ modo kiosco). Esta carpeta es el punto de partida de un reemplazo nativo, todav�
   (`addSnapshotListener`). La API REST simple no tiene eso — acá se refresca por *polling* cada
   3 segundos (`data/DesktopRepository.kt`). Un cambio hecho desde la web o un celular puede
   tardar hasta ese rato en aparecer en esta PC, y viceversa.
-- **Dentro de Mesas, todavía falta**: combos (`comboItems`) y receta (`recipe`) en el
-  formulario de producto — el formulario de acá solo edita nombre/categoría/estación/precio/
-  descripción; selector de foto del producto; fusionar/mover mesas (la función ya existe en
-  `DesktopRepository.mergeTables()`, falta la UI); imprimir la comanda o la cuenta en una
-  tickera física (`PrinterBridge.kt`/`ComandaPrinter.kt` en Android son específicos de Android,
-  Bluetooth/USB incluido) — el pedido igual queda guardado en Firestore, pero hay que mirar la
-  pantalla de Cocina (cuando esté portada) o imprimir a mano mientras tanto.
+- **Impresión de tickeras — solo IP/red**: `print/Printing.kt` es un puerto de
+  `ComandaPrinter.kt`/`EscPos.kt` de Android, pero acá solo imprime de verdad una tickera
+  configurada con `connType: "ip"` (socket crudo al puerto configurado, 9100 por defecto —
+  el estándar de facto de las tickeras térmicas ESC/POS de Ethernet o WiFi). Una tickera
+  configurada como `"bluetooth"` o `"usb"` en Config → Impresoras simplemente no imprime sola
+  desde esta PC (son APIs específicas de Android, no existen en un JVM de escritorio puro) — el
+  pedido/la cuenta igual quedan guardados en Firestore, como en Android cuando falla cualquier
+  impresión.
 
 ## Requisitos
 
