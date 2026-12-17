@@ -328,10 +328,32 @@ fun MesasScreen(role: String) {
                 Spacer(Modifier.height(10.dp))
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // Cuántas columnas entran en el ancho real de este panel (el mismo cálculo que
+                // GridCells.Adaptive(minSize = 150.dp) hacía, pero a mano): se necesita un número
+                // fijo de columnas porque la grilla de productos ya NO es un LazyVerticalGrid
+                // propio (ver nota abajo del porqué) — ahora son Row/Column normales, que no
+                // calculan columnas solas como sí hace GridCells.Adaptive.
+                val cartWidth = 360.dp
+                val gutterWidth = 16.dp
+                // El ancho real de la columna de menú es "todo lo que sobra" en este Row después
+                // del carrito de ancho fijo y el espaciador (el único hermano con weight() se
+                // queda con el 100% de lo que sobra).
+                val realMenuWidth = (maxWidth - cartWidth - gutterWidth).coerceAtLeast(150.dp)
+                val columns = (realMenuWidth / 150.dp).toInt().coerceAtLeast(1)
                 Row(Modifier.fillMaxSize()) {
-                    // Igual que nativo: los productos van arriba y las categorías debajo, con un
-                    // scrollState propio que, cada vez que cambia la categoría elegida, lo manda
-                    // de nuevo arriba del todo solo (ver README.md para el detalle del porqué).
+                    // Antes acá había un LazyVerticalGrid (productos) ANIDADO dentro de este
+                    // Column con verticalScroll (categorías debajo). Es la misma estructura que
+                    // ya usa Android (ver el mismo comentario en su MesasScreen.kt, layout de
+                    // celular) y ahí anda bien porque el touch SÍ hace scroll-chaining entre un
+                    // scrollable anidado y su padre. En Compose Desktop, el scroll con la RUEDA
+                    // del mouse no siempre encadena igual de bien entre un LazyVerticalGrid y el
+                    // Column que lo contiene (verificado: con pocos productos, que no necesitan
+                    // scroll propio, la rueda del mouse se quedaba "atrapada" ahí y nunca bajaba
+                    // a ver las categorías de más abajo). El arreglo: que haya un solo scrollable
+                    // en todo el panel — los productos se arman a mano en filas (Row/Column, el
+                    // mismo truco que ya usa CategoryTileGrid más abajo) en vez de un
+                    // LazyVerticalGrid propio, así la rueda del mouse siempre mueve el único
+                    // scroll que existe, sin nada anidado con quien competir.
                     val menuScrollState = rememberScrollState()
                     LaunchedEffect(activeCategory) { menuScrollState.scrollTo(0) }
                     Column(
@@ -340,35 +362,35 @@ fun MesasScreen(role: String) {
                             .fillMaxHeight()
                             .verticalScroll(menuScrollState)
                     ) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 150.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.heightIn(max = 460.dp)
-                        ) {
-                            items(menu.filter { it.category == activeCategory }, key = { it.id }) { item ->
-                                ProductCard(
-                                    item = item, isAdmin = isAdmin, bcvRate = bcvRate, categories = categories,
-                                    onAdd = { addItem(item) },
-                                    onPhotoPicked = { dataUrl ->
-                                        scope.launch {
-                                            DesktopRepository.updateMenuItemImage(item.id, dataUrl).onFailure { banner = it.message }
-                                        }
-                                    },
-                                    onMoveCategory = { newCat ->
-                                        scope.launch {
-                                            DesktopRepository.saveMenuItem(
-                                                item.id, item.name, newCat, item.station, item.price, item.description, item.image,
-                                                recipe = item.recipe, isCombo = item.isCombo, comboItems = item.comboItems
-                                            ).onFailure { banner = it.message }
-                                        }
-                                    },
-                                    onEdit = { editingProduct = item; showProductForm = true },
-                                    onDelete = { deletingProduct = item }
-                                )
+                        menu.filter { it.category == activeCategory }.chunked(columns).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { item ->
+                                    Box(Modifier.weight(1f)) {
+                                        ProductCard(
+                                            item = item, isAdmin = isAdmin, bcvRate = bcvRate, categories = categories,
+                                            onAdd = { addItem(item) },
+                                            onPhotoPicked = { dataUrl ->
+                                                scope.launch {
+                                                    DesktopRepository.updateMenuItemImage(item.id, dataUrl).onFailure { banner = it.message }
+                                                }
+                                            },
+                                            onMoveCategory = { newCat ->
+                                                scope.launch {
+                                                    DesktopRepository.saveMenuItem(
+                                                        item.id, item.name, newCat, item.station, item.price, item.description, item.image,
+                                                        recipe = item.recipe, isCombo = item.isCombo, comboItems = item.comboItems
+                                                    ).onFailure { banner = it.message }
+                                                }
+                                            },
+                                            onEdit = { editingProduct = item; showProductForm = true },
+                                            onDelete = { deletingProduct = item }
+                                        )
+                                    }
+                                }
+                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                             }
+                            Spacer(Modifier.height(10.dp))
                         }
-                        Spacer(Modifier.height(10.dp))
                         CategoryTileGrid(
                             categories = categories,
                             counts = categories.associateWith { c -> menu.count { it.category == c } },
